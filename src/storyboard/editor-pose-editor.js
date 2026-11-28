@@ -13,12 +13,12 @@
   const J = {};
   function joint(parent, name, x, y, z) {
     const g = new THREE.Group(); g.name = name; g.userData.joint = true; g.position.set(x, y, z);
-    const dot = new THREE.Mesh(new THREE.SphereGeometry(.07, 10, 8), new THREE.MeshBasicMaterial({ color: '#f59e0b', depthTest: false }));
+    const dot = new THREE.Mesh(new THREE.SphereGeometry(.07, 10, 8), new THREE.MeshBasicMaterial({ color: '#8b5cf6', depthTest: false }));
     dot.renderOrder = 998; dot.userData.jointRef = g; g.add(dot);
     parent.add(g); J[name] = g; return g;
   }
   function limb(parent, color, h) {
-    const m = new THREE.Mesh(new THREE.CapsuleGeometry(.09, h, 6, 10), new THREE.MeshStandardMaterial({ color, roughness: .7 }));
+    const m = new THREE.Mesh(new THREE.CapsuleGeometry(.09, h, 6, 10), new THREE.MeshStandardMaterial({ color: '#f2f2f2', roughness: .55 }));
     m.position.y = -h / 2; m.castShadow = true; parent.add(m);
   }
   function mannequin() {
@@ -53,14 +53,24 @@
   const rc = new THREE.Raycaster(), pv = new THREE.Vector2();
   let drag = null;
   renderer.domElement.addEventListener('pointerdown', (e) => {
-    if (!SB.sel || SB.sel.userData?.kind !== 'mannequin') return;
+    if (!SB.sel || !['mannequin', 'dummy'].includes(SB.sel.userData?.kind)) return;
     pv.set((e.clientX / window.innerWidth) * 2 - 1, -(e.clientY / window.innerHeight) * 2 + 1);
     rc.setFromCamera(pv, camera);
-    const hit = rc.intersectObjects(objects, true).find((h) => h.object.userData.jointRef);
-    if (hit) {
-      const j = hit.object.userData.jointRef;
-      $('pm-joint').value = j.name; drag = { j, x: e.clientX, y: e.clientY }; e.stopPropagation();
+    let node = hit && hit.object;
+    while (node && node !== scene && !drag) {
+      if (node.userData?.jointRef) {
+        const j = node.userData.jointRef; $('pm-joint').value = j.name;
+        drag = { j, x: e.clientX, y: e.clientY }; log('junta: ' + j.name); break;
+      }
+      if (node.isBone || /^(bone|armature)/i.test(node.name || '')) {
+        drag = { j: node, x: e.clientX, y: e.clientY };
+        const sel = $('pose-bone');
+        for (let k = 0; k < sel.options.length; k++) if (sel.options[k].textContent === node.name) sel.selectedIndex = k;
+        log('junta GLB: ' + node.name); break;
+      }
+      node = node.parent;
     }
+    if (drag) e.stopPropagation();
   }, true);
   window.addEventListener('pointermove', (e) => {
     if (!drag) return;
@@ -80,7 +90,7 @@
       m.position.y = -len / 2; m.castShadow = true; g.add(m);
       const ball = new THREE.Mesh(new THREE.SphereGeometry(.085, 10, 8), new THREE.MeshStandardMaterial({ color, roughness: .7 }));
       ball.position.y = -len; g.add(ball);
-      const dot = new THREE.Mesh(new THREE.SphereGeometry(.07, 10, 8), new THREE.MeshBasicMaterial({ color: '#f59e0b', depthTest: false }));
+      const dot = new THREE.Mesh(new THREE.SphereGeometry(.07, 10, 8), new THREE.MeshBasicMaterial({ color: '#8b5cf6', depthTest: false }));
       dot.renderOrder = 998; dot.userData.jointRef = g; g.add(dot);
       J[name] = g; return g;
     };
@@ -98,5 +108,20 @@
     }
     return root;
   };
-  log('pose mode pronto: clique/arraste as esferas laranja');
+  window.__newMannequin = () => $('pm-new').click();
+  /* ambiente sala de grid (Storyboarder) */
+  const salaBtn = document.createElement('button');
+  salaBtn.textContent = 'Sala grid (Storyboarder)'; salaBtn.style.width = '100%'; salaBtn.style.marginTop = '6px';
+  document.querySelector('aside').appendChild(salaBtn);
+  salaBtn.onclick = () => {
+    scene.background.set('#e9e9e9'); scene.fog.color.set('#e9e9e9');
+    const grid = new THREE.GridHelper(40, 40, 0x9aa3ad, 0xc4c9cf);
+    grid.position.y = 0.01; scene.add(grid);
+    const room = new THREE.Mesh(new THREE.BoxGeometry(40, 14, 40), new THREE.MeshStandardMaterial({ color: '#dedede', side: THREE.BackSide, roughness: 1 }));
+    room.position.y = 7; scene.add(room);
+    const l = new THREE.DirectionalLight('#ffffff', 1.6); l.position.set(-6, 12, 8); scene.add(l);
+    log('sala grid ligada');
+    renderer.render(scene, camera);
+  };
+  log('pose mode pronto: clique/arraste as esferas roxas');
 })();
