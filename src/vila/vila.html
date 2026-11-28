@@ -105,7 +105,7 @@ function renderPanel(){
   const q=ORDENS.filter(o=>o.agente===a.id&&o.estado!=='postado').length;
   return '<div class="row" style="display:flex;justify-content:space-between;padding:5px;background:#172036;border:1px solid #2b3a5a;border-radius:5px;margin:4px 0;cursor:pointer" onclick="pedirAgente(\''+a.id+'\')"><span>'+a.icon+' '+a.nome+'</span><span style="color:#7d8bab">'+q+' ordens</span></div>';
  }).join('')+
- '<div style="margin-top:8px"><input id="ordemTxt" placeholder="Ex.: criar vídeo de 60s sobre finanças" style="width:100%;background:#0b1220;border:1px solid #334155;color:#dbe4f0;padding:6px;border-radius:5px"/></div>'+
+ '<div style="margin-top:8px"><textarea id="ordemTxt" rows="4" placeholder="Ex.: criar vídeo de 60s sobre finanças, com roteiro, narração e thumbnail" style="width:100%;background:#0b1220;border:1px solid #334155;color:#dbe4f0;padding:8px;border-radius:5px;resize:vertical;min-height:86px"></textarea></div>'+
  '<div style="margin-top:6px;display:flex;gap:6px"><button onclick="enviarOrdem()" style="flex:1;background:#eab308;color:#1c1402;border:0;padding:6px;border-radius:5px;font-weight:700">Enviar ordem</button><button onclick="togglePiloto()" style="flex:1;background:'+(piloto?'#14532d':'#334155')+';color:#dbe4f0;border:0;padding:6px;border-radius:5px">'+(piloto?'Piloto ON':'Piloto OFF')+'</button></div>'+
  '<div style="margin-top:8px;color:#9fb0cc;font-size:10px">Fila: '+ORDENS.slice(-6).reverse().map(o=>o.agente+': '+o.texto.slice(0,34)+' ('+o.estado+')').join('<br>')+'</div>';
  agentPanel.style.display='block';
@@ -126,4 +126,15 @@ function passo(){
 document.addEventListener('click',e=>{if(e.target.closest('.house')||e.target.closest('.li')){if(!agentPanel.contains(e.target)){setTimeout(renderPanel,50);}}});
 renderPanel();agentPanel.style.display='none';
 setTimeout(passo,3000);
+/* modo demo para captura: agentes trabalhando */
+if (location.search.includes('demo')) {
+  localStorage.setItem('vilaPiloto','1'); piloto = true;
+  if (!ORDENS.length) {
+    ORDENS.push({agente:'roteirista',texto:'roteiro do vídeo de finanças (público 45-65)',estado:'fila',criado:Date.now()});
+    ORDENS.push({agente:'ilustrador',texto:'ilustrações do canal Finanças',estado:'fila',criado:Date.now()});
+    ORDENS.push({agente:'editor',texto:'montar o episódio 03',estado:'fila',criado:Date.now()});
+    saveOrdens();
+  }
+  renderPanel(); agentPanel.style.display = 'block';
+}
 </script></body></html>
