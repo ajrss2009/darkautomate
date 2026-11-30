@@ -1,0 +1,10 @@
+{
+  "_doc": "MiniMax H3 FL2VA pruned int8 + LoRA Taomate 3 passos (er_sde, sigma shift 12/3, Sage mem-eff + Low VRAM). O quadro da cena é o PRIMEIRO frame: segue o storyboard. Fala da cena com <d>. Saída: nó 5.",
+  "megapixels": 1,
+  "multiple": 32,
+  "outputNode": "5",
+  "vars": {},
+  "label": "ComfyUI · MiniMax H3 Taomate 3 passos — frame inicial → vídeo (fl2va, 1 MP)",
+  "capability": "video",
+  "exactAspect": true
+}

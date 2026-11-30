@@ -1,0 +1,23 @@
+{
+  "_doc": "Wan2GP · MiniMax H3 FL2VA Pruned pi-H3 DWD 4-Step 20B: anima o quadro-chave da cena (image_start) em 4 passos, sem CFG e sem decodificação de vídeo (o último passo já entrega os quadros). Prompt no formato FL2VA (integrated_multimodal_description); a fala da cena entra nele com (S1)/(S2) e <d>[Língua] ...</d>.",
+  "model_type": "minimax_h3_fl2va_pruned_pi_dwd_4step",
+  "keepModel": true,
+  "megapixels": 0.6,
+  "multiple": 32,
+  "settings": {
+    "prompt": "integrated_multimodal_description: [Shot 1] The shot begins exactly from the start frame and keeps its people, faces, hair, outfits, setting and framing. {{prompt}}",
+    "resolution": "{{resolution}}",
+    "video_length": "{{seconds_int}}s",
+    "force_fps": 24,
+    "seed": "{{seed}}",
+    "num_inference_steps": 4,
+    "guidance_scale": 1,
+    "guidance_phases": 1,
+    "sample_solver": "euler",
+    "multi_prompts_gen_type": "FG",
+    "image_prompt_type": "S",
+    "image_start": "{{init_image}}"
+  },
+  "label": "Wan2GP · MiniMax H3 FL2VA Pruned pi-H3 DWD 4-Step 20B (pi-H3 · imagem → vídeo, 4 passos)",
+  "capability": "video"
+}
