@@ -1,9 +1,10 @@
 {
-  "_doc": "MiniMax H3 Singularity ref2va int8 + LoRA Taomate 3 passos (er_sde, sigma shift 12/3, Sage mem-eff + Low VRAM). O quadro da cena entra como REFERÊNCIA: o modelo recompõe o plano (mais cinema, pode mudar posições). Fala da cena com <d>. Saída: nó 5.",
-  "megapixels": 1,
+  "_doc": "MiniMax H3 Singularity ref2va int8 + LoRA Taomate 3 passos (er_sde, sigma shift 12/3, Sage mem-eff + Low VRAM). O quadro da cena entra como REFERÊNCIA: o modelo recompõe o plano (mais cinema, pode mudar posições). Fala da cena com <d>. Resolução igual ao ResolutionSelector do ComfyUI (1 MP = 1024², 16:9 → 1376×768). Saída: nó 5. Elenco: até 3 folhas de personagem (assets/characters) entram como <Picture 2..4> depois do quadro da cena.",
+  "megapixels": 1.048576,
   "multiple": 32,
   "outputNode": "5",
   "vars": {},
   "label": "ComfyUI · MiniMax H3 Taomate 3 passos — referência → vídeo (ref2va, 1 MP)",
-  "capability": "video"
+  "capability": "video",
+  "castRefs": 3
 }

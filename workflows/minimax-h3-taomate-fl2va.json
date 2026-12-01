@@ -33,10 +33,7 @@
   "11": {
     "class_type": "MiniMaxH3ImageToVideo",
     "inputs": {
-      "prompt": [
-        "93",
-        0
-      ],
+      "prompt": "integrated_multimodal_description: [Shot 1] Continues exactly from the start frame: same people, faces, outfits, setting, framing and lighting. Static tripod camera, one continuous shot, no zoom, no cuts; light, exposure and colors stay constant. {{prompt}}",
       "width": "{{width}}",
       "height": "{{height}}",
       "length": [
@@ -276,11 +273,5 @@
       ]
     },
     "class_type": "LoraLoaderModelOnly"
-  },
-  "93": {
-    "inputs": {
-      "value": "{{prompt}}"
-    },
-    "class_type": "PrimitiveStringMultiline"
   }
 }

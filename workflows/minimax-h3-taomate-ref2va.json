@@ -3,17 +3,27 @@
     "inputs": {
       "vae_name": "minimax_h3_video_vae_fp16.safetensors"
     },
-    "class_type": "VAELoader"
+    "class_type": "VAELoader",
+    "_meta": {
+      "title": "Carregar VAE",
+      "cnr_id": "comfy-core",
+      "ver": "0.33.2"
+    }
   },
   "4": {
     "inputs": {
       "vae_name": "minimax_h3_audio_vae_fp32.safetensors"
     },
-    "class_type": "VAELoader"
+    "class_type": "VAELoader",
+    "_meta": {
+      "title": "Carregar VAE",
+      "cnr_id": "comfy-core",
+      "ver": "0.33.2"
+    }
   },
   "5": {
     "inputs": {
-      "filename_prefix": "video/MiniMax_H3_taomate_ref2va",
+      "filename_prefix": "video/RunComfy_examples_1517_1",
       "format": "auto",
       "format.codec": "auto",
       "video-preview": "",
@@ -22,13 +32,23 @@
         0
       ]
     },
-    "class_type": "SaveVideo"
+    "class_type": "SaveVideo",
+    "_meta": {
+      "title": "Salvar Vídeo",
+      "cnr_id": "comfy-core",
+      "ver": "0.33.2"
+    }
   },
   "9": {
     "inputs": {
       "image": "{{init_image}}"
     },
-    "class_type": "LoadImage"
+    "class_type": "LoadImage",
+    "_meta": {
+      "title": "Carregar Imagem",
+      "cnr_id": "comfy-core",
+      "ver": "0.33.2"
+    }
   },
   "11": {
     "inputs": {
@@ -36,8 +56,14 @@
         "93",
         0
       ],
-      "width": "{{width}}",
-      "height": "{{height}}",
+      "width": [
+        "20",
+        0
+      ],
+      "height": [
+        "20",
+        1
+      ],
       "length": [
         "19",
         1
@@ -60,7 +86,12 @@
         0
       ]
     },
-    "class_type": "MiniMaxH3ReferenceToVideo"
+    "class_type": "MiniMaxH3ReferenceToVideo",
+    "_meta": {
+      "title": "MiniMax H3 Referência para Vídeo",
+      "cnr_id": "comfy-core",
+      "ver": "0.33.2"
+    }
   },
   "12": {
     "inputs": {
@@ -78,7 +109,12 @@
         0
       ]
     },
-    "class_type": "ModelPreviewOverrideKJ"
+    "class_type": "ModelPreviewOverrideKJ",
+    "_meta": {
+      "title": "Model Preview Override",
+      "cnr_id": "comfyui-kjnodes",
+      "ver": "3f20054214fec9f9234fd3841ae6f1e4287948f6"
+    }
   },
   "14": {
     "inputs": {
@@ -91,7 +127,12 @@
         0
       ]
     },
-    "class_type": "VAEDecodeAudio"
+    "class_type": "VAEDecodeAudio",
+    "_meta": {
+      "title": "VAE Decodificar Áudio",
+      "cnr_id": "comfy-core",
+      "ver": "0.33.2"
+    }
   },
   "15": {
     "inputs": {
@@ -99,19 +140,34 @@
       "type": "minimax",
       "device": "default"
     },
-    "class_type": "CLIPLoader"
+    "class_type": "CLIPLoader",
+    "_meta": {
+      "title": "Carregar CLIP",
+      "cnr_id": "comfy-core",
+      "ver": "0.33.2"
+    }
   },
   "17": {
     "inputs": {
       "value": "{{seconds}}"
     },
-    "class_type": "PrimitiveFloat"
+    "class_type": "PrimitiveFloat",
+    "_meta": {
+      "title": "Float (Duration)",
+      "cnr_id": "comfy-core",
+      "ver": "0.33.2"
+    }
   },
   "18": {
     "inputs": {
       "sampler_name": "er_sde"
     },
-    "class_type": "KSamplerSelect"
+    "class_type": "KSamplerSelect",
+    "_meta": {
+      "title": "KSamplerSelect",
+      "cnr_id": "comfy-core",
+      "ver": "0.33.2"
+    }
   },
   "19": {
     "inputs": {
@@ -121,7 +177,25 @@
         0
       ]
     },
-    "class_type": "ComfyMathExpression"
+    "class_type": "ComfyMathExpression",
+    "_meta": {
+      "title": "Expressão Matemática",
+      "cnr_id": "comfy-core",
+      "ver": "0.33.2"
+    }
+  },
+  "20": {
+    "inputs": {
+      "aspect_ratio": "16:9 (Widescreen)",
+      "megapixels": 1,
+      "multiple": 32
+    },
+    "class_type": "ResolutionSelector",
+    "_meta": {
+      "title": "Resolution Selector (Size)",
+      "cnr_id": "comfy-core",
+      "ver": "0.33.2"
+    }
   },
   "21": {
     "inputs": {
@@ -146,7 +220,12 @@
         1
       ]
     },
-    "class_type": "SamplerCustomAdvanced"
+    "class_type": "SamplerCustomAdvanced",
+    "_meta": {
+      "title": "SamplerCustomAdvanced",
+      "cnr_id": "comfy-core",
+      "ver": "0.33.2"
+    }
   },
   "24": {
     "inputs": {
@@ -158,7 +237,12 @@
         0
       ]
     },
-    "class_type": "BasicScheduler"
+    "class_type": "BasicScheduler",
+    "_meta": {
+      "title": "Agendador Básico",
+      "cnr_id": "comfy-core",
+      "ver": "0.33.2"
+    }
   },
   "25": {
     "inputs": {
@@ -171,7 +255,12 @@
         0
       ]
     },
-    "class_type": "VAEDecode"
+    "class_type": "VAEDecode",
+    "_meta": {
+      "title": "VAE Decodificar",
+      "cnr_id": "comfy-core",
+      "ver": "0.33.2"
+    }
   },
   "29": {
     "inputs": {
@@ -184,13 +273,23 @@
         0
       ]
     },
-    "class_type": "BasicGuider"
+    "class_type": "BasicGuider",
+    "_meta": {
+      "title": "Guia Básico",
+      "cnr_id": "comfy-core",
+      "ver": "0.33.2"
+    }
   },
   "31": {
     "inputs": {
       "noise_seed": "{{seed}}"
     },
-    "class_type": "RandomNoise"
+    "class_type": "RandomNoise",
+    "_meta": {
+      "title": "Ruído Aleatório",
+      "cnr_id": "comfy-core",
+      "ver": "0.33.2"
+    }
   },
   "34": {
     "inputs": {
@@ -208,7 +307,12 @@
         0
       ]
     },
-    "class_type": "CreateVideo"
+    "class_type": "CreateVideo",
+    "_meta": {
+      "title": "Criar Vídeo",
+      "cnr_id": "comfy-core",
+      "ver": "0.33.2"
+    }
   },
   "38": {
     "inputs": {
@@ -219,14 +323,24 @@
         0
       ]
     },
-    "class_type": "MiniMaxH3SigmaShift"
+    "class_type": "MiniMaxH3SigmaShift",
+    "_meta": {
+      "title": "MiniMax H3 Sigma Shift",
+      "cnr_id": "comfy-core",
+      "ver": "0.30.0"
+    }
   },
   "44": {
     "inputs": {
       "unet_name": "Minimax-h3_Singularity_ref2va_Pruned_v1.3_int8.safetensors",
       "weight_dtype": "default"
     },
-    "class_type": "UNETLoader"
+    "class_type": "UNETLoader",
+    "_meta": {
+      "title": "Carregar Modelo de Difusão",
+      "cnr_id": "comfy-core",
+      "ver": "0.33.2"
+    }
   },
   "72": {
     "inputs": {
@@ -235,7 +349,12 @@
         0
       ]
     },
-    "class_type": "MiniMaxH3MemoryEfficientSageAttentionPatch"
+    "class_type": "MiniMaxH3MemoryEfficientSageAttentionPatch",
+    "_meta": {
+      "title": "MiniMax H3 Mem Eff Sage Attention Patch",
+      "aux_id": "Newaiguy/ComfyUI-h3_sage_amd",
+      "ver": "d2679d5c134457600531c75fd17721d95d7e1fc6"
+    }
   },
   "86": {
     "inputs": {
@@ -245,7 +364,12 @@
         0
       ]
     },
-    "class_type": "MiniMaxLowVRAMAttention"
+    "class_type": "MiniMaxLowVRAMAttention",
+    "_meta": {
+      "title": "MiniMax H3 Low VRAM Attention",
+      "cnr_id": "comfyui-kjnodes",
+      "ver": "d3cfe21625e5170126ce06fbfcfe1d88108688c3"
+    }
   },
   "87": {
     "inputs": {
@@ -256,7 +380,12 @@
         0
       ]
     },
-    "class_type": "MiniMaxChunkFeedForward"
+    "class_type": "MiniMaxChunkFeedForward",
+    "_meta": {
+      "title": "MiniMax H3 Chunk FeedForward",
+      "cnr_id": "comfyui-kjnodes",
+      "ver": "d3cfe21625e5170126ce06fbfcfe1d88108688c3"
+    }
   },
   "92": {
     "inputs": {
@@ -267,12 +396,38 @@
         0
       ]
     },
-    "class_type": "LoraLoaderModelOnly"
+    "class_type": "LoraLoaderModelOnly",
+    "_meta": {
+      "title": "LoraLoaderModelOnly",
+      "cnr_id": "comfy-core",
+      "ver": "0.34.0"
+    }
   },
   "93": {
     "inputs": {
-      "value": "{{prompt}}"
+      "value": "integrated_multimodal_description: [Shot 1] Static tripod camera, one continuous shot, no zoom, no cuts; light, exposure and colors stay constant. {{prompt}}"
     },
-    "class_type": "PrimitiveStringMultiline"
+    "class_type": "PrimitiveStringMultiline",
+    "_meta": {
+      "title": "Prompt",
+      "cnr_id": "comfy-core",
+      "ver": "0.33.2"
+    }
+  },
+  "129": {
+    "inputs": {
+      "max_resolution": 1024,
+      "jpeg_quality": 80,
+      "suppress_default_preview": true,
+      "preview_frames": 9,
+      "preview_fps": 12,
+      "tiny_vae": "none"
+    },
+    "class_type": "ModelPreviewOverrideKJ",
+    "_meta": {
+      "title": "Model Preview Override",
+      "cnr_id": "comfyui-kjnodes",
+      "ver": "3f20054214fec9f9234fd3841ae6f1e4287948f6"
+    }
   }
 }
