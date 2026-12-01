@@ -145,7 +145,7 @@
   },
   "18": {
     "inputs": {
-      "sampler_name": "er_sde"
+      "sampler_name": "res_multistep"
     },
     "class_type": "KSamplerSelect",
     "_meta": {
