@@ -1,0 +1,10 @@
+{
+  "_doc": "Workflow do usuário (Singularity ref2va + Taomate 3 passos) SEM quadro da cena: as referências são só as folhas dos personagens em cena (assets/characters, geradas uma vez), como <Picture 1..4>. A etapa image pode ficar desligada. Fala com <d>. Saída: nó 5.",
+  "megapixels": 1.048576,
+  "multiple": 32,
+  "outputNode": "5",
+  "vars": {},
+  "label": "ComfyUI · MiniMax H3 Taomate 3 passos — referências do elenco → vídeo (ref2va, sem quadro da cena)",
+  "capability": "video",
+  "castRefs": 4
+}
