@@ -137,6 +137,30 @@ As ferramentas permitem criar projetos, disparar rotas, acompanhar status, ler c
 - **Editor:** 13 filtros de cor com amostra, vinheta (suave/forte), 15 transições entre cenas (xfade, sem mudar a duração nem a sincronia), e acabamento do vídeo final (filtro, vinheta, grão, letterbox).
 - **Automações** (menu lateral): até 10 contas Google, cada uma com navegador próprio (login feito por você; o app não guarda senha); Google Flow com a sua extensão carregada e downloads enviados direto para uma cena; sessão do Antigravity CLI por conta (escolha manual); SRT a partir de um áudio/vídeo (Whisper).
 
+## Quadrinho → vídeo com fala (MiniMax H3) — release dark86 (11/2026)
+
+A rota **Quadrinho para Vídeo — Só Diálogo** (skill `quadrinho-video-dialogos`) transforma as páginas de uma HQ em um curta realista e falado em pt-BR, sem narrador:
+
+1. **Roteiro e bíblia** — o harness lê as páginas (anexos 001, 002, …), adapta os balões para falas curtas de 8 a 10 s por cena e cria a bíblia de personagens, objetos e cenários. A página da HQ é sempre **storyboard**, nunca quadro do vídeo.
+2. **Plano de cenas** — cada cena com fala ganha o campo **`h3Visual`**: descrição visual em inglês (até 70 palavras), câmera parada, fonte de luz fixa, só o que se vê. Personagem apenas **citado** na fala não entra na cena.
+3. **Folhas de personagem** — geradas uma vez no **Google Flow** e reutilizadas como referência em todas as cenas. No modo **só folhas** (`refsOnly`) a etapa de imagem gera apenas as folhas, sem quadro por cena.
+4. **Vídeo com fala** — MiniMax H3 gera imagem e voz juntos. Opções de executor:
+   - **ComfyUI · Taomate ref2va** (`workflows/minimax-h3-taomate-ref2va.json`): workflow Singularity ref2va + LoRA Taomate 3 passos, 1376×768; quadro da cena como referência 1 e até 3 folhas de personagem como referências extras.
+   - **ComfyUI · Taomate ref2va-elenco** (`…-ref2va-elenco.json`): sem quadro da cena; as referências são só as folhas do elenco em cena (até 4).
+   - **ComfyUI · Taomate fl2va** (quadro = primeiro frame) e **Wan2GP · pi-H3** (4 passos).
+   - Prompt no formato MiniMax enxuto: `integrated_multimodal_description: [Shot 1]` + câmera/luz constantes + `h3Visual` + `NOME (S1) … says: <d>[Portuguese] fala</d>`; o prompt final de cada cena fica em `scenes/<id>/clips/h3-prompt.txt`.
+5. **Controle da fala** — a fala gerada é transcrita (Whisper) e comparada com o roteiro (tolerante a números por extenso, siglas e pequenas diferenças de grafia). Se sair muda, cortada no fim ou com fala a mais, o app refaz a tomada com outra semente (até 3) e fica com a melhor. O recorte do áudio só remove fala extra transcrita, sem cortar palavras nas pontas.
+6. **Montagem, revisão e thumbnail** — legendas, efeitos, música, montagem com QA de áudio/vídeo, revisão com nota e thumbnail estilo drama (época do canal, título vermelho e branco) feita no Flow com as folhas dos protagonistas.
+
+**Robustez da produção**
+
+- Quadros e vídeos podem rodar **em duas filas** (Flow gera quadros enquanto a GPU faz vídeos) ou "todos os quadros primeiro".
+- Cena que falha não para a execução: as outras seguem e as falhas são tentadas de novo no fim.
+- Google Flow: projeto novo após "Algo deu errado" ou 25 pedidos; espera automática (2/4/6 min) quando o Flow pede para diminuir o ritmo; aviso claro de limite de conta — **o app nunca troca de conta sozinho**, a conta do Flow é escolhida por projeto.
+- Harness Antigravity: descrições visuais num único pedido por projeto (lotes de 10), sem chamada por cena; modelos que deixam de existir (ex.: `gemini-3.8-flash-low`) são trocados automaticamente pelo equivalente atual (`gemini-4-hydrogen-*`).
+- Execução sem janela: `"Dark Automate.exe" --run-project <id> --steps a,b,… [--scenes s01,s02]`, log em `<projeto>/headless.log`.
+- Os ajustes da release dark86 ficam em `patches/dark86/` (scripts aplicados ao `main.js` empacotado).
+
 ## Manual completo
 
 O guia de uso do app e do MCP está em [Manual.MD](Manual.MD).
