@@ -2562,6 +2562,7 @@ const builtinExec = (o: ExecutorOptions): Executor => async (c) => {
     return { files: [final] };
   }
   if (tool === 'lyric-song') return lyricSong(c, o);
+  if (tool === 'folder-join') return folderJoin(c);
   if (tool === 'media-folder') return mediaFolder(c);
   if (tool === 'beat-montage') return beatMontage(c);
   if (tool === 'lyric-words') return lyricWords(c);
@@ -2946,6 +2947,71 @@ async function beatMontage(c: ExecContext): Promise<ExecResult> {
   const onBeat = cutsOnBeat(scenes.map((s) => s.durationSec), grid.beats);
   c.log(`🎬 montagem: ${scenes.length} planos de ${Math.min(...scenes.map((s) => s.durationSec)).toFixed(1)}–${Math.max(...scenes.map((s) => s.durationSec)).toFixed(1)} s · ${usedFiles} de ${clips.length} arquivo(s) usados${dups ? ` · ${dups} cópia(s) ignoradas` : ''} · ${onBeat.onBeat}/${onBeat.cuts} cortes no beat`);
   return { files: [file] };
+}
+
+/** Pasta de clipes -> vídeo final determinístico (001, 002, 010...): ordem natural, corte seco, áudio original. */
+async function folderJoin(c: ExecContext): Promise<ExecResult> {
+  const prm = (c.step.params ?? {}) as Record<string, unknown>;
+  const VEXT = /\.(mp4|mov|mkv|webm|avi|m4v)$/i;
+  const FPS = 24;
+  const nat = (v: string) => String(v).replace(/\d+/g, (n) => n.padStart(8, '0'));
+  const walkVideos = (base: string): string[] => {
+    const out: string[] = [];
+    const rec = (dir: string) => {
+      let ents: fs.Dirent[] = [];
+      try { ents = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+      for (const e of ents) {
+        const p = path.join(dir, e.name);
+        if (e.isDirectory()) rec(p); else if (VEXT.test(e.name)) out.push(p);
+      }
+    };
+    rec(base);
+    return out.sort((a, b) => nat(path.relative(base, a)).localeCompare(nat(path.relative(base, b))));
+  };
+  const userDir = path.join(c.projectDir, 'assets', 'user');
+  const abs = (rel: string) => (path.isAbsolute(rel) ? rel : path.join(userDir, rel));
+  const paramFolder = typeof prm['folder'] === 'string' && String(prm['folder']).trim() ? String(prm['folder']).trim() : '';
+  let items: Array<{ file: string; rel: string }> = [];
+  if (paramFolder) {
+    const base = path.isAbsolute(paramFolder) ? paramFolder : path.join(c.projectDir, paramFolder);
+    items = walkVideos(base).map((f) => ({ file: f, rel: path.relative(base, f) }));
+  } else {
+    items = (c.project.attachments ?? []).filter((a) => a.kind === 'video').map((a) => ({ file: abs(a.file), rel: a.file }));
+    if (!items.length) items = walkVideos(userDir).map((f) => ({ file: f, rel: path.relative(userDir, f) }));
+  }
+  items = items.filter((x) => fs.existsSync(x.file));
+  if (!items.length) throw new Error('pasta de clipes: nenhum vídeo encontrado (anexe a pasta no projeto ou informe params.folder)');
+  items.sort((a, b) => nat(a.rel).localeCompare(nat(b.rel)));
+  const { w, h } = ff.resolution(c.project.aspect);
+  const segDir = path.join(c.outDir, 'join-segments');
+  fs.rmSync(segDir, { recursive: true, force: true });
+  fs.mkdirSync(segDir, { recursive: true });
+  c.log(`pasta de clipes: ${items.length} vídeo(s) em ordem natural (${items.slice(0, 3).map((x) => x.rel).join(', ')}${items.length > 3 ? ', ...' : ''})`);
+  const segs: string[] = [];
+  let total = 0;
+  for (let i = 0; i < items.length; i++) {
+    const it = items[i]!;
+    const dur = await ff.duration(c.settings.ffprobe, it.file);
+    total += dur > 0 ? dur : 0;
+    const hasAudio = await ff.run(c.settings.ffprobe, ['-v', 'error', '-select_streams', 'a', '-show_entries', 'stream=index', '-of', 'csv=p=0', it.file], c.signal).then((r) => !!String(r.stdout || '').trim()).catch(() => false);
+    const out = path.join(segDir, String(i + 1).padStart(3, '0') + '.mp4');
+    const vf = `scale=${w}:${h}:force_original_aspect_ratio=decrease,pad=${w}:${h}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=${FPS}`;
+    const args = ['-y', '-v', 'error', '-i', it.file];
+    if (!hasAudio) args.push('-f', 'lavfi', '-i', 'anullsrc=channel_layout=stereo:sample_rate=48000');
+    args.push('-vf', vf, '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-ar', '48000', '-ac', '2', '-shortest', out);
+    await ff.run(c.settings.ffmpeg, args, c.signal);
+    segs.push(out);
+    c.log(`clipe ${i + 1}/${items.length}: ${it.rel}${dur > 0 ? ` (${dur.toFixed(2)} s)` : ''}${hasAudio ? '' : ' - sem áudio, com silêncio'}`);
+  }
+  const listFile = path.join(segDir, 'list.txt');
+  fs.writeFileSync(listFile, segs.map((f) => `file '${f.replace(/\\/g, '/').replace(/'/g, "'\\''")}'`).join('\n'), 'utf8');
+  const final = primaryFile('edit', c);
+  fs.mkdirSync(path.dirname(final), { recursive: true });
+  await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-f', 'concat', '-safe', '0', '-i', listFile, '-c', 'copy', '-movflags', '+faststart', final], c.signal);
+  const report = { files: items.map((x, i) => ({ order: i + 1, file: x.rel, segment: path.basename(segs[i]!) })), clips: items.length, totalSeconds: Number(total.toFixed(3)), width: w, height: h, fps: FPS, mode: 'concat-copy', at: new Date().toISOString() };
+  fs.writeFileSync(path.join(c.outDir, 'join.json'), JSON.stringify(report, null, 2));
+  c.log(`pasta: ${items.length} clipes -> ${path.basename(final)} (${w}x${h}, ${FPS} fps, ${total.toFixed(1)} s)`);
+  return { files: [final] };
 }
 
 async function mediaFolder(c: ExecContext): Promise<ExecResult> {
