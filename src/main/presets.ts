@@ -1,3 +1,4 @@
+import { NS_ROUTES } from './ns-builtin';
 import type { Binding, CustomVideoType, Route, RouteStep, SceneKind, Skill, StockSource, VideoTypeId } from '../shared/types';
 
 export interface VideoTypeDef {
@@ -727,6 +728,7 @@ export const ROUTES: Route[] = ([
     ],
   },
 ] as Route[]).map(withAllMediaRoutes).map(editWaitsForMedia);
+ROUTES.push(...NS_ROUTES);
 
 /** A montagem espera TODA etapa de mídia da rota (auditoria dark54: podcast/lipsync/microdrama/ia-video montavam sem esperar "image"/"video"). */
 export function editWaitsForMedia(r: Route): Route {

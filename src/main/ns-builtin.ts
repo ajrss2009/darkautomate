@@ -1,0 +1,859 @@
+import type { Route, Skill } from '../shared/types';
+
+/* Skills e rotas padrão (embutidas): remix de vídeo, clonar vídeo (Viggle/H3) e pasta de clipes -> vídeo final. */
+export const NS_SKILLS = [
+  {
+    "id": "remix-video-referencia",
+    "name": "Remix de vídeo — analisa, mede e reconstrói",
+    "description": "Recebe um vídeo (mp4 anexado como referência ou link na ideia), mede duração, cortes, paleta e quadros-chave, e reconstrói o vídeo com o conteúdo do seu prompt mantendo a estrutura, o ritmo de cortes e a duração. Nada de copiar marca, logo ou rosto do original.",
+    "global": "Esta skill reconstrói um vídeo existente com conteúdo novo. A **forma** vem da referência medida; o **conteúdo** vem do prompt do usuário.\n\nEntrada: um vídeo (`mp4`, `mov`, `mkv`, `webm`, `avi`, `m4v`, `gif`) anexado como **vídeo de referência** do projeto, **ou** um link colado no campo de ideia.\n\nO que o app já mede automaticamente quando o vídeo é anexado como referência (não precisa refazer):\n- duração real (`refVideo.durationSec`);\n- 8 quadros-chave em `reference/frames/f01.jpg … f08.jpg`;\n- ritmo de edição em `refVideo.edit`: tempos de corte (scene detection > 0,3) e fades/pretos (blackdetect);\n- paleta medida nos quadros, que vira o estilo do projeto (`styleRef` + `stylePrompt`).\n\nA etapa de roteiro **garante** `reference/medicao.json` antes de planejar, nos dois casos:\n1. **Link**: baixar com `yt-dlp` (o do app, em `tools/`, ou o do PATH) para `reference/video-ref.mp4`, no máximo 1080p.\n2. **Anexo**: usar o arquivo já copiado em `reference/video-ref.<ext>`.\n3. Medir: `ffprobe` para duração, fps, resolução e presença de áudio; extrair 8 quadros em `reference/frames/` (se ainda não existirem); medir cortes com `ffmpeg -i video-ref.mp4 -an -vf \"select='gt(scene,0.3)',showinfo\" -f null -`; medir a paleta com `ffmpeg -i <quadro> -vf \"scale=1:1\" -f rawvideo -pix_fmt rgb24 -`.\n4. Gravar tudo em `reference/medicao.json` no formato `{ \"durationSec\": n, \"fps\": n, \"width\": n, \"height\": n, \"hasAudio\": true, \"cutTimes\": [ … ], \"palette\": [\"#…\"], \"frames\": [ … ] }`.\n\nSe o link não puder ser baixado, **pare e peça o arquivo** — não invente a medição.\n\nRegra de ouro: a referência manda na forma (duração, número de planos, duração de cada plano, ritmo, paleta, enquadramentos, movimento de câmera, tipo de corte, presença de voz). O prompt manda no conteúdo (tema, personagens, produto, cenário, texto). Se o prompt pedir algo que muda a forma (ex.: \"faz um clipe em loop de 60 s\" a partir de um vídeo de 15 s), avise a diferença e siga a referência, salvo ordem explícita.\n\nProibido: copiar marca, logo, rosto reconhecível, texto na tela ou a trilha original. Recrie equivalentes quando o prompt pedir o mesmo tipo de elemento. Nada de cena por código/loop nesta skill: o remix é imagem → vídeo por IA. Se o pedido citar \"por código\", \"motion graphics\" ou \"loop\", avise que essa rota é fílmica e ofereça a rota de código do app.\n\nIdioma: narração e falas no idioma do projeto; prompts visuais em inglês.",
+    "steps": {
+      "script": "Leia a medição (`reference/medicao.json` ou `refVideo`) e olhe os 8 quadros antes de escrever.\n\nGrave `script.md` com estas linhas, nesta ordem:\n```\nDURACAO: <segundos da referência>\nPLANOS: <número de planos medidos>\nPALETA: <hex medidos>\nSOM: voz | trilha | sem som\nMUDANCAS: <o que muda em relação ao original, em uma frase>\nESTRUTURA:\n  01 | 0,0–2,4 s | <o que acontece no plano original> → <o que acontece no novo>\n  02 | …\n```\nO conteúdo de cada linha é novo, conforme o prompt. O número de planos e a duração de cada um vêm da referência (±10%). Se o prompt não disser o tema, use a ideia do projeto como tema.\n\nNão escreva narração aqui: a fala vai para o plano de cenas, uma por cena.",
+      "scene_plan": "Uma cena por plano da referência, na mesma ordem, com `durationSec` igual à duração medida do plano (±10%).\n\nEm cada cena:\n- `visualIntent` em inglês: enquadramento, lente, altura de câmera, luz e movimento iguais em **intenção** ao plano correspondente, mas com o conteúdo novo;\n- `narration`: a fala nova (só se `SOM: voz`), no idioma do projeto, com o mesmo ritmo de fala do original (palavras por segundo aproximadas); sem fala quando o original é só música ou sem som;\n- sem texto na imagem.\n\nA soma das durações deve fechar a duração da referência (±5%).",
+      "image": "Um keyframe por cena. Use a paleta e o contraste medidos como verdade; mantenha o mesmo tratamento de cor em todas as cenas.\n\n- Sem texto, letras, marca d'água, logo ou interface.\n- Personagens/produtos descritos uma vez e repetidos com as mesmas características em todas as cenas.\n- O enquadramento do keyframe é o do plano (plano geral, médio, close, detalhe).",
+      "video": "Anime cada keyframe em um clipe com a duração da cena (±0,3 s).\n\n- O movimento de câmera do clipe segue o do plano original (push-in, pull-out, pan, tilt, handheld, estático com micro-movimento).\n- Se o plano original é estático, o clipe é estático — não invente movimento.\n- Sem transições dentro do clipe; o corte é na montagem.",
+      "narration": "Só execute se `SOM: voz`. Mesmo tom, mesma energia e ritmo próximo do original (se o ritmo foi medido, use como alvo). Se `SOM` for trilha ou sem som, não gere narração.",
+      "subtitles": "Legende apenas a narração, no idioma do projeto, no máximo duas linhas, na zona segura central. Se não houver narração, pule.",
+      "edit": "Monte na ordem do plano de cenas, com **corte seco** nos mesmos tempos da referência (±0,2 s). Duração final = duração da referência (±5%).\n\nÁudio: voz nova quando houver; trilha **nova** (gerada) no mesmo andamento e energia do original quando ele tiver música — nunca reaproveite a trilha original. Normalize a -14 LUFS com teto -1 dBTP.",
+      "review": "Reprove se: duração final fora de ±5%; número de planos diferente; algum plano fora de ±10%; paleta/contraste diferentes do medido; corte com transição; marca, logo, rosto, texto ou trilha do original reaproveitados; narração onde o original não tem voz; cena por código/loop.",
+      "metadata": "Título, descrição e tags do vídeo novo. Se o prompt indicar inspiração em um vídeo/autor, credite (\"inspirado em …\") e não copie o título original. Aviso de conteúdo sintético quando aplicável.",
+      "thumbnail": "Quadro de maior tensão do vídeo novo, sem texto copiado do original. Se houver template de thumbnail no projeto, siga o template."
+    },
+    "appearance": "custom",
+    "routeId": "remix-video-referencia",
+    "aspect": "16:9",
+    "language": "pt-BR",
+    "presentation": "generated",
+    "reviewCriteria": "Duração final dentro de ±5% da referência; mesmo número de planos; cada plano dentro de ±10% do plano correspondente; paleta e contraste medidos respeitados; cortes secos nos mesmos tempos (±0,2 s); conteúdo novo conforme o prompt; nenhuma marca, logo, rosto, texto ou trilha copiada do original; narração só se o original tiver voz; -14 LUFS e teto -1 dBTP.",
+    "outputStyle": "🎞 Remix de vídeo · 📏 mede duração, planos, cortes e paleta do original\n🖼 quadros-chave extraídos · 🎨 estilo medido vira o look do vídeo novo\n🎬 mesma grade de cortes · 🧠 conteúdo novo pelo seu prompt\n🚫 sem copiar marca/logo/rosto/trilha do original",
+    "scriptEnding": "conclusion",
+    "durationSec": 30,
+    "mediaSources": [
+      "user_media"
+    ],
+    "mixSources": [
+      "ai"
+    ]
+  },
+  {
+    "id": "clonar-video-troca",
+    "name": "Clonar vídeo — trocar personagem, objeto ou cenário (Viggle / MiniMax H3)",
+    "description": "Clona um vídeo curto trocando personagem, objeto, roupa, cenário, clima ou luz. Com Viggle, mantém movimento, câmera, tempo e som do original. Com MiniMax H3, reconstrói o movimento a partir do quadro editado. Anexe o vídeo (até 15 s) e diga o que trocar.",
+    "global": "Esta skill refaz um vídeo curto trocando **uma coisa** (personagem, objeto, roupa, cenário, clima, luz ou estilo) e mantendo todo o resto: movimento, câmera, tempo, enquadramento e som.\n\n**Entradas**\n- O vídeo de origem: anexo de vídeo no projeto (`mp4`, `mov`, `webm`, `mkv`), de preferência até 15 s.\n- O que trocar: escrito no campo de ideia (ex.: \"troque o homem de terno pelo meu personagem loiro de jaqueta vermelha\", \"troque o copo por uma lata de refrigerante\", \"deixe a cena à noite com neon\").\n- Referências opcionais: imagens do personagem/objeto novo (biblioteca ou anexos). Elas entram como referência na edição do quadro.\n- Quadro editado opcional: uma imagem anexada com a nota **\"quadro editado\"** substitui a edição automática.\n\n**Dois motores**\n- **Viggle (rota `clonar-video-troca`, padrão)** — mantém movimento, câmera, tempo e som. É a clonagem de verdade. Precisa do Wan2GP configurado com o modelo `viggle_remake` (swap) / `viggle_remake_edit` (edit).\n- **MiniMax H3 (rota `clonar-video-h3`)** — reconstrói o movimento a partir do quadro editado. Use quando o Viggle não estiver disponível ou quando você quiser regenerar o movimento. Não preserva o movimento original quadro a quadro.\n\nSe o projeto estiver na rota do Viggle e o Wan2GP não tiver o modelo, o passo falha com a mensagem do Wan2GP: nesse caso troque a rota do projeto para `clonar-video-h3` e execute de novo.\n\n**Modo automático**: pessoa, personagem, ator, atriz, rosto, apresentador, criador → **swap** (troca de personagem). Objeto, produto, roupa, cenário, fundo, clima, luz, cor, estilo → **edit**. O app decide pelo texto da ideia; para forçar, comece a ideia com `swap:` ou `edit:`.\n\n**Regras**\n- Não mude o enquadramento, a duração, os cortes nem a música.\n- O vídeo do Viggle tem no máximo 15 s: se o original for maior, os primeiros 15 s são usados — avise isso no começo.\n- Não copie marca, logo, rosto de pessoa real sem autorização, nem texto do original.\n- Uma troca por execução. Para trocar duas coisas, rode de novo com o resultado.",
+    "steps": {
+      "script": "Grave `script.md` com as **6 seções do Viggle**, exatamente com estes rótulos e nesta ordem (o app lê a partir de `subject_definitions:`):\n\n```\nMODO: swap | edit\nsubject_definitions:\n<Video 1> is the source video.\n<Picture 1> is a frame of the target video, exactly as the target video shows it at that moment.\n<Subject 1> is the new <personagem/objeto> shown in <Picture 1>. <descrição física curta e concreta>\n\nsummary:\n[video editing + character replacement] <o que muda>. The shot, camera, motion, timing and soundtrack of <Video 1> are kept.\n\nretention_analysis:\n<Video 1> (source video editing): fully_preserved - the camera, the motion, the timing and the soundtrack.\n<Picture 1> (target keyframe): fully_preserved - the target video passes through this exact frame.\n\ndetailed_description:\n[Shot 1] From 00:00.000 to 00:15.000 the video plays as <Video 1>, with the look of <Picture 1>. <o que muda, em inglês, sem inventar ações novas>\n\noverall_soundscape:\nThe same sound as <Video 1>.\n\nnon_diegetic_music:\nN/A\n```\n\nDepois das 6 seções, acrescente um bloco para o motor alternativo:\n\n```\nH3_PROMPT: <um parágrafo em inglês descrevendo o quadro editado e o movimento a reconstruir, para o MiniMax H3>\n```\n\nUse `swap` quando a troca for de pessoa/personagem; `edit` quando for objeto, cenário, roupa, clima, luz ou estilo. Escreva em inglês o que o modelo lê (descrições e `detailed_description`); o `MODO` e o `H3_PROMPT` também em inglês.",
+      "edit": "O app executa o remake:\n1. corta o vídeo de origem (até 15 s, 24 fps, com som) e tira o quadro no instante configurado;\n2. usa o quadro editado anexado **ou** edita o quadro original no Flow com as suas imagens de referência (mantendo pose, enquadramento, fundo e luz);\n3. roda o Viggle Remake (swap ou edit) no Wan2GP com o prompt das 6 seções;\n4. mantém o som do original (se o resultado vier mudo, o áudio do original entra).\n\nNão refaça a montagem: o resultado já é o vídeo final.",
+      "metadata": "Título, descrição e tags do clone. Deixe claro que é uma recriação (conteúdo sintético) e não sugira que é o vídeo original.",
+      "thumbnail": "Use um quadro do clone (o app pega o quadro do vídeo final). Sem texto inventado e sem logo de terceiros."
+    },
+    "appearance": "custom",
+    "routeId": "clonar-video-troca",
+    "aspect": "9:16",
+    "language": "pt-BR",
+    "presentation": "generated",
+    "reviewCriteria": "Mesmo movimento, enquadramento, câmera e tempo do original; só o que o pedido mandou trocar mudou; quadro editado coerente com o vídeo; som original preservado; sem corte novo, sem marca, logo ou texto inventado; no máximo 15 s (Viggle) ou 10 s por cena (H3).",
+    "outputStyle": "🧬 Clonagem de vídeo · 🔁 mantém movimento, câmera, tempo e som (Viggle)\n👤 troca de personagem (swap) ou 🪑 objeto/cenário/luz (edit)\n🖼 quadro editado no Flow com as suas referências\n🎬 MiniMax H3 como motor alternativo (reconstrói o movimento)\n🚫 sem cortes novos, sem marca copiada",
+    "scriptEnding": "conclusion",
+    "durationSec": 15,
+    "mediaSources": [
+      "user_media"
+    ],
+    "mixSources": [
+      "ai"
+    ]
+  },
+  {
+    "id": "pasta-clips-ordenada",
+    "name": "Pasta de clipes → vídeo final (ordem 001, 002, …)",
+    "description": "Determinístico: pega os clipes de uma pasta (001.mp4, 002.mp4, 010.mp4…) ou os vídeos anexados ao projeto, ordena em ordem natural e concatena em um único vídeo final 1080p/24 fps. Sem IA, sem cortes, sem transições, sem narração e sem música: mantém o áudio original de cada clipe (e silêncio quando o clipe não tem áudio).",
+    "global": "Esta skill **não gera nada por IA**: ela junta os clipes que você já tem, na ordem dos nomes, em um vídeo final. É determinística: a mesma pasta produz sempre o mesmo vídeo.\n\n**Entrada** (nesta ordem de prioridade):\n1. o parâmetro `folder` da etapa `edit` — caminho absoluto ou relativo à pasta do projeto;\n2. os **vídeos anexados** ao projeto (o app expande uma pasta anexada em arquivos como `clips/001.mp4`, `clips/002.mp4`…);\n3. a pasta `assets/user` do projeto, se não houver anexos.\n\nSe nada for encontrado, **pare** e peça a pasta. Não invente clipes.\n\n**Regras**\n- Ordem **natural** pelo nome/caminho: `001` < `002` < … < `009` < `010` < `011`. Nada de ordem alfabética pura (que colocaria `10` antes de `2`).\n- Um clipe entra **uma vez**, inteiro, na ordem. Nada de repetir, cortar, inverter, embaralhar ou escolher \"os melhores momentos\".\n- Sem transição: corte seco entre os clipes.\n- Áudio: o de cada clipe é mantido; clipe sem áudio recebe **silêncio**, para a duração não mudar.\n- Nada de narração, música, efeitos, legendas, texto na tela ou logo.\n- Formato final: o aspecto do projeto em 1080p (16:9 → 1920×1080; 9:16 → 1080×1920; 1:1 → 1080×1080; 4:5 → 1080×1350), 24 fps. Clipes com outra proporção entram **inteiros com faixas (letterbox/pillarbox)** — nunca esticados nem cortados.\n- O relatório `out/join.json` registra a ordem usada, a duração de cada clipe e o total.",
+    "steps": {
+      "edit": "Execute a ferramenta `folder-join` (builtin). Ela:\n1. lista os vídeos (`mp4`, `mov`, `mkv`, `webm`, `avi`, `m4v`) da pasta/anexos;\n2. ordena em ordem natural;\n3. normaliza cada clipe para o formato do projeto (escala + faixas + 24 fps + AAC 48 kHz estéreo, silêncio quando não há áudio);\n4. concatena sem recodificar de novo (`concat` + `copy`) em `out/final.mp4`;\n5. grava `out/join.json`.\n\nPara usar uma pasta fora do projeto, preencha o parâmetro `folder` da etapa com o caminho completo.",
+      "metadata": "Opcional. Título/descrição/tags do vídeo final. Não invente conteúdo que não esteja nos clipes.",
+      "thumbnail": "Opcional. Quadro do próprio vídeo final (o app usa um frame do `out/final.mp4`). Sem texto inventado."
+    },
+    "appearance": "custom",
+    "routeId": "pasta-clips-ordenada",
+    "aspect": "16:9",
+    "language": "pt-BR",
+    "presentation": "generated",
+    "reviewCriteria": "Ordem natural dos arquivos (001, 002, 010…); nenhum clipe repetido, cortado ou reordenado; duração final = soma das durações; 1080p (ou 1080×1920 em 9:16), 24 fps; áudio original preservado e silêncio nos clipes mudos; nenhuma IA, corte, transição, narração, música ou texto adicionado.",
+    "outputStyle": "📁 pasta de clipes · 🔢 ordem natural 001, 002, 010…\n🎬 concatenação direta (sem cortes, sem transições)\n📺 1080p · 24 fps · áudio original (silêncio se faltar)\n🚫 sem IA, sem narração, sem música, sem texto",
+    "scriptEnding": "conclusion",
+    "durationSec": 30,
+    "mediaSources": [
+      "user_media"
+    ]
+  }
+] as unknown as Skill[];
+export const NS_ROUTES = [
+  {
+    "id": "remix-video-referencia",
+    "name": "Remix de vídeo (referência medida → conteúdo novo)",
+    "description": "Analisa e metrifica um vídeo de referência (anexo ou link): duração, cortes, paleta e 8 quadros-chave. Reconstrói o vídeo com o conteúdo do prompt mantendo a grade de cortes, o ritmo e a duração.",
+    "videoTypes": [
+      "custom"
+    ],
+    "steps": [
+      {
+        "id": "script",
+        "kind": "script",
+        "label": "Medir a referência e escrever o remix",
+        "scope": "project",
+        "dependsOn": [],
+        "enabled": true,
+        "params": {},
+        "retry": {
+          "max": 2,
+          "backoffMs": 1500
+        },
+        "timeoutSec": 2400,
+        "bindings": [
+          {
+            "type": "harness",
+            "harness": "antigravity",
+            "model": "gemini-3.8-flash-low"
+          },
+          {
+            "type": "harness",
+            "harness": "auto"
+          }
+        ]
+      },
+      {
+        "id": "scene_plan",
+        "kind": "scene_plan",
+        "label": "Cenas na grade medida",
+        "scope": "project",
+        "dependsOn": [
+          "script"
+        ],
+        "enabled": true,
+        "params": {},
+        "retry": {
+          "max": 2,
+          "backoffMs": 1500
+        },
+        "timeoutSec": 1800,
+        "bindings": [
+          {
+            "type": "harness",
+            "harness": "antigravity",
+            "model": "gemini-3.8-flash-low"
+          },
+          {
+            "type": "harness",
+            "harness": "auto"
+          }
+        ]
+      },
+      {
+        "id": "image",
+        "kind": "image",
+        "label": "Keyframes (paleta da referência)",
+        "scope": "scene",
+        "dependsOn": [
+          "scene_plan"
+        ],
+        "enabled": true,
+        "params": {},
+        "retry": {
+          "max": 2,
+          "backoffMs": 1500
+        },
+        "timeoutSec": 1800,
+        "onlySceneKinds": [
+          "image",
+          "video"
+        ],
+        "bindings": [
+          {
+            "type": "comfyui",
+            "server": "local",
+            "workflow": "krea2-turbo-t2i.json"
+          },
+          {
+            "type": "comfyui",
+            "server": "local",
+            "workflow": "z-image-turbo-t2i.json"
+          },
+          {
+            "type": "wan2gp",
+            "template": "wan2gp-image.json"
+          },
+          {
+            "type": "api",
+            "provider": "snapgen",
+            "model": "nano-banana-2"
+          },
+          {
+            "type": "api",
+            "provider": "openai",
+            "model": "gpt-image-1"
+          },
+          {
+            "type": "flow"
+          }
+        ]
+      },
+      {
+        "id": "video",
+        "kind": "video",
+        "label": "Clipes com o movimento do plano original",
+        "scope": "scene",
+        "dependsOn": [
+          "image"
+        ],
+        "enabled": true,
+        "params": {},
+        "retry": {
+          "max": 2,
+          "backoffMs": 2000
+        },
+        "timeoutSec": 2400,
+        "onlySceneKinds": [
+          "video"
+        ],
+        "onFail": "skip",
+        "bindings": [
+          {
+            "type": "comfyui",
+            "server": "local",
+            "workflow": "minimax-h3-ref2v.json"
+          },
+          {
+            "type": "wan2gp",
+            "template": "wan2gp-h3-i2v.json"
+          },
+          {
+            "type": "api",
+            "provider": "snapgen",
+            "model": "muse-ai-video"
+          },
+          {
+            "type": "api",
+            "provider": "snapgen",
+            "model": "veo-3.1"
+          },
+          {
+            "type": "api",
+            "provider": "snapgen",
+            "model": "seedance-2-0"
+          }
+        ]
+      },
+      {
+        "id": "narration",
+        "kind": "narration",
+        "label": "Narração nova (só se o original tiver voz)",
+        "scope": "scene",
+        "dependsOn": [
+          "scene_plan"
+        ],
+        "enabled": true,
+        "params": {},
+        "retry": {
+          "max": 1,
+          "backoffMs": 1000
+        },
+        "timeoutSec": 1800,
+        "optional": true,
+        "onFail": "skip",
+        "concurrency": 2,
+        "bindings": [
+          {
+            "type": "comfyui",
+            "server": "local",
+            "workflow": "omnivoice-clone-tts.json"
+          },
+          {
+            "type": "api",
+            "provider": "openai",
+            "model": "gpt-4o-mini-tts",
+            "voice": "alloy"
+          },
+          {
+            "type": "wan2gp",
+            "template": "wan2gp-tts.json"
+          }
+        ]
+      },
+      {
+        "id": "subtitles",
+        "kind": "subtitles",
+        "label": "Legendas da narração",
+        "scope": "project",
+        "dependsOn": [
+          "narration"
+        ],
+        "enabled": true,
+        "params": {},
+        "retry": {
+          "max": 1,
+          "backoffMs": 500
+        },
+        "timeoutSec": 600,
+        "optional": true,
+        "onFail": "skip",
+        "bindings": [
+          {
+            "type": "builtin",
+            "tool": "subtitles"
+          }
+        ]
+      },
+      {
+        "id": "edit",
+        "kind": "edit",
+        "label": "Montagem na mesma grade de cortes",
+        "scope": "project",
+        "dependsOn": [
+          "image",
+          "video",
+          "narration",
+          "subtitles"
+        ],
+        "enabled": true,
+        "params": {
+          "defaultTransition": "none",
+          "lufs": -14
+        },
+        "retry": {
+          "max": 1,
+          "backoffMs": 1500
+        },
+        "timeoutSec": 3600,
+        "bindings": [
+          {
+            "type": "builtin",
+            "tool": "assemble"
+          }
+        ]
+      },
+      {
+        "id": "review",
+        "kind": "review",
+        "label": "QA do remix (duração, planos, paleta)",
+        "scope": "project",
+        "dependsOn": [
+          "edit"
+        ],
+        "enabled": true,
+        "params": {},
+        "retry": {
+          "max": 1,
+          "backoffMs": 1000
+        },
+        "timeoutSec": 1200,
+        "optional": true,
+        "onFail": "skip",
+        "bindings": [
+          {
+            "type": "harness",
+            "harness": "antigravity",
+            "model": "gemini-3.8-flash-low"
+          },
+          {
+            "type": "harness",
+            "harness": "auto"
+          }
+        ]
+      },
+      {
+        "id": "metadata",
+        "kind": "metadata",
+        "label": "Título, descrição e tags",
+        "scope": "project",
+        "dependsOn": [
+          "edit"
+        ],
+        "enabled": true,
+        "params": {},
+        "retry": {
+          "max": 1,
+          "backoffMs": 1000
+        },
+        "timeoutSec": 900,
+        "optional": true,
+        "onFail": "skip",
+        "bindings": [
+          {
+            "type": "harness",
+            "harness": "antigravity",
+            "model": "gemini-3.8-flash-low"
+          },
+          {
+            "type": "harness",
+            "harness": "auto"
+          }
+        ]
+      },
+      {
+        "id": "thumbnail",
+        "kind": "thumbnail",
+        "label": "Thumbnail",
+        "scope": "project",
+        "dependsOn": [
+          "edit",
+          "metadata"
+        ],
+        "enabled": true,
+        "params": {},
+        "retry": {
+          "max": 1,
+          "backoffMs": 1000
+        },
+        "timeoutSec": 900,
+        "optional": true,
+        "onFail": "skip",
+        "bindings": [
+          {
+            "type": "flow"
+          },
+          {
+            "type": "comfyui",
+            "server": "local",
+            "workflow": "z-image-turbo-t2i.json"
+          },
+          {
+            "type": "api",
+            "provider": "snapgen",
+            "model": "nano-banana-2"
+          },
+          {
+            "type": "builtin",
+            "tool": "frame-thumbnail"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "clonar-video-troca",
+    "name": "Clonar vídeo com Viggle (troca de personagem/objeto)",
+    "description": "Vídeo curto anexado → quadro editado (anexado ou editado no Flow com as referências) → Viggle Remake no Wan2GP, mantendo movimento, câmera, tempo e som. Swap troca pessoas; Edit troca objeto, cenário, roupa, clima ou luz.",
+    "videoTypes": [
+      "custom"
+    ],
+    "steps": [
+      {
+        "id": "script",
+        "kind": "script",
+        "label": "Prompt do Viggle (6 seções) + modo",
+        "scope": "project",
+        "dependsOn": [],
+        "enabled": true,
+        "params": {},
+        "retry": {
+          "max": 2,
+          "backoffMs": 1500
+        },
+        "timeoutSec": 1800,
+        "bindings": [
+          {
+            "type": "harness",
+            "harness": "antigravity",
+            "model": "gemini-3.8-flash-low"
+          },
+          {
+            "type": "harness",
+            "harness": "auto"
+          }
+        ]
+      },
+      {
+        "id": "edit",
+        "kind": "edit",
+        "label": "Remake no Viggle (vídeo original + quadro editado)",
+        "scope": "project",
+        "dependsOn": [
+          "script"
+        ],
+        "enabled": true,
+        "params": {
+          "mode": "",
+          "maxSec": 15,
+          "frameAt": 0.5
+        },
+        "retry": {
+          "max": 1,
+          "backoffMs": 5000
+        },
+        "timeoutSec": 5400,
+        "bindings": [
+          {
+            "type": "builtin",
+            "tool": "viggle-remake"
+          }
+        ]
+      },
+      {
+        "id": "metadata",
+        "kind": "metadata",
+        "label": "Título, descrição e tags",
+        "scope": "project",
+        "dependsOn": [
+          "edit"
+        ],
+        "enabled": true,
+        "params": {},
+        "retry": {
+          "max": 1,
+          "backoffMs": 1000
+        },
+        "timeoutSec": 900,
+        "optional": true,
+        "onFail": "skip",
+        "bindings": [
+          {
+            "type": "harness",
+            "harness": "antigravity",
+            "model": "gemini-3.8-flash-low"
+          },
+          {
+            "type": "harness",
+            "harness": "auto"
+          }
+        ]
+      },
+      {
+        "id": "thumbnail",
+        "kind": "thumbnail",
+        "label": "Thumbnail (quadro do clone)",
+        "scope": "project",
+        "dependsOn": [
+          "edit",
+          "metadata"
+        ],
+        "enabled": true,
+        "params": {},
+        "retry": {
+          "max": 1,
+          "backoffMs": 1000
+        },
+        "timeoutSec": 900,
+        "optional": true,
+        "onFail": "skip",
+        "bindings": [
+          {
+            "type": "builtin",
+            "tool": "frame-thumbnail"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "clonar-video-h3",
+    "name": "Clonar vídeo com MiniMax H3 (reconstrução do movimento)",
+    "description": "Alternativa ao Viggle: gera o quadro editado com as referências e reconstrói o movimento no MiniMax H3 (imagem → vídeo). Não preserva o movimento original quadro a quadro; recria o plano com o novo personagem/objeto.",
+    "videoTypes": [
+      "custom"
+    ],
+    "steps": [
+      {
+        "id": "script",
+        "kind": "script",
+        "label": "Prompt do clone (quadro + movimento)",
+        "scope": "project",
+        "dependsOn": [],
+        "enabled": true,
+        "params": {},
+        "retry": {
+          "max": 2,
+          "backoffMs": 1500
+        },
+        "timeoutSec": 1800,
+        "bindings": [
+          {
+            "type": "harness",
+            "harness": "antigravity",
+            "model": "gemini-3.8-flash-low"
+          },
+          {
+            "type": "harness",
+            "harness": "auto"
+          }
+        ]
+      },
+      {
+        "id": "scene_plan",
+        "kind": "scene_plan",
+        "label": "Cena única (até 10 s)",
+        "scope": "project",
+        "dependsOn": [
+          "script"
+        ],
+        "enabled": true,
+        "params": {},
+        "retry": {
+          "max": 2,
+          "backoffMs": 1500
+        },
+        "timeoutSec": 1200,
+        "bindings": [
+          {
+            "type": "harness",
+            "harness": "antigravity",
+            "model": "gemini-3.8-flash-low"
+          },
+          {
+            "type": "harness",
+            "harness": "auto"
+          }
+        ]
+      },
+      {
+        "id": "image",
+        "kind": "image",
+        "label": "Quadro editado (com as referências)",
+        "scope": "scene",
+        "dependsOn": [
+          "scene_plan"
+        ],
+        "enabled": true,
+        "params": {},
+        "retry": {
+          "max": 2,
+          "backoffMs": 1500
+        },
+        "timeoutSec": 1800,
+        "onlySceneKinds": [
+          "image",
+          "video"
+        ],
+        "bindings": [
+          {
+            "type": "comfyui",
+            "server": "local",
+            "workflow": "krea2-turbo-t2i.json"
+          },
+          {
+            "type": "comfyui",
+            "server": "local",
+            "workflow": "z-image-turbo-t2i.json"
+          },
+          {
+            "type": "api",
+            "provider": "snapgen",
+            "model": "nano-banana-2"
+          },
+          {
+            "type": "api",
+            "provider": "openai",
+            "model": "gpt-image-1"
+          },
+          {
+            "type": "flow"
+          }
+        ]
+      },
+      {
+        "id": "video",
+        "kind": "video",
+        "label": "MiniMax H3 (imagem → vídeo)",
+        "scope": "scene",
+        "dependsOn": [
+          "image"
+        ],
+        "enabled": true,
+        "params": {},
+        "retry": {
+          "max": 2,
+          "backoffMs": 2000
+        },
+        "timeoutSec": 2400,
+        "onlySceneKinds": [
+          "video"
+        ],
+        "onFail": "skip",
+        "bindings": [
+          {
+            "type": "comfyui",
+            "server": "local",
+            "workflow": "minimax-h3-ref2v.json"
+          },
+          {
+            "type": "wan2gp",
+            "template": "wan2gp-h3-i2v.json"
+          },
+          {
+            "type": "wan2gp",
+            "template": "wan2gp-h3-fl2va-pi4.json"
+          },
+          {
+            "type": "api",
+            "provider": "snapgen",
+            "model": "muse-ai-video"
+          }
+        ]
+      },
+      {
+        "id": "edit",
+        "kind": "edit",
+        "label": "Montagem (som do original, se houver)",
+        "scope": "project",
+        "dependsOn": [
+          "image",
+          "video"
+        ],
+        "enabled": true,
+        "params": {
+          "defaultTransition": "none",
+          "lufs": -14
+        },
+        "retry": {
+          "max": 1,
+          "backoffMs": 1500
+        },
+        "timeoutSec": 3600,
+        "bindings": [
+          {
+            "type": "builtin",
+            "tool": "assemble"
+          }
+        ]
+      },
+      {
+        "id": "metadata",
+        "kind": "metadata",
+        "label": "Título, descrição e tags",
+        "scope": "project",
+        "dependsOn": [
+          "edit"
+        ],
+        "enabled": true,
+        "params": {},
+        "retry": {
+          "max": 1,
+          "backoffMs": 1000
+        },
+        "timeoutSec": 900,
+        "optional": true,
+        "onFail": "skip",
+        "bindings": [
+          {
+            "type": "harness",
+            "harness": "antigravity",
+            "model": "gemini-3.8-flash-low"
+          },
+          {
+            "type": "harness",
+            "harness": "auto"
+          }
+        ]
+      },
+      {
+        "id": "thumbnail",
+        "kind": "thumbnail",
+        "label": "Thumbnail (quadro do clone)",
+        "scope": "project",
+        "dependsOn": [
+          "edit",
+          "metadata"
+        ],
+        "enabled": true,
+        "params": {},
+        "retry": {
+          "max": 1,
+          "backoffMs": 1000
+        },
+        "timeoutSec": 900,
+        "optional": true,
+        "onFail": "skip",
+        "bindings": [
+          {
+            "type": "builtin",
+            "tool": "frame-thumbnail"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "pasta-clips-ordenada",
+    "name": "Pasta de clipes → vídeo final (001, 002, …)",
+    "description": "Determinístico: pega os clipes de uma pasta (ou os vídeos anexados), ordena 001, 002, 010… e concatena em um vídeo final 1080p/24 fps, sem IA, sem cortes e mantendo o áudio original (silêncio quando o clipe não tem áudio).",
+    "videoTypes": [
+      "custom"
+    ],
+    "steps": [
+      {
+        "id": "edit",
+        "kind": "edit",
+        "label": "Concatenar os clipes em ordem natural",
+        "scope": "project",
+        "dependsOn": [],
+        "enabled": true,
+        "params": {
+          "folder": ""
+        },
+        "retry": {
+          "max": 1,
+          "backoffMs": 1000
+        },
+        "timeoutSec": 7200,
+        "bindings": [
+          {
+            "type": "builtin",
+            "tool": "folder-join"
+          }
+        ]
+      },
+      {
+        "id": "metadata",
+        "kind": "metadata",
+        "label": "Título, descrição e tags",
+        "scope": "project",
+        "dependsOn": [
+          "edit"
+        ],
+        "enabled": true,
+        "params": {},
+        "retry": {
+          "max": 1,
+          "backoffMs": 1000
+        },
+        "timeoutSec": 900,
+        "optional": true,
+        "onFail": "skip",
+        "bindings": [
+          {
+            "type": "harness",
+            "harness": "antigravity",
+            "model": "gemini-3.8-flash-low"
+          },
+          {
+            "type": "harness",
+            "harness": "auto"
+          }
+        ]
+      },
+      {
+        "id": "thumbnail",
+        "kind": "thumbnail",
+        "label": "Thumbnail (quadro do vídeo final)",
+        "scope": "project",
+        "dependsOn": [
+          "edit",
+          "metadata"
+        ],
+        "enabled": true,
+        "params": {},
+        "retry": {
+          "max": 1,
+          "backoffMs": 1000
+        },
+        "timeoutSec": 900,
+        "optional": true,
+        "onFail": "skip",
+        "bindings": [
+          {
+            "type": "builtin",
+            "tool": "frame-thumbnail"
+          }
+        ]
+      }
+    ]
+  }
+] as unknown as Route[];

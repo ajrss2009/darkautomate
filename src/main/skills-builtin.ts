@@ -1,6 +1,7 @@
 import type { MixSource, ScriptEnding, Skill, VideoTypeId } from '../shared/types';
 import { BUILTIN_SKILLS as BASE_SKILLS, MIXED_STOCK_SOURCES, VIDEO_TYPES } from './presets';
 import { DRAMA_SKILLS } from './microdrama';
+import { NS_SKILLS } from './ns-builtin';
 
 /**
  * Conteúdo editorial de cada tipo de vídeo. Cada tipo vira uma skill padrão (somente leitura).
@@ -704,4 +705,5 @@ export const BUILTIN_SKILLS: Skill[] = [
   TUTORIAL_CLIPES,
   ...BASE_SKILLS.map((k) => ({ ...k, ...(BASE_EXTRA[k.id] ?? {}), builtin: true })),
   ...VIDEO_TYPES.map(fromType),
+  ...NS_SKILLS,
 ];
