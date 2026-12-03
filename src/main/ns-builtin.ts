@@ -84,6 +84,39 @@ export const NS_SKILLS = [
     "mediaSources": [
       "user_media"
     ]
+  },
+  {
+    "id": "quadrinho-dinamico",
+    "name": "Quadrinho dinâmico — vídeo que prende (multi-shot)",
+    "description": "Adapta quadrinhos em vídeo com ritmo de retenção: corte a cada ~1,5 s (2 a 4 planos por cena), cortes em ação e reação, gancho nos 3 primeiros segundos e fala densa de 25 a 27 palavras a cada 10 s. Prompts escritos no formato de cada modelo: MiniMax H3 com vários shots em uma linha ([Shot 1]…[Shot 2]…[Shot 3]…) e fala em <d>[Portuguese]</d>; muse.ai em linguagem cinematográfica contínua; veo/seedance com câmera e luz explícitas.",
+    "global": "O quadrinho é o storyboard: composição, enquadramento, olhares e ações dos balões vêm dos painéis. O vídeo precisa ser **mais dinâmico que o quadrinho**, não uma animação lenta de cada painel.\n\n**Regras de retenção (valem para todas as cenas)**\n- **Gancho nos 3 primeiros segundos**: a primeira cena começa com o conflito/segredo, nunca com apresentação.\n- **Corte a cada ~1,5 s** (1,2–1,8 s por plano). Cena de 6 s = 4 planos; cena de 10 s = 6–7 planos. Nada de plano acima de 2 s.\n- **Todo corte muda o plano**: close → médio, contra-plongée → plongée, detalhe → reação. Nada de dois planos iguais seguidos.\n- **Corte em ação**: corte no meio de um gesto, não no fim; a reação entra 0,3–0,6 s depois da fala.\n- **Sem ar morto**: nenhum plano sem fala, ação ou movimento de câmera por mais de 1 s.\n- **Fala densa**: **25 a 27 palavras a cada 10 s** de diálogo (≈2,6 palavras/s). Para uma cena de `N` segundos: `palavras ≈ N × 2,6` (6 s ≈ 16 palavras; 8 s ≈ 21; 10 s ≈ 26). Vale para TODOS os diálogos, sem exceção.\n- Frases curtas, diretas, com no máximo 12 palavras por linha de fala. Sem narração explicativa: quem conta a história são os personagens.\n\n**Idioma e fala**\n- A fala é sempre no idioma do projeto (pt-BR). Nos prompts, a fala entra como `<d>[Portuguese] …</d>` (o app monta isso a partir da narração da cena; no `visualIntent` escreva só o visual, nunca a fala).\n- Um falante por cena (`speaker`); os demais ficam com a boca fechada.\n\n**Prompt por modelo (o `visualIntent` vira o prompt do modelo de vídeo)**\n- **MiniMax H3** (principal): **uma linha com vários shots**, exatamente:\n  `[Shot 1] wide shot, slow push-in, … [Shot 2] close-up on her eyes, handheld, … [Shot 3] reaction shot, quick tilt up, …` — cada shot com enquadramento + movimento de câmera + ação. Sem parágrafos, sem listas, sem \"no speech\".\n- **muse.ai / meta**: linguagem cinematográfica contínua, um movimento de câmera por plano, luz e lente explícitas; 10 s no máximo; evitar \"cut\" no texto (o modelo corta mal) — descreva a evolução do plano.\n- **veo / seedance / kling**: descreva câmera, lente (24 mm, 50 mm), luz (contraluz, neon, golden hour) e a ação em ordem; movimentos suaves.\n- **ComfyUI (H3 ref2v)**: o mesmo formato multi-shot do H3; a imagem da cena é a referência de composição.",
+    "steps": {
+      "script": "Leia os painéis e escreva o roteiro como **diálogo de cena**, uma fala por linha no formato `NOME: fala`.\n\n- Conte as palavras de cada linha: o total de fala da cena deve ficar em **N × 2,6 palavras** (25–27 por 10 s).\n- Comece pelo gancho: a fala mais forte nos 3 primeiros segundos.\n- Nada de descrição de câmera aqui — só fala e a ação essencial entre parênteses quando necessário.\n- Se o quadrinho tiver balões, preserve o sentido e o tom; pode encurtar, nunca inventar fatos novos.",
+      "scene_plan": "Uma cena por momento do quadrinho, com `durationSec` entre 3 e 6 s (2 a 4 planos de ~1,5 s).\n\nEm cada cena:\n- `speaker` = quem fala; `narration` = a fala (no idioma do projeto, com **25–27 palavras por 10 s**);\n- `visualIntent` = **2 a 4 shots na mesma linha, um a cada ~1,5 s**, no formato do modelo:\n  `[Shot 1] <enquadramento>, <movimento de câmera>, <ação>; [Shot 2] <...>; [Shot 3] <...>`\n  Cada shot dura ~1,5 s (1,2–1,8 s), com enquadramento diferente do anterior e um movimento de câmera explícito (push-in, pull-out, pan, tilt, handheld, orbit).\n- O primeiro shot da cena 1 é o gancho: close ou detalhe com tensão, não plano geral parado.\n- A cena termina em reação ou em pergunta — nunca em pose neutra.",
+      "image": "Um keyframe por cena, no enquadramento do **primeiro shot**.\n\n- Mesma identidade dos personagens do quadrinho (rosto, cabelo, roupa, idade).\n- Composição de quadrinho: close com olhar direto, linhas de ação, contraste alto; sem texto, balão, letra ou marca d'água.\n- A imagem é a referência do vídeo: o que estiver nela precisa continuar no clipe.",
+      "video": "Gere o clipe da cena com o `visualIntent` multi-shot.\n\n- **H3**: o prompt já vem com `[Shot 1]…[Shot 2]…`; a fala entra como `<d>[Portuguese] …</d>` e o modelo sincroniza os lábios. Mantenha a câmera mudando a cada shot.\n- **muse.ai**: descreva o plano contínuo (sem \"cut\"), com um movimento suave e luz cinematográfica; 10 s no máximo.\n- **veo/seedance/kling**: câmera + lente + luz + ação, na ordem.\n- Nenhum clipe pode ficar sem movimento: se o plano é estático, use micro-handheld.",
+      "subtitles": "Legende a fala no idioma do projeto, no máximo 2 linhas, na zona segura. Palavra-chave em destaque quando couber.",
+      "edit": "- Corte seco em cada mudança de shot; nenhuma transição suave entre planos de ação.\n- Duração final = soma das cenas; **um corte a cada ~1,5 s**, nenhum plano acima de 2 s.\n- Áudio: fala no centro, efeitos discretos nos impactos; música só se o projeto pedir, sempre abaixo da voz.\n- -14 LUFS, teto -1 dBTP.",
+      "review": "Reprove se: algum plano passar de 2 s (sem troca de plano a cada ~1,5 s); fala fora de 25–27 palavras por 10 s; dois planos iguais seguidos; fala fora do idioma do projeto; texto/balão na imagem; identidade diferente do quadrinho; gancho depois dos 3 s.",
+      "metadata": "Título com conflito e curiosidade (sem clickbait vazio), descrição com o gancho nas duas primeiras linhas, tags do tema e do formato. Aviso de conteúdo sintético.",
+      "thumbnail": "Close de tensão do vídeo com 3–5 palavras grandes (ex.: pergunta ou acusação). Sem texto do quadrinho original."
+    },
+    "appearance": "custom",
+    "routeId": "quadrinho-dinamico",
+    "aspect": "16:9",
+    "language": "pt-BR",
+    "presentation": "generated",
+    "reviewCriteria": "corte a cada 1,2–1,8 s (nenhum plano acima de 2 s); 25 a 27 palavras por 10 s de fala em TODOS os diálogos (tolerância ±1); gancho nos 3 primeiros segundos; nenhum plano acima de 2 s; fala no idioma do projeto e no formato <d>[idioma]</d>; câmera muda de plano em cada corte; identidade dos personagens igual ao quadrinho; sem texto inventado na imagem.",
+    "outputStyle": "📚 Quadrinho → vídeo com ritmo de retenção\n🎬 corte a cada ~1,5 s · gancho em 3 s · corte em ação/reação\n🗣 25–27 palavras a cada 10 s (≈2,6 palavras/s) em todos os diálogos\n🤖 Prompt por modelo: H3 multi-shot numa linha + <d>[Portuguese]</d> · muse.ai cinematográfico",
+    "scriptEnding": "conclusion",
+    "durationSec": 30,
+    "mediaSources": [
+      "user_media"
+    ],
+    "mixSources": [
+      "ai"
+    ],
+    "multiVoice": true
   }
 ] as unknown as Skill[];
 export const NS_ROUTES = [
@@ -851,6 +884,300 @@ export const NS_ROUTES = [
           {
             "type": "builtin",
             "tool": "frame-thumbnail"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "quadrinho-dinamico",
+    "name": "Quadrinho dinâmico — vídeo que prende (multi-shot)",
+    "description": "Quadrinho para vídeo com retenção: 2–3 planos por cena, gancho em 3 s, fala de 25–27 palavras por 10 s e prompts multi-shot por modelo (H3, muse.ai, veo/seedance).",
+    "videoTypes": [
+      "custom"
+    ],
+    "steps": [
+      {
+        "id": "script",
+        "kind": "script",
+        "label": "Diálogo com densidade de fala (25–27/10 s)",
+        "scope": "project",
+        "dependsOn": [],
+        "enabled": true,
+        "params": {},
+        "retry": {
+          "max": 2,
+          "backoffMs": 1500
+        },
+        "timeoutSec": 1800,
+        "bindings": [
+          {
+            "type": "harness",
+            "harness": "antigravity",
+            "model": "gemini-3.8-flash-low"
+          },
+          {
+            "type": "harness",
+            "harness": "auto"
+          }
+        ]
+      },
+      {
+        "id": "scene_plan",
+        "kind": "scene_plan",
+        "label": "Cenas com 2–3 shots em uma linha",
+        "scope": "project",
+        "dependsOn": [
+          "script"
+        ],
+        "enabled": true,
+        "params": {},
+        "retry": {
+          "max": 2,
+          "backoffMs": 1500
+        },
+        "timeoutSec": 1800,
+        "bindings": [
+          {
+            "type": "harness",
+            "harness": "antigravity",
+            "model": "gemini-3.8-flash-low"
+          },
+          {
+            "type": "harness",
+            "harness": "auto"
+          }
+        ]
+      },
+      {
+        "id": "image",
+        "kind": "image",
+        "label": "Keyframe do primeiro shot",
+        "scope": "scene",
+        "dependsOn": [
+          "scene_plan"
+        ],
+        "enabled": true,
+        "params": {},
+        "retry": {
+          "max": 2,
+          "backoffMs": 1500
+        },
+        "timeoutSec": 1800,
+        "onlySceneKinds": [
+          "image",
+          "video"
+        ],
+        "bindings": [
+          {
+            "type": "comfyui",
+            "server": "local",
+            "workflow": "krea2-turbo-t2i.json"
+          },
+          {
+            "type": "comfyui",
+            "server": "local",
+            "workflow": "z-image-turbo-t2i.json"
+          },
+          {
+            "type": "wan2gp",
+            "template": "wan2gp-image.json"
+          },
+          {
+            "type": "api",
+            "provider": "snapgen",
+            "model": "nano-banana-2"
+          },
+          {
+            "type": "flow"
+          },
+          {
+            "type": "api",
+            "provider": "openai",
+            "model": "gpt-image-1"
+          }
+        ]
+      },
+      {
+        "id": "video",
+        "kind": "video",
+        "label": "Clipe multi-shot (H3 → muse/veo)",
+        "scope": "scene",
+        "dependsOn": [
+          "image"
+        ],
+        "enabled": true,
+        "params": {},
+        "retry": {
+          "max": 2,
+          "backoffMs": 2000
+        },
+        "timeoutSec": 2400,
+        "onlySceneKinds": [
+          "video"
+        ],
+        "onFail": "skip",
+        "bindings": [
+          {
+            "type": "comfyui",
+            "server": "local",
+            "workflow": "minimax-h3-ref2v.json"
+          },
+          {
+            "type": "wan2gp",
+            "template": "wan2gp-h3-i2v.json"
+          },
+          {
+            "type": "api",
+            "provider": "snapgen",
+            "model": "muse-ai-video"
+          },
+          {
+            "type": "api",
+            "provider": "snapgen",
+            "model": "veo-3.1"
+          },
+          {
+            "type": "api",
+            "provider": "snapgen",
+            "model": "seedance-2-0"
+          }
+        ]
+      },
+      {
+        "id": "subtitles",
+        "kind": "subtitles",
+        "label": "Legendas da fala",
+        "scope": "project",
+        "dependsOn": [
+          "scene_plan"
+        ],
+        "enabled": true,
+        "params": {},
+        "retry": {
+          "max": 1,
+          "backoffMs": 500
+        },
+        "timeoutSec": 600,
+        "optional": true,
+        "onFail": "skip",
+        "bindings": [
+          {
+            "type": "builtin",
+            "tool": "subtitles"
+          }
+        ]
+      },
+      {
+        "id": "edit",
+        "kind": "edit",
+        "label": "Montagem com cortes secos",
+        "scope": "project",
+        "dependsOn": [
+          "image",
+          "video",
+          "subtitles"
+        ],
+        "enabled": true,
+        "params": {
+          "defaultTransition": "none",
+          "lufs": -14
+        },
+        "retry": {
+          "max": 1,
+          "backoffMs": 1500
+        },
+        "timeoutSec": 3600,
+        "bindings": [
+          {
+            "type": "builtin",
+            "tool": "assemble"
+          }
+        ]
+      },
+      {
+        "id": "review",
+        "kind": "review",
+        "label": "QA de retenção (shouts e palavras)",
+        "scope": "project",
+        "dependsOn": [
+          "edit"
+        ],
+        "enabled": true,
+        "params": {},
+        "retry": {
+          "max": 1,
+          "backoffMs": 1000
+        },
+        "timeoutSec": 1200,
+        "optional": true,
+        "onFail": "skip",
+        "bindings": [
+          {
+            "type": "harness",
+            "harness": "antigravity",
+            "model": "gemini-3.8-flash-low"
+          },
+          {
+            "type": "harness",
+            "harness": "auto"
+          }
+        ]
+      },
+      {
+        "id": "metadata",
+        "kind": "metadata",
+        "label": "Título, descrição e tags",
+        "scope": "project",
+        "dependsOn": [
+          "edit"
+        ],
+        "enabled": true,
+        "params": {},
+        "retry": {
+          "max": 1,
+          "backoffMs": 1000
+        },
+        "timeoutSec": 900,
+        "optional": true,
+        "onFail": "skip",
+        "bindings": [
+          {
+            "type": "harness",
+            "harness": "antigravity",
+            "model": "gemini-3.8-flash-low"
+          },
+          {
+            "type": "harness",
+            "harness": "auto"
+          }
+        ]
+      },
+      {
+        "id": "thumbnail",
+        "kind": "thumbnail",
+        "label": "Thumbnail de tensão",
+        "scope": "project",
+        "dependsOn": [
+          "edit",
+          "metadata"
+        ],
+        "enabled": true,
+        "params": {},
+        "retry": {
+          "max": 1,
+          "backoffMs": 1000
+        },
+        "timeoutSec": 900,
+        "optional": true,
+        "onFail": "skip",
+        "bindings": [
+          {
+            "type": "builtin",
+            "tool": "frame-thumbnail"
+          },
+          {
+            "type": "flow"
           }
         ]
       }
