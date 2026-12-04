@@ -97,7 +97,7 @@ export function h3SpeechLine(o: { text: string; language?: string; speaker?: str
   const who = o.subjectIndex ? `<Subject ${o.subjectIndex}> (S1)` : `${o.speaker ? `${o.speaker}, ` : 'The narrator, '}${o.voice ? `with a ${o.voice} voice ` : ''}(S1)`.replace(/,\s*\(/, ' (');
   if (o.onScreen === false || !o.speaker) return `${who} says in an off-screen voiceover, ${how}: ${said} while every on-screen character's lips remain completely closed.`;
   /* fala curta num clipe de 5 s: sem o "depois fica em silêncio" o H3 preenchia o resto com fala inventada */
-  return `${who} speaks in a ${how} tone, mouth movements naturally synced, and says: ${said} This is the only line; before and after it there is no speech at all, only silence and ambient sound.`;
+  return `${who} speaks in a ${how} tone, mouth movements naturally synced, and says exactly: ${said} Do not invent words or a fake language; pronounce only the words inside <d>. This is the only line; before and after it there is no speech at all, only silence and ambient sound.`;
 }
 
 /** Definição da voz clonada (Ref2VA): <Audio 1> é o timbre de quem fala. */
