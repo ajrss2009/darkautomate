@@ -211,7 +211,7 @@ export function ref2vPictures(s: Settings, p: Project, projectDir: string, scene
     if (opts.direct) {
       /* referência DIRETA (rota sem gerador de imagem): a folha/foto que o usuário anexou vai como está para o H3 */
       /* só o que o USUÁRIO anexou: cópias que o app traz da biblioteca (characters/…, nota "(biblioteca)") podem ser imagens geradas */
-      const ua = (p.attachments ?? []).find((a) => a.use === 'character' && a.kind === 'image' && a.character && norm(a.character) === norm(ch.name) && !/[\/]/.test(a.file) && !/(biblioteca)/i.test(a.note ?? ''));
+      const ua = (p.attachments ?? []).find((a) => a.use === 'character' && a.kind === 'image' && a.character && norm(a.character) === norm(ch.name) && !/[\\/]/.test(a.file) && !/\(biblioteca\)/i.test(a.note ?? ''));
       const f = ua ? attachmentPath(projectDir, ua) : undefined;
       if (!f || !fs.existsSync(f)) continue;
       pictures.push({ role: 'character', name: ch.name, retention: 'fully_preserved', note: 'face, body, skin or fur, outfit and colors; this single figure appears only once in the video, never duplicated' });
