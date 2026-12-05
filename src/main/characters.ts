@@ -575,7 +575,12 @@ export function syncBibleToLibrary(s: Settings, p: Project, projectDir: string, 
   let created = 0;
   for (const [entity, re, noun] of groups) {
     for (const item of sectionAll(re)) {
-      const lib = findByName(listCharacters(s, entity), item.name, entity);
+      const all = listCharacters(s, entity);
+      const found = findByName(all.filter((x) => (x.tags ?? []).includes(p.id)), item.name, entity) ?? findByName(all, item.name, entity);
+      /* mesmo nome, outra pessoa (ex.: "Helena" arquiteta de 29 anos × "Helena" fazendeira de 65): não reaproveita
+         o item de outro projeto — senão o retrato dele entrava como referência e a idade/rosto saíam errados */
+      const lib = found && !(found.tags ?? []).includes(p.id) && lookConflict(found.look, item.look) ? undefined : found;
+      if (found && !lib) log(`biblioteca: "${item.name}" já existe com outra aparência — criado um item novo para este projeto`);
       if (lib) {
         ids.add(lib.id);
         /* completa voz/desenho que faltavam, sem tocar no que já existe */
@@ -613,6 +618,19 @@ export function syncBibleToLibrary(s: Settings, p: Project, projectDir: string, 
     }
   }
   return { created, linked: ids.size, ...counts, warnings: res.warnings.filter((w) => !/ainda não tem folha/.test(w)) };
+}
+
+/** A aparência da bíblia descreve OUTRA pessoa/coisa que o item da biblioteca? (idades distantes ou quase nenhuma palavra em comum) */
+export function lookConflict(a: string | undefined, b: string | undefined): boolean {
+  if (!a?.trim() || !b?.trim()) return false;
+  const age = (t: string) => { const m = /\b(\d{1,3})[- ]year[- ]old\b|\b(\d{1,3}) (?:anos|years old)\b/i.exec(t); return m ? Number(m[1] ?? m[2]) : undefined; };
+  const x = age(a), y = age(b);
+  if (x !== undefined && y !== undefined && Math.abs(x - y) > 8) return true;
+  const words = (t: string) => new Set(t.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').split(/[^a-z0-9]+/).filter((w) => w.length > 3));
+  const A = words(a), B = words(b);
+  if (A.size < 4 || B.size < 4) return false;
+  let both = 0; for (const w of A) if (B.has(w)) both++;
+  return both / Math.min(A.size, B.size) < 0.15;
 }
 
 const PLAN = new Set(['brief', 'script', 'scene_plan', 'asset_design', 'ideation']);const CODE = new Set(['code_scene', 'motion_graphics', 'free']);
