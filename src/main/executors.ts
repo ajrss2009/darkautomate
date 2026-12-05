@@ -1069,8 +1069,12 @@ const comfyExec = (o: ExecutorOptions): Executor => async (c) => {
       inputs['prompt'] = buildRef2vPrompt({
         durationSec: Number(vars['seconds']) || c.scene.durationSec || 8, shots: c.scene.shots, style: storyStyle(c.project),
         setting: c.scene.setting, wardrobe: refs.wardrobe, ages: refs.ages, soundscape: c.scene.soundscape, music: 'N/A',
-        language: c.project.language, pictures: refs.pictures.slice(0, k), voices,
+        language: c.project.language, pictures: refs.pictures.slice(0, k), voices, identities: refs.identities,
       });
+      /* cena sem fala: a fala de uma versão anterior da cena não pode ficar (tocava e esticava a cena na montagem) */
+      if (c.sceneDir && !c.scene.shots.some((x) => x.line?.trim()) && !c.scene.narration?.trim()) {
+        for (const f of ['narration.wav', 'words.json', '.from-video']) { try { fs.rmSync(path.join(c.sceneDir, 'audio', f), { force: true }); } catch { /* ignora */ } }
+      }
       ref2vDone = true;
       c.log(`MiniMax H3 ref2v: ${c.scene.shots.length} plano(s), ${k} referência(s) (${refs.pictures.slice(0, k).map((p) => `${p.role === 'panel' ? 'painel' : p.name}`).join(', ') || 'nenhuma'}), semente ${vars['seed']}`);
       if (c.sceneDir) { fs.mkdirSync(path.join(c.sceneDir, 'clips'), { recursive: true }); fs.writeFileSync(path.join(c.sceneDir, 'clips', 'h3-prompt.txt'), String(inputs['prompt'])); }
@@ -2649,7 +2653,7 @@ const builtinExec = (o: ExecutorOptions): Executor => async (c) => {
     /* Masterização YouTube: -14 LUFS, true peak -1 dB. */
     try {
       const norm = path.join(c.outDir, 'final.norm.mp4');
-      await ff.run(c.settings.ffmpeg, ['-y', '-i', final, '-c:v', 'copy', '-af', `loudnorm=I=${Math.min(-8, Math.max(-30, Number((c.step.params as Record<string, unknown> | undefined)?.['lufs'] ?? -14) || -14))}:TP=-1:LRA=11,aresample=48000,atrim=duration=${timeline.total.toFixed(6)}`, '-ar', '48000', '-ac', '2', '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', norm], c.signal);
+      await ff.run(c.settings.ffmpeg, ['-y', '-i', final, '-c:v', 'copy', '-af', `loudnorm=I=${Math.min(-8, Math.max(-30, Number((c.step.params as Record<string, unknown> | undefined)?.['lufs'] ?? -14) || -14))}:TP=-1.5:LRA=11,alimiter=limit=0.84:level=false,aresample=48000,atrim=duration=${timeline.total.toFixed(6)}`, '-ar', '48000', '-ac', '2', '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', norm], c.signal);
       try { fs.renameSync(norm, final); }
       catch { fs.copyFileSync(norm, final); fs.rmSync(norm, { force: true }); }
       c.log('áudio masterizado para -14 LUFS (YouTube)');

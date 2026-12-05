@@ -638,7 +638,7 @@ export async function runRoute(opts: RunOptions): Promise<{ ok: boolean; error?:
       ensureCutTimes(project);
       const shots = project.refVideo?.edit?.shots;
       if (shots?.length && list.length === shots.length) {
-        list = list.map((s, i) => (s.manualDuration ? s : { ...s, durationSec: shots[i] }));
+        list = list.map((s, i) => (s.manualDuration ? s : { ...s, durationSec: shots[i], manualDuration: true }));
         emit({ t: 'log', line: `remix: durações das ${shots.length} cenas = planos do original (${shots.map((x) => x.toFixed(1)).join(' · ')} s)` });
       } else if (shots?.length) emit({ t: 'log', line: `⚠ remix: ${list.length} cenas no plano × ${shots.length} planos no original — durações mantidas` });
     }

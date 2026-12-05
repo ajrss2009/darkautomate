@@ -63,6 +63,8 @@ export interface H3SceneSpec {
   pictures: RefPicture[];
   /** idades declaradas (identidade estável) */
   ages?: Array<{ name: string; age: string }>;
+  /** quem é cada personagem (espécie, rosto, pele/pelagem), da bíblia */
+  identities?: Array<{ name: string; look: string }>;
   /** referência de voz OPCIONAL: falante → número do <Audio N> (só quem tem áudio cadastrado) */
   voices?: Array<{ name: string; audio: number }>;
 }
@@ -108,10 +110,11 @@ const RET_TEXT: Record<RefRetention, string> = {
 function pictureClause(p: RefPicture, i: number): string {
   const tag = `<Picture ${i + 1}>`;
   if (p.role === 'panel') return `${tag} is a storyboard/comic panel used only as a ${RET_TEXT[p.retention]} composition guide for camera framing, pose and blocking, never as a character or environment identity source`;
-  if (p.role === 'location') return `${tag} is the environment ${p.name} (${RET_TEXT[p.retention]}: ${p.note ?? 'architecture, set dressing, light and palette'})`;
-  if (p.role === 'prop') return `${tag} is the object ${p.name} (${RET_TEXT[p.retention]}: ${p.note ?? 'shape, material and color'})`;
+  /* sem o nome do item (em português ele aparecia escrito no objeto, ex.: 'Caderno de anotações e caneta') */
+  if (p.role === 'location') return `${tag} is the environment of the scene (${RET_TEXT[p.retention]}: ${p.note ?? 'architecture, set dressing, light and palette'})`;
+  if (p.role === 'prop') return `${tag} is a story object (${RET_TEXT[p.retention]}: ${p.note ?? 'shape, material and color; no writing on it'})`;
   if (p.role === 'first_frame' || p.role === 'last_frame') return `${tag} is the ${p.role === 'first_frame' ? 'opening' : 'closing'} frame (${RET_TEXT[p.retention]})`;
-  return `${tag} is ${p.name} (${RET_TEXT[p.retention]}: ${p.note ?? 'face, hair, body and outfit'})`;
+  return `${tag} is ${p.name} (${RET_TEXT[p.retention]}: ${p.note ?? 'face, head, skin or fur, body and outfit'})`;
 }
 
 const CUT_PHRASES = ['the camera cuts to', 'the shot cuts to', 'the camera cuts to', 'the shot switches to'];
@@ -147,6 +150,7 @@ export function buildRef2vPrompt(spec: H3SceneSpec): string {
   if (pics.some((p) => p.role !== 'character')) head.push('Picture names are internal labels only and never appear as printed or written text in the video.');
   /* voz de referência (opcional): o timbre vem do áudio, a fala continua sendo a do roteiro */
   for (const v of spec.voices ?? []) head.push(`<Audio ${v.audio}> is only the voice-timbre reference for ${v.name}: copy the voice, never the words or the background sound of the audio.`);
+  if (spec.identities?.length) head.push(sentence(`Identity stays exactly the same in every shot: ${spec.identities.map((x) => `${x.name} is ${flat(x.look)}`).join('; ')}`));
   if (spec.ages?.length) head.push(sentence(`Ages stay fixed: ${spec.ages.map((a) => `${a.name} is ${a.age} years old`).join(', ')}`));
   if (spec.wardrobe) head.push(sentence(`Wardrobe and colors stay exactly the same in every shot: ${flat(spec.wardrobe)}`));
   if (spec.setting) head.push(sentence(spec.setting));
