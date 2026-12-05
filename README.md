@@ -189,6 +189,10 @@ Skill embutida **Remix de vídeo** (`remix-video-referencia`), para canais de no
 - **Curtos e longos (10–30 min)**: o app calcula os planos-alvo a partir dos cortes (planos < 2 s juntam, > 10 s dividem), junta a cada plano as falas inteiras da transcrição e um quadro do original e, em vídeos longos, faz o plano de cenas em blocos de ~2,5 min (retomável, mesmo elenco e continuidade entre blocos).
 - Formato do projeto vence o do original (16:9 → 9:16 com enquadramento recomposto); elenco, cenários e objetos novos na Biblioteca (capa = referência); vídeo no MiniMax H3 Taomate ref2v (ComfyUI) com reservas (Wan2GP, API).
 
+## Agente revisor das histórias (correção automática)
+
+As skills de histórias com MiniMax H3 (remix, dorama, quadrinho, storyboard) trazem o agente **Revisor de histórias (MiniMax H3)**, que entra sozinho na equipe do projeto e assume a etapa de revisão **com a LLM indicada no projeto**. Ele mede o vídeo (ffprobe/loudness), olha quadros de cada clipe, compara fala transcrita × planejada e personagens × referências, e marca as cenas a refazer, já corrigindo o plano delas em scenes.json. O app refaz só essas cenas (sem cache), remonta e revisa de novo — até 2 rodadas ou nota ≥ 8 (parâmetros `autoFix`, `maxFixRounds`, `minScore` da etapa de revisão).
+
 ## Manual completo
 
 O guia de uso do app e do MCP está em [Manual.MD](Manual.MD).

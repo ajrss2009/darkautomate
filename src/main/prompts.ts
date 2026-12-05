@@ -1,4 +1,5 @@
 import * as fs from 'node:fs';
+import { BUILTIN_AGENTS } from './agents-builtin';
 import * as path from 'node:path';
 import type { Project, Scene, Skill, StepKind } from '../shared/types';
 import { dnaScriptRule, dnaSfxRule, wordsPerSecond } from './channel-dna';
@@ -241,7 +242,10 @@ export function briefText(projectDir: string, kind: string): string {
 
 /** Instruções dos agentes obreiros que assumem esta etapa (por id ou por tipo). */
 export function workersFor(p: Project, step: { id: string; kind: string }) {
-  return (p.agents?.workers ?? []).filter((w) => (w.handles ?? []).some((x) => x === step.id || x === step.kind));
+  const own = p.agents?.workers ?? [];
+  /* agentes embutidos ligados à skill (ex.: revisor das histórias H3) entram sozinhos, sem duplicar */
+  const auto = BUILTIN_AGENTS.filter((a) => a.role === 'worker' && p.skillId && (a.autoSkills ?? []).includes(p.skillId) && !own.some((w) => w.id === a.id));
+  return [...own, ...auto].filter((w) => (w.handles ?? []).some((x) => x === step.id || x === step.kind));
 }
 export function workerText(p: Project, step: { id: string; kind: string }): string {
   return workersFor(p, step).map((w) => `AGENTE OBREIRO "${w.persona ? `${w.persona}, ${w.name}` : w.name}" (você é este agente nesta etapa): ${w.instructions}`).join('\n');

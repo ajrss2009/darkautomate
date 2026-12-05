@@ -1,4 +1,6 @@
 import { httpFetch } from './http';
+import { normalizeShots } from './h3-ref2v';
+import { BUILTIN_AGENTS } from './agents-builtin';
 import { detectBins, probeBins, run } from './ffmpeg';
 import * as ff from './ffmpeg';
 import * as soundtrack from './soundtrack';
@@ -1136,7 +1138,53 @@ async function startRun(id: string, only?: Only, noCache = false): Promise<{ ok:
     try { recordRun(settings, id, t0, Date.now(), res.ok); await ensureFirstFrame(settings, id); } catch { /* não bloqueia */ }
     /* pasta "publicar": vídeo com título sugestivo, thumbnail, título, descrição, tags e capítulos */
     if (res.ok) try { await publishKit(id); } catch (e) { emitEvent({ t: 'log', projectId: id, line: `aviso: pasta de publicação não gerada (${(e as Error).message.slice(0, 160)})` } as EngineEvent); }
+    if (res.ok && (!only?.stepIds?.length || only.stepIds.includes('review'))) void autoFixAfterReview(id).catch((e) => emitEvent({ t: 'log', projectId: id, line: `revisor: correção automática interrompida (${(e as Error).message.slice(0, 160)})` } as EngineEvent));
   }
+}
+
+/* REVISOR (agente da skill): rodadas de correção já feitas por projeto */
+const fixRounds = new Map<string, number>();
+/**
+ * Depois da revisão: se a nota ficou abaixo do mínimo e o revisor marcou cenas para refazer, o app refaz SÓ essas cenas
+ * (vídeo sem cache, com o plano corrigido pelo revisor em scenes.json), remonta e revisa de novo — até 2 rodadas.
+ */
+async function autoFixAfterReview(id: string): Promise<void> {
+  const p = ops.readProject(settings, id);
+  const rv = p.route?.steps.find((s) => s.enabled && s.kind === 'review');
+  const params = (rv?.params ?? {}) as Record<string, unknown>;
+  const agentOn = BUILTIN_AGENTS.some((a) => p.skillId && (a.autoSkills ?? []).includes(p.skillId) && (a.handles ?? []).includes('review'));
+  if (!rv || (!agentOn && !params['autoFix']) || params['autoFix'] === false) return;
+  const maxRounds = Number(params['maxFixRounds'] ?? 2), minScore = Number(params['minScore'] ?? 8);
+  const dir = projectDirOf(settings, id);
+  let review: { score?: number; scenes?: Array<{ id?: string; redo?: boolean; issue?: string }> } = {};
+  try { review = JSON.parse(fs.readFileSync(path.join(dir, 'review.json'), 'utf8')); } catch { try { review = JSON.parse(fs.readFileSync(path.join(dir, 'out', 'review.json'), 'utf8')); } catch { return; } }
+  const round = fixRounds.get(id) ?? 0;
+  const ids = new Set(p.scenes.map((s) => s.id));
+  const redo = [...new Set((review.scenes ?? []).filter((s) => s.redo !== false && s.id && ids.has(s.id)).map((s) => s.id!))];
+  if ((Number(review.score) || 0) >= minScore || !redo.length || round >= maxRounds) {
+    fixRounds.delete(id);
+    send({ t: 'log', projectId: id, line: `🧐 revisor: nota ${review.score ?? '?'}${redo.length && round >= maxRounds ? ` — limite de ${maxRounds} rodada(s) de correção atingido; cenas ainda marcadas: ${redo.join(', ')}` : ' — sem cenas a refazer'}` } as EngineEvent);
+    return;
+  }
+  fixRounds.set(id, round + 1);
+  send({ t: 'log', projectId: id, line: `🧐 revisor: nota ${review.score ?? '?'} (< ${minScore}) — rodada ${round + 1}/${maxRounds}: refazendo ${redo.join(', ')}` } as EngineEvent);
+  /* o revisor corrige o plano dessas cenas em scenes.json: aplica no projeto antes de gerar */
+  try {
+    const plan = JSON.parse(fs.readFileSync(path.join(dir, 'scenes.json'), 'utf8')) as Array<Record<string, unknown>>;
+    for (const s of p.scenes) {
+      if (!redo.includes(s.id)) continue;
+      const np = plan.find((x) => x['id'] === s.id); if (!np) continue;
+      const shots = normalizeShots(np['shots']); if (shots?.length) s.shots = shots;
+      for (const k of ['setting', 'soundscape'] as const) if (typeof np[k] === 'string' && (np[k] as string).trim()) s[k] = (np[k] as string).trim();
+      if (Array.isArray(np['props'])) s.props = (np['props'] as unknown[]).map(String).slice(0, 4);
+      s.status = {}; s.artifacts = {};
+    }
+    ops.saveProjectFile(settings, p);
+  } catch (e) { send({ t: 'log', projectId: id, line: `revisor: plano corrigido não lido (${(e as Error).message.slice(0, 120)}) — refazendo com o plano atual` } as EngineEvent); }
+  const r1 = await startRun(id, { stepIds: ['video'], sceneIds: redo }, true);
+  if (!r1.ok) { fixRounds.delete(id); return; }
+  const fin = (p.route?.steps ?? []).filter((s) => s.enabled && ['subtitles', 'edit', 'review', 'metadata', 'thumbnail'].includes(s.kind)).map((s) => s.id);
+  await startRun(id, { stepIds: fin }, true);
 }
 
 async function publishKit(id: string) {

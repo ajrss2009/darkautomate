@@ -312,6 +312,8 @@ export interface Agent {
   harness?: HarnessId | 'auto'; model?: string; effort?: ReasoningEffort;
   handles?: string[];                  // obreiro: tipos (kind) ou ids de etapa que assume
   skills?: string[];                   // skills para as quais é sugerido
+  /** skills em que o agente entra SOZINHO na equipe do projeto (sem escolher na tela) */
+  autoSkills?: string[];
   /** ícone (emoji) mostrado nos cartões da equipe */
   icon?: string;
   /** nome próprio do agente (persona), ex.: "Marina" — aparece nos cartões e no Novo projeto */
