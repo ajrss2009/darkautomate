@@ -212,7 +212,7 @@ export function ref2vPictures(s: Settings, p: Project, projectDir: string, scene
       /* referência DIRETA (rota sem gerador de imagem): a folha/foto que o usuário anexou vai como está para o H3 */
       const f = characterPhoto(p, projectDir, ch.name);
       if (!f) continue;
-      pictures.push({ role: 'character', name: ch.name, retention: 'fully_preserved', note: 'face, body, skin or fur, outfit and colors; this picture is a character sheet with several views of the SAME single character, used only as identity reference: the character appears only once in the video, never as several copies' });
+      pictures.push({ role: 'character', name: ch.name, retention: 'fully_preserved', note: 'face, body, skin or fur, outfit and colors; this single figure appears only once in the video, never duplicated' });
       files.push(f);
       continue;
     }

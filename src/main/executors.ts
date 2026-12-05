@@ -61,6 +61,7 @@ import { thumbStyleImage } from './thumb-ref';
 import { editParamsFromRef } from './references';
 import { buildRef2vPrompt } from './h3-ref2v';
 import { libraryRefsTool, projectSeed, ref2vPictures, speechScore, storyStyle } from './story-refs';
+import { singleViewOf } from './sheet-crop';
 import { clipInsertAt, insertProductClip, productClipInfoFile } from './product-clip';
 import { IMAGE_EXT, takeMedia, bankCoverage, words as mediaWords } from './media-bank';
 import { llmJson } from './editor';
@@ -1021,7 +1022,9 @@ const comfyExec = (o: ExecutorOptions): Executor => async (c) => {
       const used = Object.keys(inputs).filter((k) => /^ref_images\.ref_image_\d+$/.test(k)).length;
       const g = graph as Record<string, unknown>;
       let k = 0;
-      for (const f of refs.files.slice(0, 9 - used)) {
+      for (const [fi, f0] of refs.files.slice(0, 9 - used).entries()) {
+        /* personagem: de uma folha de várias vistas vai só a vista de frente (recorte, sem gerar imagem) — evita clones */
+        const f = refs.pictures[fi]?.role === 'character' ? await singleViewOf(c.settings.ffmpeg, f0, path.join(c.projectDir, 'cache', 'ref-vista-unica'), c.log) : f0;
         const up = await client.upload(f);
         const nid = String(950 + k);
         g[nid] = { class_type: 'LoadImage', inputs: { image: up } };
@@ -1044,7 +1047,7 @@ const comfyExec = (o: ExecutorOptions): Executor => async (c) => {
     const chars = charactersInScene(c.projectDir, c.scene, Number(side.castRefs));
     const uploads: string[] = [];
     for (const ch of chars) {
-      try { uploads.push(await client.upload(await ensurePortrait(c, o, client, ch))); }
+      try { uploads.push(await client.upload(await singleViewOf(c.settings.ffmpeg, await ensurePortrait(c, o, client, ch), path.join(c.projectDir, 'cache', 'ref-vista-unica'), c.log))); }
       catch (e) { c.log(`retrato de ${ch.name} indisponível (${(e as Error).message}) — segue sem ele`); }
     }
     if (injectCastRefs(graph as never, uploads, chars, String(vars['prompt'] ?? ''))) { castNames.push(...chars.slice(0, uploads.length).map((x) => x.name)); c.log(`elenco como referência: ${castNames.join(', ')}`); }
@@ -1196,6 +1199,8 @@ const wan2gpExec = (o: ExecutorOptions): Executor => async (c) => {
     const prods = tpl.productRefs ? productRefFiles(c.project.attachments).map((a) => ({ label: productLabel(a), file: attachmentPath(c.projectDir, a) })).filter((r) => fs.existsSync(r.file)) : [];
     if (tpl.songSlice && !refs.length) throw new Error(`${b.template}: ninguém canta nesta cena (intro/instrumental ou cantor sem retrato) — usando o próximo provedor`);
     if (!refs.length && !prods.length) throw new Error(`${b.template}: nenhum retrato do elenco${tpl.productRefs ? ' nem foto do produto' : ''} nesta cena (adicione fotos dos personagens ou gere os retratos antes) — usando o próximo provedor`);
+    /* personagem vindo de folha de várias vistas: só a vista de frente (recorte, sem gerar imagem) — evita clones no H3 */
+    for (const r of refs) r.file = await singleViewOf(c.settings.ffmpeg, r.file, path.join(c.projectDir, 'cache', 'ref-vista-unica'), c.log);
     (vars as Record<string, unknown>)['ref_images'] = [...refs.map((r) => r.file), ...prods.map((r) => r.file)];
     const body = tpl.songSlice ? lipsyncPrompt(refs[0]!.name, String(vars['prompt'] ?? '')) : String(vars['prompt'] ?? '');
     vars['ref_prompt'] = prods.length
