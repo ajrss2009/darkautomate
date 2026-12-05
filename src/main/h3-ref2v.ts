@@ -89,7 +89,7 @@ export function h3CleanLine(t: string): string {
     .replace(/\s*,\s*([,.?!])/g, '$1')
     .replace(/\s+/g, ' ')
     .trim();
-  s = s.replace(/^[,.\s]+/, '');
+  s = s.replace(/^[,.\s]+/, '').replace(/[,\s]+$/, ''); /* "Ah..." virava "Ah,." */
   if (s && !/[.?!]$/.test(s)) s += '.';
   return s;
 }

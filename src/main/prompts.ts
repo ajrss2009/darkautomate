@@ -323,7 +323,7 @@ export function h3ShotsRule(p: Pick<Project, 'attachments' | 'language'>): strin
     `RITMO (medido em dramas com milhões de views): plano de diálogo de 2 a 4 s; insert/detalhe de 1 a 1,5 s; plano de situação de 3 a 6 s; nenhum plano acima de 6 s. ` +
     `UM plano por fala, com SÓ quem fala em quadro (close ou plano médio; plano/contraplano); a resposta do outro personagem é um NOVO plano com corte. ` +
     `Fala curta e natural: 5 a 12 palavras por fala, cerca de 20 palavras a cada 10 s (NUNCA mais de 27), com pequenas pausas; nem todo plano precisa de fala (reação, insert). ` +
-    `CADA PERSONAGEM APARECE UMA ÚNICA VEZ NO QUADRO: nada de duplicatas, gêmeos, reflexos ou cópias da mesma pessoa; um plano com uma pessoa diz "one person in frame". ` +
+    `CADA PERSONAGEM APARECE UMA ÚNICA VEZ NO QUADRO: nada de duplicatas, gêmeos, reflexos ou cópias da mesma pessoa; um plano com uma pessoa diz "one person in frame". SEM FIGURANTES: não descreva colegas, multidão, pessoas/animais ao fundo, desfocados ou de passagem — o H3 copia o rosto do elenco neles (clones). Fundo só com cenário e objetos; se a cena original tinha figurantes, troque por cenário vazio ou por silhuetas fora de foco SEM rosto. ` +
     `A cena 1 abre com um HOOK VISUAL nos 3 primeiros segundos (insert/detalhe de um objeto ou gesto de conflito: dinheiro, anel, carta, porta, tapa, olhar de choque) e logo a fala mais forte. ` +
     `Toda cena traz informação nova; nada de plano parado sem ação. "narration" = todas as falas da cena, na ordem; "speaker" = quem fala primeiro; "durationSec" = fim do último plano (2 a 10 s). ` +
     `"visualIntent" = resumo do visual em INGLÊS (sem fala). Sem texto, letreiro ou balão na imagem. `;

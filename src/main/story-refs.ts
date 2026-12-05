@@ -244,9 +244,9 @@ export function ref2vPictures(s: Settings, p: Project, projectDir: string, scene
 }
 
 /**
- * Áudio de referência de voz (OPCIONAL) do falante. Ordem: anexo de áudio do projeto marcado com o personagem →
- * VOZ DO ITEM DA BIBLIOTECA (voice.refAudio — se existir, é ela) → personagem do projeto → elenco do projeto.
- * O elenco vem por último: ele recebe vozes padrão automáticas (TTS de narração) que não são a voz do personagem.
+ * Áudio de referência de voz (OPCIONAL) do falante — só o que o usuário indicou: anexo de áudio do projeto marcado
+ * com o personagem → VOZ DO ITEM DA BIBLIOTECA (voice.refAudio). O elenco do projeto (cast) NÃO entra: ele recebe
+ * vozes padrão automáticas (TTS de narração) que não são a voz do personagem — com elas o H3 copiava a voz errada.
  * Caminho absoluto ou relativo à pasta do item. Sem áudio: undefined (voz descrita no texto).
  */
 export function voiceRefFile(s: Settings, p: Project, name: string, projectDir?: string): string | undefined {
@@ -260,7 +260,5 @@ export function voiceRefFile(s: Settings, p: Project, name: string, projectDir?:
     const d = it ? ok(it.voice?.refAudio, charDir(s, it.id)) : undefined;
     if (d) return d;
   } catch { /* item removido */ }
-  const b = ok(pc?.voice?.refAudio); if (b) return b;
-  const cast = (p.cast ?? []).find((c) => norm(c.speaker) === norm(name));
-  return ok(cast?.refAudio);
+  return ok(pc?.voice?.refAudio);
 }
