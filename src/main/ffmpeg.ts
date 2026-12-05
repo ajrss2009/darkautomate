@@ -685,7 +685,8 @@ const assTime = (s: number) => {
   const cs = Math.max(0, Math.round(s * 100));
   return `${Math.floor(cs / 360000)}:${String(Math.floor(cs / 6000) % 60).padStart(2, '0')}:${String(Math.floor(cs / 100) % 60).padStart(2, '0')}.${String(cs % 100).padStart(2, '0')}`;
 };
-const assEsc = (s: string) => s.replace(/[{}\\]/g, '').replace(/\r?\n/g, ' ');
+/* quebra de linha chega como "\n" e vira o \N do ASS DEPOIS de limpar as barras (antes o \N perdia a barra e aparecia "N" na tela) */
+const assEsc = (s: string) => s.replace(/[{}\\]/g, '').replace(/\r?\n/g, '\\N');
 
 /** Documento .ass das legendas no tamanho do vídeo. Função pura. */
 export function buildAss(words: SubWord[], st: SubtitleStyle, size: { w: number; h: number }): string {
@@ -720,7 +721,7 @@ export function buildAss(words: SubWord[], st: SubtitleStyle, size: { w: number;
   const boxes = block ? layoutCues(words) : undefined;
   const cues = boxes ? boxes.map((b) => b.words) : subtitleCues(words, max);
   const windows = block ? cueWindows(cues) : undefined;
-  const cueText = (cue: SubWord[], ci: number) => (boxes ? boxes[ci]!.lines.join('\\N') : cue.map((w) => w.w).join(' '));
+  const cueText = (cue: SubWord[], ci: number) => (boxes ? boxes[ci]!.lines.join('\n') : cue.map((w) => w.w).join(' '));
   const lines: string[] = [];
   const up = (s: string) => (kind === 'bold' || kind === 'word' || kind === 'highlight' || kind === 'comic' ? s.toUpperCase() : s);
   /* ponto de ancoragem do texto (para \move): centro horizontal, base/topo/meio conforme a posição */
