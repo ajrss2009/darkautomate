@@ -146,8 +146,14 @@ function projectEntityImage(p: Project, projectDir: string, name: string, entity
 }
 
 /** Painel de composição: arquivo anexado citado na cena (página da HQ / quadro do storyboard). */
-function panelFile(p: Project, projectDir: string, scene: Pick<Scene, 'panel' | 'userMedia'>): string | undefined {
+function panelFile(p: Project, projectDir: string, scene: Pick<Scene, 'panel' | 'userMedia'> & { id?: string }): string | undefined {
   const want = (scene.panel ?? scene.userMedia ?? '').trim();
+  /* REMIX: o quadro do plano correspondente do vídeo original (reference/targets/pNNN.jpg) guia a composição da cena */
+  if (!want && /remix/i.test(p.skillId ?? '') && p.refVideo?.file && scene.id) {
+    const i = p.scenes.findIndex((s) => s.id === scene.id);
+    const f = i >= 0 ? path.join(path.dirname(p.refVideo.file), 'targets', `p${String(i + 1).padStart(3, '0')}.jpg`) : '';
+    if (f && fs.existsSync(f)) return f;
+  }
   if (!want) return undefined;
   const a = (p.attachments ?? []).find((x) => x.kind === 'image' && (x.file === want || path.basename(x.file) === path.basename(want)));
   const f = a ? attachmentPath(projectDir, a) : path.isAbsolute(want) ? want : path.join(projectDir, 'assets', 'user', want);
@@ -234,7 +240,7 @@ export function ref2vPictures(s: Settings, p: Project, projectDir: string, scene
     if (f) { pictures.push({ role: 'prop', name: pr, retention: 'attribute_transfer' }); files.push(f); }
   }
   const pf = panelFile(p, projectDir, scene);
-  if (pf && files.length < 9) { pictures.push({ role: 'panel', name: scene.panelNote ?? 'panel', retention: 'partially_preserved' }); files.push(pf); }
+  if (pf && files.length < 9) { pictures.push({ role: 'panel', name: scene.panelNote ?? 'panel', retention: 'partially_preserved', ...(/[\\/]targets[\\/]p\d+\.jpg$/i.test(pf) ? { note: 'original-frame' } : {}) }); files.push(pf); }
   const wardrobe = cast.map((ch) => {
     const w = ch.look.split(/,\s*|;\s*/).filter((x) => WARDROBE.test(x)).map((x) => x.trim().replace(/\.$/, '').replace(/^(?:is\s+)?(?:wearing|wears|dressed in)\s+/i, ''));
     return w.length ? `${ch.name} wears ${w.join(', ')}` : '';

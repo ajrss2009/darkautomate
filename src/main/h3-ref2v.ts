@@ -109,6 +109,8 @@ const RET_TEXT: Record<RefRetention, string> = {
 
 function pictureClause(p: RefPicture, i: number): string {
   const tag = `<Picture ${i + 1}>`;
+  /* remix: quadro do vídeo original — só composição; quem aparece nele vira o elenco do remix (nunca copiar rosto/corpo) */
+  if (p.role === 'panel' && p.note === 'original-frame') return `${tag} is a frame of the ORIGINAL video used only as a ${RET_TEXT[p.retention]} composition guide for camera angle, framing, distance, character positions and blocking; every person or animal in it is REPLACED by the cast described here, never copy their faces, bodies, species or clothes, and never add the extra people from it`;
   if (p.role === 'panel') return `${tag} is a storyboard/comic panel used only as a ${RET_TEXT[p.retention]} composition guide for camera framing, pose and blocking, never as a character or environment identity source`;
   /* sem o nome do item (em português ele aparecia escrito no objeto, ex.: 'Caderno de anotações e caneta') */
   if (p.role === 'location') return `${tag} is the environment of the scene (${RET_TEXT[p.retention]}: ${p.note ?? 'architecture, set dressing, light and palette'})`;
