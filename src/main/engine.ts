@@ -1,4 +1,5 @@
 import { providerNeedsKey } from './providers';
+import { ensureCutTimes } from './references';
 import { musicKey, writeMusicSource } from './soundtrack';
 import * as fs from 'node:fs';
 import { shotDurations, shotsWanted } from './free-shots';
@@ -631,6 +632,15 @@ export async function runRoute(opts: RunOptions): Promise<{ ok: boolean; error?:
       const beat = beatSnapScenes(list, maxClip);
       if (beat) list = beat;
       if (fit.changed || split.changed || beat) { try { fs.writeFileSync(file, JSON.stringify(list, null, 2)); } catch { /* só o projeto em memória */ } }
+    }
+    /* remix: MESMO RITMO do original — uma cena por plano medido, com a mesma duração */
+    if (/remix/i.test(project.skillId ?? '')) {
+      ensureCutTimes(project);
+      const shots = project.refVideo?.edit?.shots;
+      if (shots?.length && list.length === shots.length) {
+        list = list.map((s, i) => (s.manualDuration ? s : { ...s, durationSec: shots[i] }));
+        emit({ t: 'log', line: `remix: durações das ${shots.length} cenas = planos do original (${shots.map((x) => x.toFixed(1)).join(' · ')} s)` });
+      } else if (shots?.length) emit({ t: 'log', line: `⚠ remix: ${list.length} cenas no plano × ${shots.length} planos no original — durações mantidas` });
     }
     const prevScenes = new Map(project.scenes.map((x) => [x.id, x]));
     project.scenes = list.map((s, i) => {

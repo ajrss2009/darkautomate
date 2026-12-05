@@ -258,7 +258,7 @@ export interface ProductClip {
   volume?: number;
 }
 /** Ritmo de edição medido no vídeo de referência (cortes por detecção de cena, fades por quadros pretos). */
-export interface RefEditRhythm { cuts: number; shotSec: number; cutsPerMin: number; fades: number; transition: FxTransition }
+export interface RefEditRhythm { cuts: number; shotSec: number; cutsPerMin: number; fades: number; transition: FxTransition; /** instantes dos cortes (s) */ times?: number[]; /** duração de cada plano, na ordem (s) */ shots?: number[] }
 export interface SceneEffects {
   filter?: FxFilter;
   zoom?: FxMove;                       // Ken Burns e panorâmicas

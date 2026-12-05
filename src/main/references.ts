@@ -132,7 +132,23 @@ export function editRhythm(cutTimes: number[], durationSec: number, blacks: numb
   const cutsPerMin = Math.round((cuts / durationSec) * 60 * 10) / 10;
   /* muitos pretos entre planos = fade para o preto; planos longos sem preto = fusão suave; o resto = corte seco */
   const transition: FxTransition = blacks >= 2 && blacks >= (cuts + 1) * 0.2 ? 'fadeblack' : shotSec >= 6 ? 'fade' : 'none';
-  return { cuts, shotSec, cutsPerMin, fades: blacks, transition };
+  /* tempos dos cortes e duração de CADA plano: o remix usa uma cena por plano, com a mesma duração (mesmo ritmo) */
+  const times = [...cutTimes].filter((t) => t > 0.2 && t < durationSec - 0.2).sort((a, b) => a - b).map((t) => Math.round(t * 100) / 100);
+  const edges = [0, ...times, Math.round(durationSec * 100) / 100];
+  const shots = edges.slice(1).map((t, i) => Math.round((t - edges[i]!) * 100) / 100).filter((d) => d > 0);
+  return { cuts, shotSec, cutsPerMin, fades: blacks, transition, times, shots };
+}
+
+/** Projeto medido antes dos tempos de corte: recalcula pelo cuts.txt guardado (sem medir de novo). */
+export function ensureCutTimes(p: Pick<Project, 'refVideo'>): boolean {
+  const r = p.refVideo;
+  if (!r?.file || !r.edit || r.edit.shots?.length || !(Number(r.durationSec) > 0)) return false;
+  const meta = path.join(path.dirname(r.file), 'cuts.txt');
+  if (!fs.existsSync(meta)) return false;
+  const e = editRhythm(parseCutTimes(fs.readFileSync(meta, 'utf8')), Number(r.durationSec), r.edit.fades);
+  if (!e?.shots?.length) return false;
+  r.edit = { ...r.edit, times: e.times, shots: e.shots };
+  return true;
 }
 
 /** Mede o ritmo com o ffmpeg: scene detection (corte > 0,3) + blackdetect, numa passada. */
@@ -155,8 +171,10 @@ export function editParamsFromRef(p: Pick<Project, 'refVideo'>, params: Record<s
 }
 
 /** Texto do ritmo para as etapas que planejam/geram cenas. Função pura. */
-export function rhythmText(e: RefEditRhythm | undefined): string {
+export function rhythmText(e: RefEditRhythm | undefined, sameRhythm = false): string {
   if (!e) return '';
+  const list = e.shots?.length ? ` Duração de CADA plano do original, na ordem: ${e.shots.map((x) => x.toFixed(1)).join(' · ')} s (cortes em ${(e.times ?? []).map((x) => x.toFixed(1)).join(', ')} s).` : '';
+  if (sameRhythm && e.shots?.length) return `RITMO DO ORIGINAL (medido) — MESMO RITMO OBRIGATÓRIO: ${e.shots.length} planos, ${e.transition === 'none' ? 'cortes secos' : 'transições suaves'}.${list} Faça UMA cena por plano do original, na mesma ordem, com "durationSec" IGUAL à duração do plano (o app ajusta ±0,1 s); a soma fecha a duração do original. Plano do original com menos de 2 s: junte com o vizinho.`;
   const tr = e.transition === 'none' ? 'cortes secos' : e.transition === 'fadeblack' ? 'fades para o preto entre os planos' : 'fusões suaves entre os planos';
-  return `RITMO DE EDIÇÃO DO VÍDEO DE REFERÊNCIA (medido): ${e.cuts} cortes, plano médio de ≈ ${e.shotSec} s (${e.cutsPerMin} cortes/min), ${tr}. Planeje cenas/planos com essa duração média (cenas longas viram vários planos) e o mesmo tipo de transição.`;
+  return `RITMO DE EDIÇÃO DO VÍDEO DE REFERÊNCIA (medido): ${e.cuts} cortes, plano médio de ≈ ${e.shotSec} s (${e.cutsPerMin} cortes/min), ${tr}. Planeje cenas/planos com essa duração média (cenas longas viram vários planos) e o mesmo tipo de transição.${list}`;
 }
