@@ -633,7 +633,7 @@ export function syncBibleToLibrary(s: Settings, p: Project, projectDir: string, 
       const found = findByName(all.filter((x) => (x.tags ?? []).includes(p.id)), item.name, entity) ?? findByName(all, item.name, entity);
       /* mesmo nome, outra pessoa (ex.: "Helena" arquiteta de 29 anos × "Helena" fazendeira de 65): não reaproveita
          o item de outro projeto — senão o retrato dele entrava como referência e a idade/rosto saíam errados */
-      const lib = found && !(found.tags ?? []).includes(p.id) && lookConflict(found.look, item.look) ? undefined : found;
+      const lib = found && !(found.tags ?? []).includes(p.id) && lookConflict(found.look, item.look, entity) ? undefined : found;
       if (found && !lib) log(`biblioteca: "${item.name}" já existe com outra aparência — criado um item novo para este projeto`);
       if (lib) {
         ids.add(lib.id);
@@ -675,8 +675,21 @@ export function syncBibleToLibrary(s: Settings, p: Project, projectDir: string, 
 }
 
 /** A aparência da bíblia descreve OUTRA pessoa/coisa que o item da biblioteca? (idades distantes ou quase nenhuma palavra em comum) */
-export function lookConflict(a: string | undefined, b: string | undefined): boolean {
+/** Espécie de uma aparência: "human", "cat", "anthro-cat", "dog"… (função pura). */
+export function lookSpecies(t: string): string {
+  const s = t.toLowerCase();
+  const groups: Array<[string, RegExp]> = [['cat', /\b(cats?|kittens?|feline|tabby|abyssinian|siamese|persian|shorthair|maine coon)\b/], ['dog', /\b(dogs?|pupp(y|ies)|canine|retriever|terrier|poodle|bulldog)\b/],
+    ['horse', /\b(horses?|pony|ponies|equine)\b/], ['rabbit', /\b(rabbits?|bunn(y|ies))\b/], ['bird', /\b(birds?|parrots?|owls?|eagles?)\b/], ['fox', /\b(fox|foxes)\b/], ['wolf', /\b(wol(f|ves)|werewol(f|ves))\b/],
+    ['lizard', /\b(lizards?|reptil(e|ian)|scaled)\b/], ['spider', /\b(spiders?|arachnid)\b/], ['robot', /\b(robots?|android|cyborg)\b/]];
+  const hit = groups.find(([, re]) => re.test(s));
+  if (!hit) return 'human';
+  return (/anthropomorphic|humanoid|bipedal/.test(s) ? 'anthro-' : '') + hit[0];
+}
+
+export function lookConflict(a: string | undefined, b: string | undefined, entity: LibraryEntity = 'character'): boolean {
   if (!a?.trim() || !b?.trim()) return false;
+  /* espécie diferente (mulher × gata; gato antropomórfico × gato de verdade) = outro personagem */
+  if (entity === 'character' && lookSpecies(a) !== lookSpecies(b)) return true;
   const age = (t: string) => { const m = /\b(\d{1,3})[- ]year[- ]old\b|\b(\d{1,3}) (?:anos|years old)\b/i.exec(t); return m ? Number(m[1] ?? m[2]) : undefined; };
   const x = age(a), y = age(b);
   if (x !== undefined && y !== undefined && Math.abs(x - y) > 8) return true;
