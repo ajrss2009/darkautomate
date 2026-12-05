@@ -12,6 +12,7 @@ import { resolveApiModel } from '../shared/api-models';
 import type { ExecContext, ExecResult, Executor } from './engine';
 import { isHttpHarness, resolveHarness, runHarness } from './harness';
 import { ComfyClient, applyVariables, collectOutputs, isUiFormat, placeholders } from './comfyui';
+import { sceneFrameFile, frameLabel } from './frames';
 import { refPrompt, speechSeconds, Wan2gpClient, wan2gpLanguage } from './wan2gp';
 import { alignPodcastScenes, blocksMarkdown, fullscreenScenes, fullscreenWindow, podcastBlocks, podcastOffsets, podcastPipScene } from './podcast-pip-scene';
 import { downloadSection, sectionFromIdea } from './youtube';
@@ -974,14 +975,22 @@ const comfyExec = (o: ExecutorOptions): Executor => async (c) => {
   // imagem de entrada (I2V): artefato da etapa 'image' da cena
   const prevImg = c.scene?.artifacts['image']?.find((f) => /\.(png|jpe?g|webp)$/i.test(f));
   const need = new Set(placeholders(wf));
-  if (prevImg && (need.has('init_image') || need.has('first_frame') || need.has('last_frame'))) {
-    /* um único upload serve para imagem de referência e para o par
-       primeiro/último frame do loop perfeito (a mesma imagem nos dois). */
-    const uploaded = await client.upload(prevImg);
+  /* primeiro/último quadro: o storyboard/editor pode fixar o começo (firstFrame), o fim (lastFrame)
+     e a continuidade (continuityFrom usa o fim da cena anterior). Sem escolha, vale a imagem gerada. */
+  const firstFile = c.scene ? sceneFrameFile(c.project, c.scene, c.projectDir, 'first') : undefined;
+  const firstImg = firstFile && fs.existsSync(firstFile) ? firstFile : prevImg;
+  if (firstImg && (need.has('init_image') || need.has('first_frame') || need.has('last_frame'))) {
+    const uploaded = await client.upload(firstImg);
     vars['init_image'] = uploaded;
     vars['first_frame'] = uploaded;
-    vars['last_frame'] = uploaded;
-    if (need.has('first_frame') && need.has('last_frame')) c.log(`loop: mesmo frame enviado como primeiro e último (${path.basename(prevImg)})`);
+    const lastFile = c.scene ? sceneFrameFile(c.project, c.scene, c.projectDir, 'last') : undefined;
+    const distinctLast = !!lastFile && fs.existsSync(lastFile) && path.resolve(lastFile) !== path.resolve(firstImg);
+    vars['last_frame'] = distinctLast ? await client.upload(lastFile!) : uploaded;
+    if (need.has('first_frame') && need.has('last_frame')) {
+      c.log(distinctLast
+        ? `frames: ${frameLabel(firstImg)} → ${frameLabel(lastFile!)}`
+        : c.scene?.continuityFrom ? `continuidade: ${frameLabel(firstImg)} (fim da cena ${c.scene.continuityFrom})` : `loop: mesmo frame enviado como primeiro e último (${frameLabel(firstImg)})`);
+    }
   }
 
   const missing = placeholders(wf).filter((k) => !(k in vars));
@@ -1027,8 +1036,10 @@ const comfyExec = (o: ExecutorOptions): Executor => async (c) => {
      o clip-musical usa a marca para remover o frame duplicado e fechar o loop. */
   if (c.step.kind === 'video' && c.sceneDir && need.has('first_frame') && need.has('last_frame')) {
     fs.mkdirSync(path.join(c.sceneDir, 'clips'), { recursive: true });
+    const first = c.scene ? sceneFrameFile(c.project, c.scene, c.projectDir, 'first') : undefined;
+    const last = c.scene ? sceneFrameFile(c.project, c.scene, c.projectDir, 'last') : undefined;
     fs.writeFileSync(path.join(c.sceneDir, 'clips', 'loop.json'), JSON.stringify({
-      workflow: b.workflow, firstFrame: 'scene image', lastFrame: 'scene image', at: new Date().toISOString(),
+      workflow: b.workflow, firstFrame: first ? frameLabel(first) : 'scene image', lastFrame: last ? frameLabel(last) : 'scene image', at: new Date().toISOString(),
     }, null, 2));
   }
   if (server.freeAfter) await client.freeMemory();
@@ -1087,7 +1098,16 @@ const wan2gpExec = (o: ExecutorOptions): Executor => async (c) => {
     vars['prompt'] = `${vars['prompt']} No text, letters, words, captions, labels or watermark anywhere in the image.`;
   }
   const prevImg = c.scene?.artifacts['image']?.find((f) => /\.(png|jpe?g|webp)$/i.test(f));
-  if (prevImg) vars['init_image'] = prevImg;                       // caminho absoluto local
+  /* primeiro quadro: escolha do storyboard/editor, continuidade da cena anterior ou imagem gerada */
+  const firstFile = c.scene ? sceneFrameFile(c.project, c.scene, c.projectDir, 'first') : undefined;
+  const firstImg = firstFile && fs.existsSync(firstFile) ? firstFile : prevImg;
+  if (firstImg) vars['init_image'] = firstImg;                       // caminho absoluto local
+  /* último quadro: só quando o template declara {{last_frame}} (primeiro/último); senão o loop repete o primeiro */
+  if (c.scene && placeholders(tpl.settings).includes('last_frame')) {
+    const lastFile = sceneFrameFile(c.project, c.scene, c.projectDir, 'last');
+    if (lastFile && fs.existsSync(lastFile)) vars['last_frame'] = lastFile;
+    else if (firstImg) vars['last_frame'] = firstImg;
+  }
   /* elenco como referência (image_refs): foto do usuário ou retrato já gerado de cada personagem da cena */
   if (c.scene && (tpl.needsRefs || placeholders(tpl.settings).includes('ref_images'))) {
     const refs = charactersInScene(c.projectDir, c.scene, tpl.productRefs ? 2 : 3).map((ch) => ({ name: ch.name, file: characterPhoto(c.project, c.projectDir, ch.name) ?? portraitFile(c.projectDir, ch.name) })).filter((r) => fs.existsSync(r.file));

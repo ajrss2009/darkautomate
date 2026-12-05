@@ -160,6 +160,18 @@ export interface Scene {
   delivery?: string;
   /** quadro inicial escolhido no storyboard (relativo ao projeto): vira a imagem da cena */
   firstFrame?: string;
+  /**
+   * Fechamento do movimento: `still` (padrão) usa a imagem da cena; `first_last` envia também o
+   * último quadro (lastFrame) para workflows com {{last_frame}} (vídeo que termina numa imagem exata).
+   */
+  frameMode?: 'still' | 'first_last';
+  /** último quadro (relativo ao projeto): o vídeo termina nele quando frameMode = first_last */
+  lastFrame?: string;
+  /**
+   * Continuidade: id da cena anterior cujo quadro final vira o primeiro quadro desta cena.
+   * Usa o lastFrame da anterior, senão o firstFrame, senão a imagem já gerada dela.
+   */
+  continuityFrom?: string;
   /** esboço em traço escolhido no storyboard (relativo ao projeto): referência de composição */
   sketch?: string;
   /** opções geradas para o storyboard (relativas ao projeto) */

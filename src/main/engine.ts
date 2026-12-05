@@ -18,6 +18,7 @@ import { CODE_SCENE_MIN_SEC, fitSceneKinds, isCastStory, isLongCodeVideo, isLyri
 import { pluginsRoot } from './plugins';
 import { stepTimeoutSec } from './timeouts';
 import { applyPicks, candidatePlan, needsApproval, readPicks, sketchIntent, writeStoryboard } from './project-storyboard';
+import { sceneFrameFile, frameLabel } from './frames';
 import { estimateSpeechSec, h3Mode, isH3Video, isH3Voice, normalizeEmotion } from './speech-emotion';
 import { applySkillMix } from './skill-mix';
 
@@ -771,11 +772,12 @@ export async function runRoute(opts: RunOptions): Promise<{ ok: boolean; error?:
         emit({ t: 'log', stepId: step.id, sceneId, line: `🗣 fala estimada em ${sec} s para uma cena de ${scene.durationSec ?? '?'} s — a cena mantém a duração do plano (o áudio fora da fala é silenciado)` });
       }
     }
-    /* quadro inicial escolhido no storyboard: vira a imagem da cena (não gera de novo) */
-    if (step.kind === 'image' && scene?.firstFrame) {
-      const f = path.isAbsolute(scene.firstFrame) ? scene.firstFrame : path.join(projectDir, scene.firstFrame);
-      if (fs.existsSync(f)) {
-        emit({ t: 'log', stepId: step.id, sceneId, line: `🎞 quadro inicial escolhido no storyboard: ${path.basename(f)}` });
+    /* quadro inicial escolhido (storyboard) ou continuidade da cena anterior: vira a imagem da cena */
+    if (step.kind === 'image' && scene && (scene.firstFrame || scene.continuityFrom)) {
+      const f = sceneFrameFile(project, scene, projectDir, 'first');
+      if (f && fs.existsSync(f)) {
+        const why = scene.firstFrame ? 'quadro inicial escolhido no storyboard' : `continuidade da cena ${scene.continuityFrom}`;
+        emit({ t: 'log', stepId: step.id, sceneId, line: `🎞 ${why}: ${frameLabel(f)}` });
         finish(step, scene, [f]);
         return { ok: true, cached: true };
       }

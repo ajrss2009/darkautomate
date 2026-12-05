@@ -104,6 +104,9 @@ interface Forge {
   projectStoryboard(id: string, regenerate?: boolean): Promise<unknown>;
   projectStoryboardSet(id: string, o: { enabled?: boolean; approval?: boolean }): Promise<unknown>;
   projectApprove(id: string, ok: boolean): Promise<unknown>;
+  /* roteiro/HQ determinístico: analisar e importar como cenas (sem IA) */
+  scriptAnalyze(text: string): Promise<{ parsed: ScriptPreview; summary: string }>;
+  scriptImport(id: string, text: string, o?: { replace?: boolean }): Promise<{ project: Project; imported: number; warnings: string[]; summary: string }>;
   openPath(file: string): Promise<string>;
   projectsRoot(): Promise<string>;
   openProjectsRoot(): Promise<string>;
@@ -902,7 +905,12 @@ async function openNicheModal() {
  * waiting = a execução está pausada esperando a resposta (Aprovar segue; Reprovar para a execução).
  */
 interface BoardPanel { id: string; index: number; title: string; from: number; to: number; act?: string; narration: string; visual: string; camera?: string; kind: string; sfx?: string[]; image?: string;
-  candidates?: { sketch?: string[]; frame?: string[] }; firstFrame?: string; sketch?: string; speaker?: string; emotion?: string }
+  candidates?: { sketch?: string[]; frame?: string[] }; firstFrame?: string; lastFrame?: string; frameMode?: 'still' | 'first_last'; continuityFrom?: string; sketch?: string; speaker?: string; emotion?: string }
+
+/* Roteiro/HQ: o que a análise determinística devolve para a tela */
+interface ScriptDialoguePreview { speaker?: string; text: string; parenthetical?: string }
+interface ScriptScenePreview { index: number; title: string; heading?: string; episode?: number; page?: number; panel?: number; action: string[]; dialogue: ScriptDialoguePreview[] }
+interface ScriptPreview { format: 'screenplay' | 'comic'; title?: string; episodes: number[]; scenes: ScriptScenePreview[]; warnings: string[] }
 let storyboardOpen = '';
 async function openStoryboardModal(projectId: string, waiting = false) {
   if (storyboardOpen === projectId) return;
@@ -957,6 +965,65 @@ async function openStoryboardModal(projectId: string, waiting = false) {
       live || !r.approved ? h('button', { class: 'tbtn regen', onclick: () => void answer(false) }, live ? '✗ Reprovar (parar)' : '✗ Fechar sem aprovar') : null,
       live || !r.approved ? h('button', { class: 'primary', onclick: () => void answer(true) }, '✓ Aprovar storyboard') : null)));
   document.body.append(bg);
+}
+
+/**
+ * Roteiro/HQ → cenas (determinístico): cola o texto, analisa e importa.
+ * Reconhece EPISÓDIO/INT.-EXT. (roteiro) e PÁGINA/QUADRO (HQ) sem gastar IA.
+ */
+let scriptOpen = '';
+async function openScriptModal(p: Project) {
+  if (scriptOpen === p.id) return;
+  scriptOpen = p.id;
+  const close = () => { scriptOpen = ''; bg.remove(); };
+  const ta = h('textarea', { id: 'script-text', rows: '12', placeholder:
+    'EPISÓDIO 1\n\nINT. COZINHA - NOITE\nA porta bate. MARIA segura o envelope.\nMARIA: Você guardou?\nJOÃO: (sussurrando) Ele sabe.\n\n' +
+    '— ou uma HQ —\nPÁGINA 1\nQUADRO 1\nA rua vazia, chuva fina.\nJOÃO: Ela não devia estar aqui.' }) as HTMLTextAreaElement;
+  const summary = h('div', { class: 'muted', id: 'script-summary' }, 'Cole o roteiro ou a HQ e clique em Analisar. Nada é enviado para a IA.');
+  const preview = h('div', { class: 'script-preview', id: 'script-preview' });
+  const warnings = h('div', { class: 'muted', id: 'script-warnings' });
+  let parsed: ScriptPreview | null = null;
+  const addBtn = h('button', { class: 'primary', disabled: true }, '➕ Adicionar ao final') as HTMLButtonElement;
+  const replaceBtn = h('button', { disabled: true }, '↻ Substituir cenas') as HTMLButtonElement;
+  const analyzeBtn = h('button', {}, '🔎 Analisar roteiro') as HTMLButtonElement;
+
+  const analyze = async () => {
+    const r = await guard(() => forge.scriptAnalyze(ta.value));
+    if (!r) return;
+    parsed = r.parsed;
+    summary.textContent = `${r.summary}${r.parsed.title ? ` · “${r.parsed.title}”` : ''}`;
+    warnings.textContent = r.parsed.warnings.length ? `⚠ ${r.parsed.warnings.join(' · ')}` : '';
+    preview.replaceChildren(...r.parsed.scenes.slice(0, 80).map((s) => h('div', { class: 'script-scene' },
+      h('div', { class: 'row' }, h('strong', {}, `${s.index}. ${s.title}`), h('span', { class: 'sp' }),
+        h('span', { class: 'muted' }, [s.episode !== undefined ? `ep ${s.episode}` : '', s.page !== undefined ? `pág ${s.page}` : '', s.panel !== undefined ? `quadro ${s.panel}` : ''].filter(Boolean).join(' · '))),
+      s.action.length ? h('div', { class: 'muted' }, s.action.join(' ')) : null,
+      ...s.dialogue.slice(0, 8).map((d) => h('div', {}, `${d.speaker ? `${d.speaker}: ` : ''}${d.parenthetical ? `(${d.parenthetical}) ` : ''}${d.text}`)))));
+    const empty = !r.parsed.scenes.length;
+    addBtn.disabled = empty; replaceBtn.disabled = empty || !p.scenes.length;
+    analyzeBtn.textContent = `🔎 Analisar de novo (${r.parsed.scenes.length} cena${r.parsed.scenes.length === 1 ? '' : 's'})`;
+  };
+  analyzeBtn.addEventListener('click', () => void analyze());
+
+  const doImport = async (replace: boolean) => {
+    if (!parsed) return;
+    if (replace && !await askConfirm(`Substituir as ${p.scenes.length} cena(s) atuais pelas ${parsed.scenes.length} cena(s) do texto?`)) return;
+    const r = await guard(() => forge.scriptImport(p.id, ta.value, { replace }));
+    if (!r) return;
+    current = r.project; selected = []; media = await forge.projectMedia(p.id);
+    toast(`${r.imported} cena(s) importada(s)${r.warnings.length ? ` · ${r.warnings[0]}` : ''}`);
+    close(); renderEditor(true);
+  };
+  addBtn.addEventListener('click', () => void doImport(false));
+  replaceBtn.addEventListener('click', () => void doImport(true));
+
+  const bg = h('div', { class: 'modal-bg', id: 'script-modal', onclick: (e) => { if (e.target === bg) close(); } },
+    h('div', { class: 'modal pmodal' },
+      h('div', { class: 'row' }, h('h3', {}, '📜 Roteiro / HQ → cenas'), h('span', { class: 'sp' }), h('button', { onclick: close }, '✕')),
+      h('p', { class: 'muted' }, 'Análise local e determinística: episódios, cabeçalhos INT./EXT., páginas, quadros, ação e falas. O texto não vai para nenhum modelo.'),
+      h('label', {}, 'Texto', ta), summary, preview, warnings,
+      h('div', { class: 'row actions' }, analyzeBtn, h('span', { class: 'sp' }), addBtn, replaceBtn)));
+  document.body.append(bg);
+  ta.focus();
 }
 
 async function openThumbModal(currentId: string, onPick: (id: string) => void) {
@@ -4342,11 +4409,29 @@ function inspector(p: Project): HTMLElement {
     const um = h('select', { id: 'f-user-media', title: 'Usa um arquivo seu como visual desta cena (imagem: quadro da cena, que o vídeo IA ainda pode animar; vídeo: o clipe da cena)' },
       h('option', { value: '' }, '— gerar normalmente —'), ...media.map((a) => h('option', { value: a.file }, `${a.kind === 'video' ? '🎬' : '🖼'} ${a.file}`))) as HTMLSelectElement;
     um.value = sc.userMedia ?? '';
-    const patch = () => ({ title: title.value, kind: kind.value, durationSec: Number(d.value), narration: narr.value, subtitle: sub.value, visualIntent: vis.value, camera: cam.value, notes: notes.value, ...(media.length || sc.userMedia ? { userMedia: um.value } : {}) });
+    /* primeiro/último quadro e continuidade: caminhos relativos ao projeto (ou absolutos) */
+    const frameMode = h('select', { id: 'f-frame-mode', title: 'Como o vídeo começa e termina' },
+      ...[['still', 'Imagem da cena'], ['first_last', 'Primeiro + último quadro']].map(([v, l]) => h('option', { value: v }, l))) as HTMLSelectElement;
+    frameMode.value = sc.frameMode ?? 'still';
+    const firstF = h('input', { id: 'f-first-frame', value: sc.firstFrame ?? '', placeholder: 'ex.: scenes/s01/candidates/frame-1.png' }) as HTMLInputElement;
+    const lastF = h('input', { id: 'f-last-frame', value: sc.lastFrame ?? '', placeholder: 'vazio = repete o primeiro (loop)' }) as HTMLInputElement;
+    const cont = h('select', { id: 'f-continuity', title: 'O quadro final desta cena vira o primeiro quadro da próxima' },
+      h('option', { value: '' }, '— sem continuidade —'),
+      ...p.scenes.filter((x) => x.id !== sc.id).map((x) => h('option', { value: x.id }, `${x.index}. ${x.title}`))) as HTMLSelectElement;
+    cont.value = sc.continuityFrom ?? '';
+    const prevScene = p.scenes[p.scenes.findIndex((x) => x.id === sc.id) - 1];
+    const patch = () => ({ title: title.value, kind: kind.value, durationSec: Number(d.value), narration: narr.value, subtitle: sub.value, visualIntent: vis.value, camera: cam.value, notes: notes.value,
+      frameMode: frameMode.value as 'still' | 'first_last', firstFrame: firstF.value, lastFrame: lastF.value, continuityFrom: cont.value,
+      ...(media.length || sc.userMedia ? { userMedia: um.value } : {}) });
     const elements = Object.entries(sc.artifacts).flatMap(([step, fs]) => fs.map((f) => h('span', { class: 'tag', title: f }, `${step}: ${basename(f)}`)));
     fields = h('div', { class: 'card' },
       h('div', { class: 'row' }, h('label', {}, 'Título', title), h('label', {}, 'Tipo', kind), h('label', {}, 'Duração (s)', d)),
       h('label', {}, 'Narração', narr), h('label', {}, 'Legenda', sub), h('label', {}, 'Visual', vis), h('div', { class: 'row' }, h('label', {}, 'Câmera', cam), media.length || sc.userMedia ? h('label', { class: 'grow' }, '📎 Arquivo seu nesta cena', um) : null),
+      h('div', { class: 'row' }, h('label', {}, '🎞 Frames', frameMode), h('label', { class: 'grow' }, 'Continuidade', cont)),
+      h('div', { class: 'row' }, h('label', { class: 'grow' }, 'Primeiro quadro', firstF), h('label', { class: 'grow' }, 'Último quadro', lastF)),
+      h('div', { class: 'row' },
+        prevScene ? h('button', { onclick: () => { cont.value = prevScene.id; toast(`Continuidade: ${prevScene.title}`); } }, `⤵ Continuar de “${prevScene.title}”`) : null,
+        h('button', { onclick: () => { firstF.value = sc.firstFrame ?? ''; lastF.value = sc.firstFrame ?? ''; frameMode.value = 'first_last'; } }, '↕ Primeiro como último')),
       h('label', {}, 'Notas/ajustes (entram no prompt de geração)', notes),
       elements.length ? h('div', { class: 'elements' }, h('span', { class: 'muted' }, 'Elementos da cena: '), ...elements) : h('div', { class: 'muted' }, 'Nenhum elemento gerado ainda.'),
       h('div', { class: 'row' },
@@ -4489,6 +4574,8 @@ function renderEditor(keepScroll = false) {
       p.route ? h('button', { id: 'btn-bypass', class: p.executorBypass?.enabled ? 'primary' : '', disabled: runningIds.has(p.id),
         title: 'Força um harness/modelo nas etapas de IA deste projeto, sem mexer na rota (liga/desliga)',
         onclick: () => openBypassModal(p) }, p.executorBypass?.enabled ? `⚡ Bypass: ${p.executorBypass.binding.harness}${p.executorBypass.binding.model ? '/' + p.executorBypass.binding.model : ''}` : '⚡ Bypass') : null,
+      h('button', { id: 'btn-script', title: 'Cole um roteiro (EPISÓDIO / INT.-EXT. / NOME: fala) ou uma HQ (PÁGINA/QUADRO) e importe como cenas — análise local, sem gastar IA',
+        onclick: () => void openScriptModal(p) }, '📜 Roteiro'),
       p.scenes.length ? h('button', { id: 'btn-storyboard', title: p.storyboard?.enabled ? `Storyboard do plano de cenas${p.storyboard.approval ? ' — com aprovação antes de produzir' : ''}` : 'Gera o storyboard do plano de cenas (quadro por cena) — pode ligar a aprovação antes da produção',
         onclick: () => void guard(async () => {
           if (!p.storyboard?.enabled) {

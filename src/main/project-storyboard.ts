@@ -24,6 +24,9 @@ export interface StoryboardPanel {
   /** opções geradas para escolher (relativas ao projeto) e as escolhidas */
   candidates?: { sketch?: string[]; frame?: string[] };
   firstFrame?: string;
+  lastFrame?: string;
+  frameMode?: 'still' | 'first_last';
+  continuityFrom?: string;
   sketch?: string;
   speaker?: string;
   emotion?: string;
@@ -34,7 +37,7 @@ const IMG = /\.(png|jpe?g|webp)$/i;
 
 /** Hash do plano: muda quando título, narração, visual, câmera, tipo ou duração de alguma cena mudam. */
 export function planHash(scenes: Scene[]): string {
-  const key = scenes.map((s) => [s.id, s.title, s.narration, s.visualIntent, s.camera ?? '', s.kind, s.durationSec ?? ''].join('␟')).join('␞');
+  const key = scenes.map((s) => [s.id, s.title, s.narration, s.visualIntent, s.camera ?? '', s.kind, s.durationSec ?? '', s.frameMode ?? 'still', s.firstFrame ?? '', s.lastFrame ?? '', s.continuityFrom ?? ''].join('␟')).join('␞');
   return crypto.createHash('sha1').update(key).digest('hex').slice(0, 16);
 }
 
@@ -54,7 +57,8 @@ export function buildStoryboard(p: Pick<Project, 'id' | 'name' | 'scenes' | 'tar
     const image = s.firstFrame ?? s.sketch ?? Object.values(s.artifacts ?? {}).flat().find((f) => IMG.test(f)) ?? s.candidates?.frame?.[0] ?? s.candidates?.sketch?.[0];
     return { id: s.id, index: s.index, title: s.title, from: Math.round(from * 10) / 10, to: Math.round(t * 10) / 10, durationSec: d, act,
       narration: s.narration, visual: s.visualIntent, camera: s.camera, kind: s.kind, sfx: s.sfx?.length ? s.sfx : undefined, image,
-      candidates: s.candidates, firstFrame: s.firstFrame, sketch: s.sketch, speaker: s.speaker, emotion: s.emotion,
+      candidates: s.candidates, firstFrame: s.firstFrame, lastFrame: s.lastFrame, frameMode: s.frameMode, continuityFrom: s.continuityFrom,
+      sketch: s.sketch, speaker: s.speaker, emotion: s.emotion,
       skill: p.skillMix ? (s.skillOverride?.name ?? p.skill?.name) : undefined };
   });
   return { project: p.id, name: p.name, hash: planHash(p.scenes), createdAt: new Date().toISOString(), totalSec: Math.round(t * 10) / 10, panels };
@@ -71,6 +75,7 @@ export function storyboardHtml(b: Storyboard, projectDir: string): string {
     return `<article><div class="frame">${img}<span class="n">${x.index}</span><span class="t">${mmss(x.from)}–${mmss(x.to)}</span></div>
 <h3>${esc(x.title)}</h3>${x.act ? `<div class="act">${esc(x.act)}</div>` : ''}${x.skill ? `<div class="act">🧠 ${esc(x.skill)}</div>` : ''}
 <p class="v"><b>Visual:</b> ${esc(x.visual)}</p>${x.camera ? `<p class="c"><b>Câmera:</b> ${esc(x.camera)}</p>` : ''}
+${x.frameMode === 'first_last' || x.continuityFrom ? `<p class="c"><b>Frames:</b> ${x.frameMode === 'first_last' ? 'primeiro + último' : 'imagem da cena'}${x.continuityFrom ? ` · continua de ${esc(x.continuityFrom)}` : ''}</p>` : ''}
 <p class="nar">“${esc(x.narration)}”</p>${x.sfx ? `<p class="sfx">🔊 ${x.sfx.map(esc).join(', ')}</p>` : ''}</article>`;
   }).join('\n');
   return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>Storyboard — ${esc(b.name)}</title><style>

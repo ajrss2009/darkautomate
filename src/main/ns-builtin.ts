@@ -75,8 +75,6 @@ export const NS_SKILLS = [
       "thumbnail": "Opcional. Quadro do próprio vídeo final (o app usa um frame do `out/final.mp4`). Sem texto inventado."
     },
     "appearance": "custom",
-    "routeId": "pasta-clips-ordenada",
-    "aspect": "16:9",
     "language": "pt-BR",
     "presentation": "generated",
     "reviewCriteria": "Ordem natural dos arquivos (001, 002, 010…); nenhum clipe repetido, cortado ou reordenado; duração final = soma das durações; 1080p (ou 1080×1920 em 9:16), 24 fps; áudio original preservado e silêncio nos clipes mudos; nenhuma IA, corte, transição, narração, música ou texto adicionado.",

@@ -147,6 +147,8 @@ contextBridge.exposeInMainWorld('forge', {
   styleExtract: (o?: unknown) => call('style:extract', o),
   storyboardPick: (id: string, sceneId: string, kind: string, rel: string | null) => call('project:storyboard-pick', id, sceneId, kind, rel),
   storyboardPng: (id: string) => call('project:storyboard-png', id),
+  scriptAnalyze: (text: string) => call('script:analyze', text),
+  scriptImport: (id: string, text: string, o?: unknown) => call('script:import', id, text, o),
   charactersSave: (c: unknown) => call('characters:save', c),
   charactersDelete: (id: string) => call('characters:delete', id),
   charactersAddImage: (id: string, role: string) => call('characters:add-image', id, role),

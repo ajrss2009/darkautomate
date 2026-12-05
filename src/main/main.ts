@@ -23,6 +23,7 @@ import { channelProductsContext, enginesFromRoute, estimateCost, mergeChannelPro
 import { dnaSceneSec } from './channel-dna';
 import { applyPicks, planHash, readStoryboard, storyboardImageHtml, writePick, writeStoryboard } from './project-storyboard';
 import { deleteStory, episodeProject, getStory, importStory, listStories, saveStory } from './story-import';
+import { parseScript, scriptScenes, scriptSummary } from './script-import';
 import { measurePalette, normalizeStyleRef, styleRequest } from './style-ref';
 import { describeImage } from './vision';
 import * as characters from './characters';
@@ -2826,6 +2827,25 @@ function registerIpc() {
     return { ok: true, message: msg };
   });
   h('project:open-folder', (id: string) => shell.openPath(projectDirOf(settings, id)));
+
+  /* ───────── roteiro/HQ: analisar e importar como cenas (determinístico, sem IA) ───────── */
+  h('script:analyze', (text: string) => {
+    const parsed = parseScript(String(text ?? ''));
+    return { parsed, summary: scriptSummary(parsed) };
+  });
+  h('script:import', (id: string, text: string, o?: { replace?: boolean }) => {
+    idle(id);
+    const p = ops.readProject(settings, id);
+    const parsed = parseScript(String(text ?? ''));
+    if (!parsed.scenes.length) throw new Error('nenhuma cena reconhecida no texto (use EPISÓDIO/INT.-EXT. ou PÁGINA/QUADRO)');
+    const specs = scriptScenes(parsed);
+    if (o?.replace) for (const sc of [...p.scenes]) ops.deleteScene(settings, p, sc.id);
+    let after = p.scenes[p.scenes.length - 1]?.id ?? null;
+    for (const spec of specs) { const sc = ops.addScene(settings, p, after, spec); after = sc.id; }
+    ops.saveProjectFile(settings, p);
+    writeStoryboard(p, projectDirOf(settings, id));
+    return { project: ops.readProject(settings, id), imported: specs.length, warnings: parsed.warnings, summary: scriptSummary(parsed) };
+  });
 
   // cenas
   h('scene:add', (id: string, afterId: string | null, partial: ops.ScenePatch) => {

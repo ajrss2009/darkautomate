@@ -214,6 +214,13 @@ export interface ScenePatch {
   sfx?: string[];
   /** arquivo do usuário (assets/user) como visual da cena; "" = gerar normalmente */
   userMedia?: string;
+  /** quem fala nesta cena (voz do elenco); "" limpa */
+  speaker?: string;
+  /** quadro inicial/último e continuidade (relativos ao projeto); "" limpa */
+  firstFrame?: string;
+  lastFrame?: string;
+  frameMode?: 'still' | 'first_last';
+  continuityFrom?: string;
   transform?: { reverse?: boolean; mirror?: boolean };
   audio?: { muted?: boolean };
   /** contrato de áudio desta cena numa mistura de skills (documentário + clipe no mesmo vídeo) */
@@ -259,6 +266,11 @@ function cleanPatch(patch: ScenePatch): ScenePatch {
   if (typeof patch.camera === 'string') out.camera = patch.camera;
   if (typeof patch.notes === 'string') out.notes = patch.notes;
   if (typeof patch.userMedia === 'string') out.userMedia = patch.userMedia.trim().slice(0, 400);
+  if (typeof patch.speaker === 'string') out.speaker = patch.speaker.trim().slice(0, 80);
+  if (typeof patch.firstFrame === 'string') out.firstFrame = patch.firstFrame.trim().slice(0, 600);
+  if (typeof patch.lastFrame === 'string') out.lastFrame = patch.lastFrame.trim().slice(0, 600);
+  if (patch.frameMode === 'still' || patch.frameMode === 'first_last') out.frameMode = patch.frameMode;
+  if (typeof patch.continuityFrom === 'string') out.continuityFrom = patch.continuityFrom.trim().slice(0, 32);
   if (typeof patch.subtitle === 'string') out.subtitle = patch.subtitle.slice(0, 2000);
   if (patch.effects && typeof patch.effects === 'object') {
     const e = patch.effects;
@@ -285,12 +297,20 @@ export function updateScene(p: Project, id: string, patch: ScenePatch): ChangeFl
   const c = cleanPatch(patch);
   const flags: ChangeFlags = { visual: false, audio: false };
   if (c.narration !== undefined && c.narration !== sc.narration) flags.audio = true;
+  if (c.speaker !== undefined && c.speaker !== (sc.speaker ?? '')) flags.audio = true;
+  if (c.speaker === '') { delete c.speaker; delete sc.speaker; }
   if ((c.visualIntent !== undefined && c.visualIntent !== sc.visualIntent) ||
       (c.kind !== undefined && c.kind !== sc.kind) ||
       (c.camera !== undefined && c.camera !== sc.camera) ||
       (c.notes !== undefined && c.notes !== sc.notes) ||
+      (c.firstFrame !== undefined && c.firstFrame !== (sc.firstFrame ?? '')) ||
+      (c.lastFrame !== undefined && c.lastFrame !== (sc.lastFrame ?? '')) ||
+      (c.frameMode !== undefined && c.frameMode !== (sc.frameMode ?? 'still')) ||
+      (c.continuityFrom !== undefined && c.continuityFrom !== (sc.continuityFrom ?? '')) ||
       (c.userMedia !== undefined && c.userMedia !== (sc.userMedia ?? ''))) flags.visual = true;
   if (c.userMedia === '') { delete c.userMedia; delete sc.userMedia; }
+  for (const k of ['firstFrame', 'lastFrame', 'continuityFrom'] as const) if (c[k] === '') { delete c[k]; delete sc[k]; }
+  if (c.frameMode === 'still') { delete c.frameMode; delete sc.frameMode; }
   if (c.durationSec !== undefined && c.durationSec !== sc.durationSec) sc.manualDuration = true;
   const sfxChanged = c.sfx !== undefined && JSON.stringify(c.sfx) !== JSON.stringify(sc.sfx ?? []);
   if (c.sfx && !c.sfx.length) { delete c.sfx; delete sc.sfx; }
@@ -322,7 +342,8 @@ export function addScene(s: Settings, p: Project, afterId: string | null, partia
   const c = cleanPatch(partial);
   const sc: Scene = {
     id, index: 0, title: c.title ?? 'Nova cena', narration: c.narration ?? '', visualIntent: c.visualIntent ?? '',
-    kind: c.kind ?? 'image', durationSec: c.durationSec ?? 4, camera: c.camera, notes: c.notes,
+    kind: c.kind ?? 'image', durationSec: c.durationSec ?? 4, camera: c.camera, notes: c.notes, speaker: c.speaker,
+    firstFrame: c.firstFrame, lastFrame: c.lastFrame, frameMode: c.frameMode, continuityFrom: c.continuityFrom,
     manualDuration: c.durationSec !== undefined, status: {}, artifacts: {},
   };
   const at = afterId ? p.scenes.findIndex((x) => x.id === afterId) + 1 : p.scenes.length;
@@ -335,6 +356,7 @@ export function addScene(s: Settings, p: Project, afterId: string | null, partia
 export function deleteScene(s: Settings, p: Project, id: string) {
   const sc = findScene(p, id);
   p.scenes = p.scenes.filter((x) => x.id !== id);
+  for (const other of p.scenes) if (other.continuityFrom === id) delete other.continuityFrom;
   fs.rmSync(sceneDir(s, p, sc), { recursive: true, force: true });
   reindex(p);
 }
