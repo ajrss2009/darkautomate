@@ -212,6 +212,7 @@ export function referenceText(p: Project, kind: string): string {
       ? `CLIP DE VENDA: o vídeo final tem um clip curto do produto${p.productClip.name ? ` "${p.productClip.name}"` : ''} ${pos}. Mencione o produto na descrição em uma frase natural${p.productClip.link ? ' (o app coloca o link no topo da descrição — não repita o link)' : ''} e inclua um capítulo para ele.`
       : `CLIP DE VENDA: um clip do produto${p.productClip.name ? ` "${p.productClip.name}"` : ''} entra ${pos} do vídeo na montagem. Se ficar natural, prepare a entrada dele com uma frase de transição curta; não descreva o anúncio no roteiro.`);
   }
+  { const rm = remixModeText(p, kind); if (rm) out.push(rm); }
   if (p.refVideo && VISUAL_KINDS.has(kind)) {
     out.push(`VÍDEO DE REFERÊNCIA — ${p.refVideo.file}${p.refVideo.durationSec ? ` (≈ ${Math.round(p.refVideo.durationSec)} s)` : ''}. ` +
       (p.refVideo.frames.length ? `Quadros-chave para observar: ${p.refVideo.frames.join(' | ')}. ` : '') +
@@ -219,6 +220,16 @@ export function referenceText(p: Project, kind: string): string {
       (p.refVideo.edit && RHYTHM_KINDS.has(kind) ? ' ' + (ensureCutTimes(p), rhythmText(p.refVideo.edit, /remix/i.test(p.skillId ?? ''))) : ''));
   }
   return out.join('\n');
+}
+
+/** Modo do remix (skill de remix): o que pode mudar em relação ao vídeo de referência. Função pura. */
+export function remixModeText(p: Pick<Project, 'skillId' | 'remixMode'>, kind: string): string {
+  if (!/remix/i.test(p.skillId ?? '') || !['script', 'scene_plan', 'review', 'asset_design', 'brief'].includes(kind)) return '';
+  const m = p.remixMode ?? 'same';
+  const head = 'MODO DO REMIX (escolhido pelo usuário — vence qualquer outra instrução sobre história e falas): ';
+  if (m === 'new-story') return head + 'NOVA HISTÓRIA, MESMA FORMA. Escreva uma história NOVA (outro conflito, outras falas, outro final) a partir do pedido, mas use o vídeo original como MOLDE: o mesmo número de planos, a mesma duração de cada plano, os cortes nos mesmos tempos, o mesmo tipo de enquadramento e de câmera em cada plano, a mesma quantidade de fala em cada trecho (±20% de palavras) e a mesma curva de tensão (onde o original tem o choque, a virada e o clímax, o remix também tem). Não copie falas nem situações do original. No script.md: "MODO: nova história".';
+  if (m === 'new-lines') return head + 'MESMA HISTÓRIA, FALAS NOVAS. Mantenha a trama, os papéis e cada momento do original, na mesma ordem e duração, mas escreva DIÁLOGOS NOVOS (nada de copiar as falas): mesmo sentido em cada trecho, mesmo falante, quantidade parecida de palavras (±20%), linguagem natural do idioma do projeto. No script.md: "MODO: mesma história, falas novas".';
+  return head + 'MESMA HISTÓRIA E MESMAS FALAS. Use as falas da transcrição palavra por palavra, com o mesmo falante e no mesmo trecho de tempo (corrija só erros óbvios de transcrição); troque apenas o que o pedido manda (elenco, universo, época, formato). No script.md: "MODO: mesma história e mesmas falas".';
 }
 
 /** Brief escrito pelo orquestrador (brief.md), seguido por todas as etapas seguintes. */

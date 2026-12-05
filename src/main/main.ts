@@ -2512,11 +2512,20 @@ function registerIpc() {
     }));
   });
   h('project:refresh', (id: string) => projectRow(id));
-  h('project:create', async (input: NewProjectInput & { refScriptFile?: string; refVideoFile?: string; refScriptUse?: boolean; attachFiles?: string[]; thumbRef?: { file?: string; url?: string; note?: string } }) => {
+  h('project:create', async (input: NewProjectInput & { remixMode?: Project['remixMode']; refScriptFile?: string; refVideoFile?: string; refScriptUse?: boolean; attachFiles?: string[]; thumbRef?: { file?: string; url?: string; note?: string } }) => {
     assertSkillAndRoute(input);
     for (const f of [input.refScriptFile, input.refVideoFile]) if (f && !fs.existsSync(f)) throw new Error(`arquivo de referência não encontrado: ${f}`);
     const p = createProject(settings, input);
     if (input.attachFiles?.length) { attachments.addAttachments(p, projectDirOf(settings, p.id), input.attachFiles); ops.saveProjectFile(settings, p); }
+    /* remix: modo escolhido + o vídeo de referência também vira anexo (as falas são transcritas com tempos) */
+    if (/remix/i.test(p.skillId ?? '')) {
+      if (input.remixMode) p.remixMode = input.remixMode;
+      if (input.refVideoFile && !(p.attachments ?? []).some((a) => a.kind === 'video')) {
+        const [a] = attachments.addAttachments(p, projectDirOf(settings, p.id), [input.refVideoFile]);
+        if (a) attachments.updateAttachment(p, a.file, { use: 'reference', note: 'vídeo original do remix (falas e ritmo)' });
+      }
+      ops.saveProjectFile(settings, p);
+    }
     /* música do projeto: arquivo = trilha; pasta = coletânea montada aqui (faixas em ordem, transições suaves) */
     if (input.musicSource) { await applyMusicSource(p, input.musicSource, input.musicSegment); ops.saveProjectFile(settings, p); }
     /* avatar reativo: pasta de poses (avatar_neutro.png, avatar_surpreso.png…) → assets/user/avatar */

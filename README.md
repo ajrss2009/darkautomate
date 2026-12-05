@@ -177,6 +177,17 @@ Qualidade calibrada por três dramas verticais de referência, analisados segund
 - **Fala e prompt**: cena com fala densa demais (> 2,7 palavras/s) é alongada até 10 s; a frase anti-clone também proíbe fotos/quadros/reflexos dos personagens; nomes das referências nunca aparecem impressos no vídeo.
 - **Legendas**: projeto com `subtitles: "burn"` grava a legenda no vídeo; quebra de linha do .ass corrigida.
 
+## Remix de vídeo — 3 modos (MiniMax H3 Taomate)
+
+Skill embutida **Remix de vídeo** (`remix-video-referencia`), para canais de novelas e microdramas. O app mede o vídeo de referência (duração, tempos de cada corte, paleta, quadros) e transcreve as falas com tempos.
+
+- **Mesmo ritmo, sempre**: cada plano do original vira uma cena com a MESMA duração; os cortes caem nos mesmos tempos.
+- **Modos** (tela Novo projeto, junto do vídeo de referência, ou `remixMode` no MCP):
+  1. *Mesma história e mesmas falas* — troca elenco/universo/época/formato (ex.: o mesmo drama com gatos ultrarrealistas em 9:16).
+  2. *Mesma história, falas novas* — mesma trama, diálogos reescritos com o mesmo tamanho por trecho.
+  3. *Nova história, mesma forma* — o original é o molde: mesmos planos, durações, cortes, enquadramentos e curva de tensão, com outra história.
+- Formato do projeto vence o do original (16:9 → 9:16 com enquadramento recomposto); elenco, cenários e objetos novos na Biblioteca (capa = referência); vídeo no MiniMax H3 Taomate ref2v (ComfyUI) com reservas (Wan2GP, API).
+
 ## Manual completo
 
 O guia de uso do app e do MCP está em [Manual.MD](Manual.MD).

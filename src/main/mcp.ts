@@ -78,6 +78,7 @@ export const MCP_TOOLS: McpTool[] = [
       sceneConcurrency: num('cenas em paralelo (1–8)'),
       maxProductionMin: num('tempo máximo de execução em minutos (0 = sem limite)'),
       referenceVideo: str('vídeo de referência (remix/clone): caminho do arquivo; o app mede duração, quadros-chave, cortes e paleta'),
+      remixMode: str('remix: same (mesma história e falas) | new-lines (mesma história, falas novas) | new-story (nova história, mesma forma)'),
       attachments: arr('arquivos anexados ao projeto: {path, use: scene|reference|character|music, character?, note?} — páginas de HQ e quadros de storyboard usam "scene"', { type: 'object' }),
       libraryItems: arr('itens da biblioteca a criar/atualizar antes de rodar: {name, entity: character|location|prop, look, kind?, sheet? (folha de personagem do usuário), voiceRef? (áudio de voz de referência, opcional), voice? (descrição da voz)}', { type: 'object' }),
     }, ['name', 'idea']),
@@ -274,6 +275,17 @@ export function createMcpServer(deps: McpDeps) {
           });
           ops.saveProjectFile(s, p);
           notes.push(`${added.length} anexo(s)`);
+        }
+        if (/remix/i.test(p.skillId ?? '')) {
+          const rm = args.remixMode === 'new-lines' || args.remixMode === 'new-story' ? args.remixMode : args.remixMode === 'same' ? 'same' : undefined;
+          if (rm) p.remixMode = rm;
+          const rv = typeof args.referenceVideo === 'string' ? args.referenceVideo : '';
+          if (rv && fs.existsSync(rv) && !(p.attachments ?? []).some((a) => a.kind === 'video')) {
+            const [a] = attachments.addAttachments(p, path.join(projectsDir(s), p.id), [rv]);
+            if (a) attachments.updateAttachment(p, a.file, { use: 'reference', note: 'vídeo original do remix (falas e ritmo)' });
+          }
+          ops.saveProjectFile(s, p);
+          if (rm) notes.push(`remix: ${rm}`);
         }
         if (typeof args.referenceVideo === 'string' && args.referenceVideo.trim()) {
           if (!fs.existsSync(args.referenceVideo)) notes.push(`vídeo de referência não encontrado: ${args.referenceVideo}`);

@@ -663,6 +663,8 @@ export interface Project {
   titleModel?: { source: string; pattern: string; chosen?: string; thumbText?: string };
   /** Parâmetros efetivos da última execução (rota, qualidade, concorrência, executores…). */
   params?: RunParams;
+  /** remix: o que muda em relação ao vídeo de referência (a forma — planos, durações, cortes, enquadramentos — sempre fica) */
+  remixMode?: 'same' | 'new-lines' | 'new-story';
   /** Log das execuções (mais recente no fim), para consultar depois de reiniciar o app. */
   log?: string[];
   firstFrame?: string;                 // caminho do primeiro frame (jpg)

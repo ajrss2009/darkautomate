@@ -1531,6 +1531,11 @@ async function renderNew() {
     const f = await forge.openFile({ title: 'Roteiro de referência', filters: [{ name: 'Texto, legenda, áudio ou vídeo', extensions: ['txt', 'md', 'srt', 'vtt', 'json', 'mp4', 'mov', 'mkv', 'webm', 'mp3', 'wav', 'm4a', 'ogg'] }] });
     if (f) { refScript = f; paintRefs(); }
   }) }, 'Escolher arquivo…');
+  /* remix (skill Remix de vídeo): o que muda em relação ao vídeo de referência */
+  const remixModeSel = h('select', { id: 'np-remix-mode', title: 'Só para a skill Remix de vídeo' },
+    h('option', { value: 'same' }, 'Remix: mesma história e mesmas falas'),
+    h('option', { value: 'new-lines' }, 'Remix: mesma história, falas novas'),
+    h('option', { value: 'new-story' }, 'Remix: nova história, mesma forma (molde)')) as HTMLSelectElement;
   const pickVideo = h('button', { id: 'np-ref-video', onclick: () => void guard(async () => {
     const f = await forge.openFile({ title: 'Vídeo de referência', filters: [{ name: 'Vídeo', extensions: ['mp4', 'mov', 'mkv', 'webm', 'avi', 'm4v', 'gif'] }] });
     if (f) { refVideo = f; paintRefs(); }
@@ -1911,7 +1916,7 @@ async function renderNew() {
       prompt_format: (fmtSel.value || undefined) as never,
       thumbnailTemplate: thumbId || undefined, scriptStyle: scriptStyle.value.trim() || undefined, videoStyle: videoStyle.value.trim() || undefined,
       musicStyle: musicStyle.value.trim() || undefined, musicMode: musicMode.value as 'instrumental' | 'song', musicMinMin: Number(musMin.value) || undefined, musicMaxMin: Number(musMax.value) || undefined, musicTrackSec: Number(musTrack.value) || undefined, waveform: waveform.value as import('../shared/types').WaveformStyle, waveformColor: waveColor.value, perTrackLoop: perTrackLoop.checked,
-      refScriptFile: refScript, refVideoFile: refVideo, refScriptUse: !!refScript && scriptUse.checked, attachFiles: attachFiles.length ? [...attachFiles] : undefined,
+      refScriptFile: refScript, refVideoFile: refVideo, refScriptUse: !!refScript && scriptUse.checked, remixMode: remixModeSel.value as 'same' | 'new-lines' | 'new-story', attachFiles: attachFiles.length ? [...attachFiles] : undefined,
       subtitles: subsSel.value as 'off' | 'srt' | 'burn', subtitleFont: subsFont.value || undefined, subtitleKind: (subsKind.value || undefined) as SubtitleStyle['kind'],
       audioFirst: audioFirstCb.checked, codeMusic: codeMusicCb.checked || undefined,
       storyboard: storyCb.checked ? { enabled: true, approval: storyApproveCb.checked, sketches: storyApproveCb.checked && sketchMode.value ? { mode: sketchMode.value as 'sketch' | 'frame' | 'both', count: Number(sketchCount.value) || 2 } : undefined } : undefined,
@@ -2120,7 +2125,7 @@ async function renderNew() {
       h('div', { class: 'row' },
         h('div', { class: 'grow refbox' }, h('strong', {}, 'Roteiro (importar)'), h('div', { class: 'muted' }, 'Texto, legenda ou um vídeo/áudio (transcrito pelo Whisper). Por padrão a IA só adapta o ESTILO dele; marque abaixo para usar o texto como o roteiro deste vídeo.'), h('div', { class: 'row' }, pickScript, scriptBox),
           h('label', { class: 'inline chk', title: 'A etapa de roteiro grava o seu texto sem IA; o plano de cenas divide a fala literalmente' }, scriptUse, '📜 Usar como o roteiro do vídeo (sem reescrever)')),
-        h('div', { class: 'grow refbox' }, h('strong', {}, 'Vídeo de referência'), h('div', { class: 'muted' }, 'Inspira o vídeo final: paleta, composição, ritmo de cortes e movimento (os harnesses recebem quadros-chave).'), h('div', { class: 'row' }, pickVideo, videoBox))),
+        h('div', { class: 'grow refbox' }, h('strong', {}, 'Vídeo de referência'), h('div', { class: 'muted' }, 'Inspira o vídeo final: paleta, composição, ritmo de cortes e movimento (os harnesses recebem quadros-chave).'), h('div', { class: 'row' }, pickVideo, videoBox), h('div', { class: 'row' }, remixModeSel))),
       h('div', { class: 'row' },
         h('div', { class: 'grow refbox' }, h('strong', {}, '📎 Arquivos para o vídeo'),
           h('div', { class: 'muted' }, 'Imagens, vídeos, áudios, textos ou uma pasta inteira. Entram no prompt e na produção: imagens e vídeos podem virar cenas, um áudio vira a trilha, textos guiam o roteiro. No editor dá para dizer como usar cada um (ex.: foto de um personagem).'),
