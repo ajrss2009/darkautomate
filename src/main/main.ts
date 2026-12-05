@@ -3401,7 +3401,10 @@ app.whenReady().then(async () => {
     try { headlessLog = path.join(projectDirOf(settings, id), 'headless.log'); fs.writeFileSync(headlessLog, `# ${new Date().toISOString()} --run-project ${id}\n`); } catch { headlessLog = ''; }
     const stepsAt = process.argv.indexOf('--steps');
     const stepIds = stepsAt >= 0 ? (process.argv[stepsAt + 1] ?? '').split(',').map((x) => x.trim()).filter(Boolean) : [];
-    const only = stepIds.length ? { stepIds } : undefined;
+    /* --scenes s01,s02: só essas cenas (o engine já filtra por sceneIds) */
+    const scAt = process.argv.indexOf('--scenes');
+    const sceneIds = scAt >= 0 ? (process.argv[scAt + 1] ?? '').split(',').map((x) => x.trim()).filter(Boolean) : [];
+    const only = stepIds.length || sceneIds.length ? { ...(stepIds.length ? { stepIds } : {}), ...(sceneIds.length ? { sceneIds } : {}) } : undefined;
     const done = (line: string, code: number) => { try { console.log(line); } catch { /* sem console */ } try { if (headlessLog) fs.appendFileSync(headlessLog, line + '\n'); } catch { /* só registro */ } app.exit(code); };
     void startRun(id, only, process.argv.includes('--no-cache')).then((res) => done(`RESULT ${JSON.stringify(res)}`, res.ok ? 0 : 1))
       .catch((e) => done(`RESULT ${JSON.stringify({ ok: false, error: (e as Error)?.stack ?? String(e) })}`, 1));

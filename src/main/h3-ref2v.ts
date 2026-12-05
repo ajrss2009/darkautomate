@@ -63,6 +63,8 @@ export interface H3SceneSpec {
   pictures: RefPicture[];
   /** idades declaradas (identidade estável) */
   ages?: Array<{ name: string; age: string }>;
+  /** referência de voz OPCIONAL: falante → número do <Audio N> (só quem tem áudio cadastrado) */
+  voices?: Array<{ name: string; audio: number }>;
 }
 
 const LANG: Record<string, string> = { pt: 'Portuguese', en: 'English', es: 'Spanish', fr: 'French', de: 'German', it: 'Italian', ja: 'Japanese', ko: 'Korean', zh: 'Chinese' };
@@ -132,6 +134,7 @@ export function buildRef2vPrompt(spec: H3SceneSpec): string {
   for (let i = 1; i < times.length; i++) if (times[i]! <= times[i - 1]!) times[i] = Math.min(dur - 0.2, times[i - 1]! + 0.3);
 
   const ids = new Map<string, string>();
+  const voiceOf = (name: string) => spec.voices?.find((v) => v.name.trim().toUpperCase() === name.trim().toUpperCase())?.audio;
   const idOf = (name: string): string => { const k = name.trim().toUpperCase(); if (!ids.has(k)) ids.set(k, `S${ids.size + 1}`); return ids.get(k)!; };
 
   const pics = spec.pictures ?? [];
@@ -142,6 +145,8 @@ export function buildRef2vPrompt(spec: H3SceneSpec): string {
   if (pics.some((p) => p.role === 'character')) head.push('Each character appears exactly once in the whole video and never more than once in the same frame: no duplicates, twins, clones, mirrored copies or extra people who were not described, and no photos, paintings or reflections showing the characters.');
   /* nomes das referências são rótulos internos: o modelo imprimia "JORNAL DO DIA SEGUINTE" como manchete */
   if (pics.some((p) => p.role !== 'character')) head.push('Picture names are internal labels only and never appear as printed or written text in the video.');
+  /* voz de referência (opcional): o timbre vem do áudio, a fala continua sendo a do roteiro */
+  for (const v of spec.voices ?? []) head.push(`<Audio ${v.audio}> is only the voice-timbre reference for ${v.name}: copy the voice, never the words or the background sound of the audio.`);
   if (spec.ages?.length) head.push(sentence(`Ages stay fixed: ${spec.ages.map((a) => `${a.name} is ${a.age} years old`).join(', ')}`));
   if (spec.wardrobe) head.push(sentence(`Wardrobe and colors stay exactly the same in every shot: ${flat(spec.wardrobe)}`));
   if (spec.setting) head.push(sentence(spec.setting));
@@ -162,7 +167,9 @@ export function buildRef2vPrompt(spec: H3SceneSpec): string {
     if (s.line && s.speaker) {
       const first = !ids.has(s.speaker.trim().toUpperCase());
       const id = idOf(s.speaker);
-      const who = first ? `${s.speaker} (${id})${s.voice ? `, ${flat(s.voice).replace(/[\s.,;:!?]+$/, '')},` : ''}` : `${s.speaker} (${id})`;
+      const va = voiceOf(s.speaker);
+      const desc = s.voice ? `, ${flat(s.voice).replace(/[\s.,;:!?]+$/, '')}` : '';
+      const who = first ? `${s.speaker} (${id})${va ? `, speaking with the exact voice timbre of <Audio ${va}>` : ''}${desc}${va || desc ? ',' : ''}` : `${s.speaker} (${id})`;
       const said = `<d>[${lang}] ${h3CleanLine(s.line)}</d>`;
       if (s.offscreen) bits.push(`${who} says in an off-screen voiceover ${said} while the on-screen character's lips remain closed.`);
       else bits.push(`${who} says ${said} Only ${s.speaker} moves the lips, everyone else stays silent.`);

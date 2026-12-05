@@ -60,7 +60,7 @@ import * as sceneReview from './scene-review';
 import { thumbStyleImage } from './thumb-ref';
 import { editParamsFromRef } from './references';
 import { buildRef2vPrompt } from './h3-ref2v';
-import { libraryRefsTool, projectSeed, ref2vPictures, speechScore, storyStyle } from './story-refs';
+import { libraryRefsTool, projectSeed, ref2vPictures, speechScore, storyStyle, voiceRefFile } from './story-refs';
 import { singleViewOf } from './sheet-crop';
 import { clipInsertAt, insertProductClip, productClipInfoFile } from './product-clip';
 import { IMAGE_EXT, takeMedia, bankCoverage, words as mediaWords } from './media-bank';
@@ -1031,10 +1031,33 @@ const comfyExec = (o: ExecutorOptions): Executor => async (c) => {
         inputs[`ref_images.ref_image_${used + k + 1}`] = [nid, 0];
         k++;
       }
+      /* voz de referência OPCIONAL: só falante com áudio cadastrado (elenco do projeto ou item da biblioteca);
+         a etapa de vídeo pode desligar com params.voiceRefs = false */
+      const voices: Array<{ name: string; audio: number }> = [];
+      if ((c.step.params as Record<string, unknown> | undefined)?.['voiceRefs'] !== false) {
+        const speakers = [...new Set(c.scene.shots.filter((s) => s.speaker && s.line).map((s) => s.speaker!.trim()))];
+        for (const name of speakers) {
+          if (voices.length >= 3) break;
+          const src = voiceRefFile(c.settings, c.project, name);
+          if (!src) continue;
+          try {
+            const dir = path.join(c.projectDir, 'cache', 'ref-voz'); fs.mkdirSync(dir, { recursive: true });
+            const clip = path.join(dir, `${name.replace(/[^\w-]+/g, '_')}-${crypto.createHash('sha1').update(src).digest('hex').slice(0, 8)}.wav`);
+            /* trecho de até 12 s (o H3 aceita áudio curto de referência) */
+            if (!fs.existsSync(clip)) await ff.run(c.settings.ffmpeg, ['-y', '-i', src, '-t', '12', '-ac', '1', '-ar', '44100', clip], c.signal);
+            const up = await client.upload(clip);
+            const nid = String(980 + voices.length);
+            g[nid] = { class_type: 'LoadAudio', inputs: { audio: up } };
+            inputs[`ref_audios.ref_audio_${voices.length + 1}`] = [nid, 0];
+            voices.push({ name, audio: voices.length + 1 });
+          } catch (e) { c.log(`voz de referência de ${name} indisponível (${(e as Error).message.slice(0, 100)}) — segue com a voz descrita`); }
+        }
+        if (voices.length) c.log(`MiniMax H3 ref2v: voz de referência — ${voices.map((v) => `${v.name} = <Audio ${v.audio}>`).join(', ')}`);
+      }
       inputs['prompt'] = buildRef2vPrompt({
         durationSec: Number(vars['seconds']) || c.scene.durationSec || 8, shots: c.scene.shots, style: storyStyle(c.project),
         setting: c.scene.setting, wardrobe: refs.wardrobe, ages: refs.ages, soundscape: c.scene.soundscape, music: 'N/A',
-        language: c.project.language, pictures: refs.pictures.slice(0, k),
+        language: c.project.language, pictures: refs.pictures.slice(0, k), voices,
       });
       ref2vDone = true;
       c.log(`MiniMax H3 ref2v: ${c.scene.shots.length} plano(s), ${k} referência(s) (${refs.pictures.slice(0, k).map((p) => `${p.role === 'panel' ? 'painel' : p.name}`).join(', ') || 'nenhuma'}), semente ${vars['seed']}`);

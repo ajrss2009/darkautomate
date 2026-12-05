@@ -240,3 +240,19 @@ export function ref2vPictures(s: Settings, p: Project, projectDir: string, scene
   const ages = cast.filter((ch) => ch.age).map((ch) => ({ name: ch.name, age: String(ch.age) }));
   return { pictures, files, wardrobe, ages };
 }
+
+/**
+ * Áudio de referência de voz (OPCIONAL) do falante: elenco do projeto (cast.refAudio) → personagem do projeto →
+ * item da biblioteca (voice.refAudio). Caminho absoluto ou relativo à pasta do item. Sem áudio: undefined (voz descrita).
+ */
+export function voiceRefFile(s: Settings, p: Project, name: string): string | undefined {
+  const ok = (f?: string, base?: string) => { if (!f?.trim()) return undefined; const abs = path.isAbsolute(f) ? f : base ? path.join(base, f) : f; return fs.existsSync(abs) ? abs : undefined; };
+  const cast = (p.cast ?? []).find((c) => norm(c.speaker) === norm(name));
+  const a = ok(cast?.refAudio); if (a) return a;
+  const pc = (p.characters ?? []).find((c) => norm(c.name) === norm(name));
+  if (pc) {
+    const b = ok(pc.voice?.refAudio); if (b) return b;
+    try { const it = getCharacter(s, pc.id); const d = ok(it.voice?.refAudio, charDir(s, it.id)); if (d) return d; } catch { /* item removido */ }
+  }
+  return undefined;
+}
