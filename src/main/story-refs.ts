@@ -119,8 +119,15 @@ export function castInShots(projectDir: string, scene: Pick<Scene, 'shots' | 'sp
   return out;
 }
 
-function libPortrait(s: Settings, name: string): string | undefined {
+function libPortrait(s: Settings, name: string, p?: Project): string | undefined {
   try {
+    /* o item LIGADO ao projeto vence: outro item com o mesmo nome pode ser outra pessoa (outro projeto) */
+    const own = (p?.characters ?? []).find((c) => norm(c.name) === norm(name));
+    if (own) {
+      const it = getCharacter(s, own.id);
+      const f = it.portrait ? referenceFile(s, it) : undefined;
+      return f && fs.existsSync(f) ? f : undefined;
+    }
     const it = findByName(listCharacters(s, 'character'), name, 'character');
     const f = it?.portrait ? referenceFile(s, it) : undefined;
     return f && fs.existsSync(f) ? f : undefined;
@@ -202,7 +209,7 @@ export function ref2vPictures(s: Settings, p: Project, projectDir: string, scene
   const cast = castInShots(projectDir, scene).slice(0, 4);
   for (const ch of cast) {
     /* retrato ÚNICO primeiro (gerado pela etapa de referências); a foto anexada pode ser uma folha de várias vistas (clones) */
-    const f = [portraitFile(projectDir, ch.name)].find((x) => fs.existsSync(x)) ?? libPortrait(s, ch.name) ?? characterPhoto(p, projectDir, ch.name) ?? libImage(s, ch.name, 'character');
+    const f = [portraitFile(projectDir, ch.name)].find((x) => fs.existsSync(x)) ?? libPortrait(s, ch.name, p) ?? characterPhoto(p, projectDir, ch.name) ?? libImage(s, ch.name, 'character');
     if (!f || !fs.existsSync(f)) continue;
     pictures.push({ role: 'character', name: ch.name, retention: 'fully_preserved', note: 'face, hair, body and outfit; this single figure appears only once in the video, never duplicated' });
     files.push(f);
