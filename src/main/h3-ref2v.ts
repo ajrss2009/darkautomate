@@ -156,11 +156,19 @@ export function buildRef2vPrompt(spec: H3SceneSpec): string {
   for (const v of spec.voices ?? []) head.push(`<Audio ${v.audio}> is only the voice-timbre reference for ${v.name}: copy the voice, never the words or the background sound of the audio.`);
   /* elenco de animais com roupa (padrão do remix "com gatos"): nada de pele, mão ou rosto humano — ninguém volta a ser gente */
   if (spec.identities?.some((x) => /\b(cat|kitten|feline|tabby|dog|puppy|canine|fox|rabbit|wolf)s?\b/i.test(x.look) && !/four-legged|quadruped|on (?:all )?four (?:legs|paws)|natural (?:cat|feline|dog|canine|animal) body|\breal (?:cat|kitten|dog|puppy|animal)s?\b/i.test(x.look)))
-    head.push('Every character is a hyper-realistic animal character: animal head, face, photorealistic fur, ears, whiskers and furry paws, wearing the described clothes; never human skin, human hands, human face or a human body part anywhere, and no character turns into a person.');
+  {
+    /* no prompt do VÍDEO o termo é "anthropomorphic <bicho>" (pedido do usuário), não "hyper-realistic" */
+    const sp = (/\b(cat|dog|fox|rabbit|wolf)\b/i.exec(spec.identities.map((x) => x.look).join(' ').replace(/kittens?|feline|tabby/gi, 'cat').replace(/pupp(?:y|ies)|canine/gi, 'dog'))?.[1] ?? 'animal').toLowerCase();
+    head.push(`Every character is an anthropomorphic ${sp}: ${sp} head, face, fur, ears, whiskers and furry paws, wearing the described clothes; never human skin, human hands, human face or a human body part anywhere, and no character turns into a person.`);
+  }
   /* novela de bichos: animais DE VERDADE (sem corpo humano), falando com a boca do próprio animal */
   if (spec.identities?.some((x) => /four-legged|quadruped|on (?:all )?four (?:legs|paws)|natural (?:cat|feline|dog|canine|animal) body|\breal (?:cat|kitten|dog|puppy|animal)s?\b/i.test(x.look) && !/anthropomorphic|humanoid|bipedal/i.test(x.look)))
     head.push('The characters are REAL animals with natural animal anatomy, size, posture and movement (four paws, tails, ears; they sit, walk, jump and touch noses like real animals), never human bodies, human hands or standing upright like people; when they talk, the animal mouth moves naturally with the line.');
-  if (spec.identities?.length) head.push(sentence(`Identity stays exactly the same in every shot: ${spec.identities.map((x) => `${x.name} is ${flat(x.look)}`).join('; ')}`));
+  /* personagem animal com roupa: "hyper/ultra-realistic" da bíblia vira "anthropomorphic" no vídeo */
+  const vidLook = (l: string) => /\b(cat|kitten|feline|tabby|dog|puppy|canine|fox|rabbit|wolf)s?\b/i.test(l) && !/four-legged|quadruped|\breal (?:cat|kitten|dog|puppy|animal)s?\b/i.test(l)
+    ? (/anthropomorphic/i.test(l) ? l.replace(/\b(?:hyper|ultra)[- ]?realistic\s*/gi, '') : l.replace(/\b(?:hyper|ultra)[- ]?realistic\b/i, 'anthropomorphic').replace(/\b(?:hyper|ultra)[- ]?realistic\s*/gi, ''))
+    : l;
+  if (spec.identities?.length) head.push(sentence(`Identity stays exactly the same in every shot: ${spec.identities.map((x) => `${x.name} is ${flat(vidLook(x.look))}`).join('; ')}`));
   if (spec.ages?.length) head.push(sentence(`Ages stay fixed: ${spec.ages.map((a) => `${a.name} is ${a.age} years old`).join(', ')}`));
   if (spec.wardrobe) head.push(sentence(`Wardrobe and colors stay exactly the same in every shot: ${flat(spec.wardrobe)}`));
   if (spec.setting) head.push(sentence(spec.setting));
@@ -193,7 +201,10 @@ export function buildRef2vPrompt(spec: H3SceneSpec): string {
 
   const sound = sentence(spec.soundscape || 'Natural room tone, soft footsteps, fabric movement and breathing');
   const music = spec.music === 'N/A' ? 'N/A' : sentence(spec.music || 'N/A');
-  return flat(`integrated_multimodal_description: ${parts.join(' ')} overall_soundscape: ${sound} non_diegetic_music: ${music}`);
+  const out = flat(`integrated_multimodal_description: ${parts.join(' ')} overall_soundscape: ${sound} non_diegetic_music: ${music}`);
+  /* elenco de animais com roupa: no vídeo nada de "hyper-realistic" (vira "anthropomorphic", pedido do usuário) */
+  const dressedAnimals = spec.identities?.some((x) => /\b(cat|kitten|feline|tabby|dog|puppy|canine|fox|rabbit|wolf)s?\b/i.test(x.look) && !/four-legged|quadruped|\breal (?:cat|kitten|dog|puppy|animal)s?\b/i.test(x.look));
+  return dressedAnimals ? out.replace(/\b(?:hyper|ultra)[- ]?realistic\b/gi, 'anthropomorphic').replace(/\banthropomorphic(\s+anthropomorphic)+\b/gi, 'anthropomorphic') : out;
 }
 
 /** Palavras faladas no clipe (para o limite de 27 palavras por 10 s). */
