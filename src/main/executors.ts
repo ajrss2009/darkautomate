@@ -58,7 +58,8 @@ import { styleNegative } from './style-ref';
 import * as pyFilm from './python-film';
 import * as sceneReview from './scene-review';
 import { thumbStyleImage } from './thumb-ref';
-import { editParamsFromRef } from './references';
+import { editParamsFromRef, ensureCutTimes } from './references';
+import { REMIX_SINGLE_PASS_MAX, remixBlocks, remixTargets, remixWords, targetFrames, targetsText } from './remix-long';
 import { buildRef2vPrompt } from './h3-ref2v';
 import { libraryRefsTool, projectSeed, ref2vPictures, speechScore, storyStyle, voiceRefFile } from './story-refs';
 import { singleViewOf } from './sheet-crop';
@@ -486,6 +487,55 @@ const harnessExec = (o: ExecutorOptions): Executor => async (c) => {
     c.log(`podcast-16-9: cena PiP montada pelo app (trecho a partir de ${videoStart.toFixed(2)} s${isFull ? ', TELA CHEIA — momento de tensão' : ''})`);
     /* renderiza o HTML em clips/code.mp4: sem isto a montagem caía no frame.png do Flow e a PiP sumia do vídeo final */
     return finishRendered(c, o, file);
+  }
+  /* REMIX (curto ou longo): o app calcula os planos-alvo (cortes medidos; < 2 s juntam, > 10 s dividem), junta as falas
+     e um quadro de cada plano e pede o plano de cenas — em BLOCOS de ~2,5 min quando o vídeo é longo (retomável) */
+  if (c.step.kind === 'scene_plan' && /remix/i.test(c.project.skillId ?? '') && c.project.refVideo?.file && Number(c.project.refVideo.durationSec) > 0) {
+    ensureCutTimes(c.project);
+    const targets = remixTargets(c.project.refVideo.edit, Number(c.project.refVideo.durationSec));
+    if (targets.length) {
+      const { words, txt } = remixWords(c.project, c.projectDir);
+      const frames = await targetFrames(c.settings.ffmpeg, c.project.refVideo.file, targets, c.signal);
+      const blocks = targets.length > REMIX_SINGLE_PASS_MAX ? remixBlocks(targets) : [targets];
+      const pad = targets.length > 99 ? 3 : 2;
+      const sid = (n: number) => `s${String(n).padStart(pad, '0')}`;
+      c.log(`remix: ${targets.length} planos-alvo (${words.length ? `${words.length} palavras transcritas` : 'sem transcrição'})${blocks.length > 1 ? ` em ${blocks.length} blocos de ~2,5 min` : ''}`);
+      const env2 = id === 'antigravity' ? agyEnvForProject(c.settings, c.project) : undefined;
+      const base = buildPromptMarked(c);
+      const all: unknown[] = [];
+      const readPart = (f: string, n: number): unknown[] | undefined => { try { const j = JSON.parse(fs.readFileSync(f, 'utf8')); return Array.isArray(j) && j.length === n ? j : undefined; } catch { return undefined; } };
+      for (const [bi, blk] of blocks.entries()) {
+        const part = blocks.length > 1 ? path.join(c.projectDir, 'remix-parts', `scenes.part-${String(bi + 1).padStart(2, '0')}.json`) : file;
+        ensureDir(part);
+        const done = blocks.length > 1 ? readPart(part, blk.length) : undefined;
+        if (done) { all.push(...done); c.log(`remix: bloco ${bi + 1}/${blocks.length} já pronto (${blk.length} cenas)`); continue; }
+        const from = sid(blk[0]!.n), to = sid(blk[blk.length - 1]!.n);
+        const prev = blocks.length > 1 && bi > 0 ? path.join(c.projectDir, 'remix-parts', `scenes.part-${String(bi).padStart(2, '0')}.json`) : '';
+        const prompt = base + `\n\nPLANOS-ALVO DO ORIGINAL${blocks.length > 1 ? ` — BLOCO ${bi + 1} de ${blocks.length}` : ''} (o app já juntou planos com menos de 2 s e dividiu os com mais de 10 s). UMA cena por linha, NA MESMA ORDEM, "durationSec" EXATAMENTE o indicado e ids ${from} a ${to}. As falas de cada linha são as do original NAQUELE trecho (use-as conforme o MODO DO REMIX); olhe o quadro de cada plano para o enquadramento e a ação.\n${targetsText(blk, words, frames)}\n\n` +
+          `Grave ${path.relative(c.projectDir, part).split(path.sep).join('/')} com um array JSON de EXATAMENTE ${blk.length} cenas (${from} a ${to}).` +
+          (txt ? ` Transcrição completa do original: ${txt}.` : '') +
+          (prev ? ` O bloco anterior está em ${path.relative(c.projectDir, prev).split(path.sep).join('/')}: mantenha o mesmo elenco, figurino, cenários e a continuidade.` : '');
+        let got: unknown[] | undefined;
+        for (let attempt = 1; attempt <= 2 && !got; attempt++) {
+          if (c.signal.aborted) throw new Error('cancelado');
+          c.log(`remix: plano de cenas — ${blocks.length > 1 ? `bloco ${bi + 1}/${blocks.length}, ` : ''}${blk.length} cenas${attempt > 1 ? ' (nova tentativa)' : ''}`);
+          const res = await runHarness(cfg, { cwd: c.projectDir, prompt: prompt + (attempt > 1 ? `\nATENÇÃO: a tentativa anterior não gravou exatamente ${blk.length} cenas válidas.` : ''), model, effort, signal: c.signal, onLine: c.log,
+            timeoutSec: Math.max(900, stepTimeoutSec(c.step, c.project.targetDurationSec) + 30), env: env2, tools: { roots: [c.projectDir], allowShell: true } });
+          if (!readPart(part, blk.length) && res.stdout.trim()) { try { const j = JSON.parse(prov.stripFences(res.stdout).trim()); if (Array.isArray(j)) fs.writeFileSync(part, JSON.stringify(j, null, 2)); } catch { /* sem JSON no stdout */ } }
+          got = readPart(part, blk.length);
+        }
+        if (!got) throw new Error(`remix: o plano de cenas ${blocks.length > 1 ? `do bloco ${bi + 1} ` : ''}não veio com ${blk.length} cenas`);
+        all.push(...got);
+      }
+      if (blocks.length > 1) {
+        /* ids e durações na ordem dos planos-alvo (o app garante o ritmo) */
+        const scenes = all.map((s, i) => ({ ...(s as Record<string, unknown>), id: sid(targets[i]!.n), durationSec: targets[i]!.dur }));
+        fs.writeFileSync(file, JSON.stringify(scenes, null, 2));
+        c.log(`remix: ${scenes.length} cenas em ${blocks.length} blocos juntadas em ${path.basename(file)}`);
+      }
+      validateText(c.step.kind, file);
+      return { files: [file] };
+    }
   }
   const cwd = c.sceneDir ?? c.projectDir;
   const stopWatch = watchOutputs(cwd, c.log);

@@ -174,7 +174,7 @@ export function editParamsFromRef(p: Pick<Project, 'refVideo'>, params: Record<s
 export function rhythmText(e: RefEditRhythm | undefined, sameRhythm = false): string {
   if (!e) return '';
   const list = e.shots?.length ? ` Duração de CADA plano do original, na ordem: ${e.shots.map((x) => x.toFixed(1)).join(' · ')} s (cortes em ${(e.times ?? []).map((x) => x.toFixed(1)).join(', ')} s).` : '';
-  if (sameRhythm && e.shots?.length) return `RITMO DO ORIGINAL (medido) — MESMO RITMO OBRIGATÓRIO: ${e.shots.length} planos, ${e.transition === 'none' ? 'cortes secos' : 'transições suaves'}.${list} Faça UMA cena por plano do original, na mesma ordem, com "durationSec" IGUAL à duração do plano (o app ajusta ±0,1 s); a soma fecha a duração do original. Plano do original com menos de 2 s: junte com o vizinho.`;
+  if (sameRhythm && e.shots?.length) return `RITMO DO ORIGINAL (medido) — MESMO RITMO OBRIGATÓRIO: ${e.shots.length} cortes medidos, ${e.transition === 'none' ? 'cortes secos' : 'transições suaves'}.${list.length > 1500 ? '' : list} No plano de cenas o app entrega a lista de PLANOS-ALVO (cortes < 2 s já juntados, > 10 s já divididos): uma cena por plano-alvo, com a mesma duração; a soma fecha a duração do original.`;
   const tr = e.transition === 'none' ? 'cortes secos' : e.transition === 'fadeblack' ? 'fades para o preto entre os planos' : 'fusões suaves entre os planos';
   return `RITMO DE EDIÇÃO DO VÍDEO DE REFERÊNCIA (medido): ${e.cuts} cortes, plano médio de ≈ ${e.shotSec} s (${e.cutsPerMin} cortes/min), ${tr}. Planeje cenas/planos com essa duração média (cenas longas viram vários planos) e o mesmo tipo de transição.${list}`;
 }

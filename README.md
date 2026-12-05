@@ -186,6 +186,7 @@ Skill embutida **Remix de vídeo** (`remix-video-referencia`), para canais de no
   1. *Mesma história e mesmas falas* — troca elenco/universo/época/formato (ex.: o mesmo drama com gatos ultrarrealistas em 9:16).
   2. *Mesma história, falas novas* — mesma trama, diálogos reescritos com o mesmo tamanho por trecho.
   3. *Nova história, mesma forma* — o original é o molde: mesmos planos, durações, cortes, enquadramentos e curva de tensão, com outra história.
+- **Curtos e longos (10–30 min)**: o app calcula os planos-alvo a partir dos cortes (planos < 2 s juntam, > 10 s dividem), junta a cada plano as falas inteiras da transcrição e um quadro do original e, em vídeos longos, faz o plano de cenas em blocos de ~2,5 min (retomável, mesmo elenco e continuidade entre blocos).
 - Formato do projeto vence o do original (16:9 → 9:16 com enquadramento recomposto); elenco, cenários e objetos novos na Biblioteca (capa = referência); vídeo no MiniMax H3 Taomate ref2v (ComfyUI) com reservas (Wan2GP, API).
 
 ## Manual completo

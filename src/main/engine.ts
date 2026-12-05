@@ -1,5 +1,6 @@
 import { providerNeedsKey } from './providers';
 import { ensureCutTimes } from './references';
+import { remixTargets } from './remix-long';
 import { musicKey, writeMusicSource } from './soundtrack';
 import * as fs from 'node:fs';
 import { shotDurations, shotsWanted } from './free-shots';
@@ -636,7 +637,7 @@ export async function runRoute(opts: RunOptions): Promise<{ ok: boolean; error?:
     /* remix: MESMO RITMO do original — uma cena por plano medido, com a mesma duração */
     if (/remix/i.test(project.skillId ?? '')) {
       ensureCutTimes(project);
-      const shots = project.refVideo?.edit?.shots;
+      const shots = remixTargets(project.refVideo?.edit, Number(project.refVideo?.durationSec) || 0).map((t) => t.dur);
       if (shots?.length && list.length === shots.length) {
         list = list.map((s, i) => (s.manualDuration ? s : { ...s, durationSec: shots[i], manualDuration: true }));
         emit({ t: 'log', line: `remix: durações das ${shots.length} cenas = planos do original (${shots.map((x) => x.toFixed(1)).join(' · ')} s)` });
