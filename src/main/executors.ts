@@ -1053,7 +1053,7 @@ const comfyExec = (o: ExecutorOptions): Executor => async (c) => {
           if (!src) continue;
           try {
             const dir = path.join(c.projectDir, 'cache', 'ref-voz'); fs.mkdirSync(dir, { recursive: true });
-            const clip = path.join(dir, `${name.replace(/[^\w-]+/g, '_')}-${crypto.createHash('sha1').update(src).digest('hex').slice(0, 8)}.wav`);
+            const clip = path.join(dir, `${name.replace(/[^\w-]+/g, '_')}-${crypto.createHash('sha1').update(`${src}|${fs.statSync(src).size}|${fs.statSync(src).mtimeMs}`).digest('hex').slice(0, 8)}.wav`);
             /* trecho de até 12 s (o H3 aceita áudio curto de referência) */
             if (!fs.existsSync(clip)) await ff.run(c.settings.ffmpeg, ['-y', '-i', src, '-t', '12', '-ac', '1', '-ar', '44100', clip], c.signal);
             const up = await client.upload(clip);
@@ -1061,6 +1061,7 @@ const comfyExec = (o: ExecutorOptions): Executor => async (c) => {
             g[nid] = { class_type: 'LoadAudio', inputs: { audio: up } };
             inputs[`ref_audios.ref_audio_${voices.length + 1}`] = [nid, 0];
             voices.push({ name, audio: voices.length + 1 });
+            c.log(`voz de ${name}: ${src}`);
           } catch (e) { c.log(`voz de referência de ${name} indisponível (${(e as Error).message.slice(0, 100)}) — segue com a voz descrita`); }
         }
         if (voices.length) c.log(`MiniMax H3 ref2v: voz de referência — ${voices.map((v) => `${v.name} = <Audio ${v.audio}>`).join(', ')}`);

@@ -244,20 +244,23 @@ export function ref2vPictures(s: Settings, p: Project, projectDir: string, scene
 }
 
 /**
- * Áudio de referência de voz (OPCIONAL) do falante: anexo de áudio do projeto marcado com o personagem →
- * elenco do projeto (cast.refAudio) → personagem do projeto → item da biblioteca (voice.refAudio).
+ * Áudio de referência de voz (OPCIONAL) do falante. Ordem: anexo de áudio do projeto marcado com o personagem →
+ * VOZ DO ITEM DA BIBLIOTECA (voice.refAudio — se existir, é ela) → personagem do projeto → elenco do projeto.
+ * O elenco vem por último: ele recebe vozes padrão automáticas (TTS de narração) que não são a voz do personagem.
  * Caminho absoluto ou relativo à pasta do item. Sem áudio: undefined (voz descrita no texto).
  */
 export function voiceRefFile(s: Settings, p: Project, name: string, projectDir?: string): string | undefined {
   const ok = (f?: string, base?: string) => { if (!f?.trim()) return undefined; const abs = path.isAbsolute(f) ? f : base ? path.join(base, f) : f; return fs.existsSync(abs) ? abs : undefined; };
   const att = projectDir ? (p.attachments ?? []).find((x) => x.kind === 'audio' && x.use === 'character' && x.character && norm(x.character) === norm(name)) : undefined;
   if (att && projectDir) { const f = ok(attachmentPath(projectDir, att)); if (f) return f; }
-  const cast = (p.cast ?? []).find((c) => norm(c.speaker) === norm(name));
-  const a = ok(cast?.refAudio); if (a) return a;
   const pc = (p.characters ?? []).find((c) => norm(c.name) === norm(name));
-  if (pc) {
-    const b = ok(pc.voice?.refAudio); if (b) return b;
-    try { const it = getCharacter(s, pc.id); const d = ok(it.voice?.refAudio, charDir(s, it.id)); if (d) return d; } catch { /* item removido */ }
-  }
-  return undefined;
+  /* biblioteca: o item ligado ao projeto; senão o item com o mesmo nome */
+  try {
+    const it = pc ? getCharacter(s, pc.id) : findByName(listCharacters(s, 'character'), name, 'character');
+    const d = it ? ok(it.voice?.refAudio, charDir(s, it.id)) : undefined;
+    if (d) return d;
+  } catch { /* item removido */ }
+  const b = ok(pc?.voice?.refAudio); if (b) return b;
+  const cast = (p.cast ?? []).find((c) => norm(c.speaker) === norm(name));
+  return ok(cast?.refAudio);
 }
