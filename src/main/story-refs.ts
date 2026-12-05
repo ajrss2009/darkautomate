@@ -204,21 +204,30 @@ export function speechScore(heard: string, expected: string): { score: number; w
 export interface Ref2vRefs { pictures: RefPicture[]; files: string[]; wardrobe: string; ages: Array<{ name: string; age: string }> }
 
 /** Referências de UMA cena, na ordem: personagens em quadro, cenário, objetos e o painel de composição (máx. 9). */
-export function ref2vPictures(s: Settings, p: Project, projectDir: string, scene: Scene): Ref2vRefs {
+export function ref2vPictures(s: Settings, p: Project, projectDir: string, scene: Scene, opts: { direct?: boolean } = {}): Ref2vRefs {
   const pictures: RefPicture[] = []; const files: string[] = [];
   const cast = castInShots(projectDir, scene).slice(0, 4);
   for (const ch of cast) {
+    if (opts.direct) {
+      /* referência DIRETA (rota sem gerador de imagem): a folha/foto que o usuário anexou vai como está para o H3 */
+      const f = characterPhoto(p, projectDir, ch.name);
+      if (!f) continue;
+      pictures.push({ role: 'character', name: ch.name, retention: 'fully_preserved', note: 'face, body, skin or fur, outfit and colors; this picture is a character sheet with several views of the SAME single character, used only as identity reference: the character appears only once in the video, never as several copies' });
+      files.push(f);
+      continue;
+    }
     /* retrato ÚNICO primeiro (gerado pela etapa de referências); a foto anexada pode ser uma folha de várias vistas (clones) */
     const f = [portraitFile(projectDir, ch.name)].find((x) => fs.existsSync(x)) ?? libPortrait(s, ch.name, p) ?? characterPhoto(p, projectDir, ch.name) ?? libImage(s, ch.name, 'character');
     if (!f || !fs.existsSync(f)) continue;
     pictures.push({ role: 'character', name: ch.name, retention: 'fully_preserved', note: 'face, hair, body and outfit; this single figure appears only once in the video, never duplicated' });
     files.push(f);
   }
-  if (scene.location) {
+  /* direto: cenário e objetos só pelo texto + quadro do storyboard (nenhuma imagem gerada entra) */
+  if (scene.location && !opts.direct) {
     const f = projectEntityImage(p, projectDir, scene.location, 'location') ?? libImage(s, scene.location, 'location');
     if (f) { pictures.push({ role: 'location', name: scene.location, retention: 'attribute_transfer' }); files.push(f); }
   }
-  for (const pr of (scene.props ?? []).slice(0, 2)) {
+  for (const pr of opts.direct ? [] : (scene.props ?? []).slice(0, 2)) {
     const f = projectEntityImage(p, projectDir, pr, 'prop') ?? libImage(s, pr, 'prop');
     if (f) { pictures.push({ role: 'prop', name: pr, retention: 'attribute_transfer' }); files.push(f); }
   }

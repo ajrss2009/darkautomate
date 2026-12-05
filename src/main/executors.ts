@@ -1016,7 +1016,7 @@ const comfyExec = (o: ExecutorOptions): Executor => async (c) => {
   if (c.step.kind === 'video' && c.scene?.shots?.length && side.ref2vFull) {
     const rnode = Object.entries(graph as Record<string, { class_type?: string; inputs?: Record<string, unknown> }>).find(([, n]) => n?.class_type === 'MiniMaxH3ReferenceToVideo');
     if (rnode) {
-      const refs = ref2vPictures(c.settings, c.project, c.projectDir, c.scene);
+      const refs = ref2vPictures(c.settings, c.project, c.projectDir, c.scene, { direct: !!(c.step.params as Record<string, unknown> | undefined)?.['refsDirect'] });
       const inputs = (rnode[1].inputs ??= {});
       const used = Object.keys(inputs).filter((k) => /^ref_images\.ref_image_\d+$/.test(k)).length;
       const g = graph as Record<string, unknown>;
