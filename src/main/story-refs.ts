@@ -11,7 +11,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import type { Binding, Project, Scene, Settings } from '../shared/types';
 import type { ExecContext, ExecResult, Executor } from './engine';
-import { applyCharacters, charDir, charFile, findByName, generateReferenceImage, getCharacter, isRealAnimal, listCharacters, referenceFile } from './characters';
+import { applyCharacters, charDir, charFile, findByName, generateReferenceImage, getCharacter, isRealAnimal, listCharacters, lookSpecies, referenceFile } from './characters';
 import { createHash } from 'node:crypto';
 import { characterSheet } from './prompts';
 import { attachmentPath, characterPhoto } from './attachments';
@@ -240,8 +240,8 @@ export function ref2vPictures(s: Settings, p: Project, projectDir: string, scene
     if (f) { pictures.push({ role: 'prop', name: pr, retention: 'attribute_transfer' }); files.push(f); }
   }
   let pf = panelFile(p, projectDir, scene);
-  /* quadro do ORIGINAL com pessoas + elenco de animais de verdade: o H3 copiava a mão/corpo humano e colava a cabeça do bicho — sem ele */
-  if (pf && /[\\/]targets[\\/]p\d+\.jpg$/i.test(pf) && cast.some((ch) => isRealAnimal(ch.look))) pf = undefined;
+  /* quadro do ORIGINAL com pessoas + elenco de OUTRA espécie (gatos…): o H3 copiava mão/corpo humano e colava a cabeça do bicho — sem ele */
+  if (pf && /[\\/]targets[\\/]p\d+\.jpg$/i.test(pf) && cast.some((ch) => isRealAnimal(ch.look) || lookSpecies(ch.look) !== 'human')) pf = undefined;
   if (pf && files.length < 9) { pictures.push({ role: 'panel', name: scene.panelNote ?? 'panel', retention: 'partially_preserved', ...(/[\\/]targets[\\/]p\d+\.jpg$/i.test(pf) ? { note: 'original-frame' } : {}) }); files.push(pf); }
   const wardrobe = cast.map((ch) => {
     const w = ch.look.split(/,\s*|;\s*/).filter((x) => WARDROBE.test(x)).map((x) => x.trim().replace(/\.$/, '').replace(/^(?:is\s+)?(?:wearing|wears|dressed in)\s+/i, ''));

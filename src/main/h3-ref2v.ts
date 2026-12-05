@@ -154,6 +154,9 @@ export function buildRef2vPrompt(spec: H3SceneSpec): string {
   head.push('No readable text, letters, numbers or pseudo-text anywhere in the image: blank covers, blank papers, blank signs and screens.');
   /* voz de referência (opcional): o timbre vem do áudio, a fala continua sendo a do roteiro */
   for (const v of spec.voices ?? []) head.push(`<Audio ${v.audio}> is only the voice-timbre reference for ${v.name}: copy the voice, never the words or the background sound of the audio.`);
+  /* elenco de animais com roupa (padrão do remix "com gatos"): nada de pele, mão ou rosto humano — ninguém volta a ser gente */
+  if (spec.identities?.some((x) => /\b(cat|kitten|feline|tabby|dog|puppy|canine|fox|rabbit|wolf)s?\b/i.test(x.look) && !/four-legged|quadruped/i.test(x.look)))
+    head.push('Every character is a hyper-realistic animal character: animal head, face, photorealistic fur, ears, whiskers and furry paws, wearing the described clothes; never human skin, human hands, human face or a human body part anywhere, and no character turns into a person.');
   /* novela de bichos: animais DE VERDADE (sem corpo humano), falando com a boca do próprio animal */
   if (spec.identities?.some((x) => /\b(cat|kitten|dog|puppy|horse|rabbit|bird|fox|hamster|four-legged)s?\b/i.test(x.look) && !/anthropomorphic|humanoid|bipedal/i.test(x.look)))
     head.push('The characters are REAL animals with natural animal anatomy, size, posture and movement (four paws, tails, ears; they sit, walk, jump and touch noses like real animals), never human bodies, human hands or standing upright like people; when they talk, the animal mouth moves naturally with the line.');
