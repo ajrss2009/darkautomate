@@ -751,6 +751,8 @@ export interface Settings {
   memories: string[];
   projectsDir?: string;                // pasta dos projetos (vazio = <workspace>/projects)
   theme?: 'dark' | 'light';
+  /** interface escolhida: clássica (menu lateral) ou Vila (janela 3D) */
+  uiMode?: 'classic' | 'vila';
   /** idioma da interface (pt-BR, en, es). O idioma dos vídeos é por projeto. */
   uiLanguage?: AppLanguage;
   /** pasta dos plugins (vazio = <workspace>/plugins) */

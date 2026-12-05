@@ -107,6 +107,13 @@ interface Forge {
   /* roteiro/HQ determinístico: analisar e importar como cenas (sem IA) */
   scriptAnalyze(text: string): Promise<{ parsed: ScriptPreview; summary: string }>;
   scriptImport(id: string, text: string, o?: { replace?: boolean }): Promise<{ project: Project; imported: number; warnings: string[]; summary: string }>;
+  /* interface Vila e Storyboard 3D */
+  vilaOpen(): Promise<boolean>; vilaClose(): Promise<boolean>;
+  vilaOpenEditor(id: string): Promise<unknown>; vilaOpenStoryboard(id: string): Promise<unknown>; vilaOpenMcp(): Promise<unknown>;
+  vilaSave(o?: unknown): Promise<unknown>; vilaProjects(): Promise<unknown>; vilaTelegram(o?: unknown): Promise<unknown>;
+  vilaCreateProject(o?: unknown): Promise<Project>; vilaRunProject(id: string): Promise<unknown>;
+  uiGet(): Promise<'classic' | 'vila'>; uiSet(mode: 'classic' | 'vila'): Promise<'classic' | 'vila'>;
+  storyboard3dOpen(): Promise<unknown>;
   openPath(file: string): Promise<string>;
   projectsRoot(): Promise<string>;
   openProjectsRoot(): Promise<string>;
@@ -301,6 +308,13 @@ function pushPreview(file: string) {
 }
 
 const go = (t: string) => document.querySelector<HTMLElement>(`#nav [data-tab="${t}"]`)?.click();
+/* a Vila pede para abrir uma cena no editor clássico (vila:open-editor) */
+(window as unknown as { __vilaOpenEditor?: (id?: string) => Promise<void> }).__vilaOpenEditor = async (id?: string) => {
+  try {
+    if (id) current = await (window as unknown as { forge: Forge }).forge.getProject(id);
+    go('editor');
+  } catch (e) { console.error('vilaOpenEditor', e); }
+};
 document.getElementById('nav')!.addEventListener('click', (e) => {
   const t = (e.target as HTMLElement).closest<HTMLElement>('button')?.dataset['tab'];
   if (!t) return;
@@ -970,12 +984,9 @@ async function openStoryboardModal(projectId: string, waiting = false) {
 /**
  * Roteiro/HQ → cenas (determinístico): cola o texto, analisa e importa.
  * Reconhece EPISÓDIO/INT.-EXT. (roteiro) e PÁGINA/QUADRO (HQ) sem gastar IA.
+ * O mesmo cartão é usado na aba Roteiro e no botão do Editor.
  */
-let scriptOpen = '';
-async function openScriptModal(p: Project) {
-  if (scriptOpen === p.id) return;
-  scriptOpen = p.id;
-  const close = () => { scriptOpen = ''; bg.remove(); };
+function scriptCard(p: Project, onImported: (project: Project) => void): HTMLElement {
   const ta = h('textarea', { id: 'script-text', rows: '12', placeholder:
     'EPISÓDIO 1\n\nINT. COZINHA - NOITE\nA porta bate. MARIA segura o envelope.\nMARIA: Você guardou?\nJOÃO: (sussurrando) Ele sabe.\n\n' +
     '— ou uma HQ —\nPÁGINA 1\nQUADRO 1\nA rua vazia, chuva fina.\nJOÃO: Ela não devia estar aqui.' }) as HTMLTextAreaElement;
@@ -1009,21 +1020,71 @@ async function openScriptModal(p: Project) {
     if (replace && !await askConfirm(`Substituir as ${p.scenes.length} cena(s) atuais pelas ${parsed.scenes.length} cena(s) do texto?`)) return;
     const r = await guard(() => forge.scriptImport(p.id, ta.value, { replace }));
     if (!r) return;
-    current = r.project; selected = []; media = await forge.projectMedia(p.id);
     toast(`${r.imported} cena(s) importada(s)${r.warnings.length ? ` · ${r.warnings[0]}` : ''}`);
-    close(); renderEditor(true);
+    onImported(r.project);
   };
   addBtn.addEventListener('click', () => void doImport(false));
   replaceBtn.addEventListener('click', () => void doImport(true));
 
+  return h('div', { class: 'card' },
+    h('label', {}, 'Texto', ta), summary, preview, warnings,
+    h('div', { class: 'row actions' }, analyzeBtn, h('span', { class: 'sp' }), addBtn, replaceBtn));
+}
+
+let scriptOpen = '';
+async function openScriptModal(p: Project) {
+  if (scriptOpen === p.id) return;
+  scriptOpen = p.id;
+  const close = () => { scriptOpen = ''; bg.remove(); };
+  const card = scriptCard(p, (project) => {
+    current = project; selected = [];
+    void (async () => { media = await forge.projectMedia(project.id); close(); renderEditor(true); })();
+  });
   const bg = h('div', { class: 'modal-bg', id: 'script-modal', onclick: (e) => { if (e.target === bg) close(); } },
     h('div', { class: 'modal pmodal' },
       h('div', { class: 'row' }, h('h3', {}, '📜 Roteiro / HQ → cenas'), h('span', { class: 'sp' }), h('button', { onclick: close }, '✕')),
       h('p', { class: 'muted' }, 'Análise local e determinística: episódios, cabeçalhos INT./EXT., páginas, quadros, ação e falas. O texto não vai para nenhum modelo.'),
-      h('label', {}, 'Texto', ta), summary, preview, warnings,
-      h('div', { class: 'row actions' }, analyzeBtn, h('span', { class: 'sp' }), addBtn, replaceBtn)));
+      card));
   document.body.append(bg);
-  ta.focus();
+  card.querySelector('textarea')?.focus();
+}
+
+/** Aba Roteiro: escolhe o projeto, cola o texto e importa as cenas. */
+async function renderScriptPage() {
+  if (!lastList.length) lastList = (await guard(() => forge.listProjects())) ?? [];
+  if (!current) {
+    const cards = lastList.map((p) => h('button', { class: 'pcard', onclick: () => void guard(async () => {
+      current = await forge.getProject(p.id); selected = []; media = await forge.projectMedia(p.id); await renderScriptPage();
+    }) }, h('strong', {}, p.name), h('span', { class: 'muted' }, `${p.scenes} cena(s) · ${p.videoType}`)));
+    main.replaceChildren(h('h2', {}, 'Roteiro'), h('p', { class: 'muted' }, 'Escolha um projeto para colar o roteiro ou a HQ e importar como cenas.'),
+      lastList.length ? h('div', { class: 'pgrid' }, ...cards) : h('p', { class: 'muted' }, 'Nenhum projeto ainda. Crie um em Novo projeto.'));
+    return;
+  }
+  const p = current;
+  main.replaceChildren(
+    h('div', { class: 'row' }, h('h2', {}, 'Roteiro'), h('span', { class: 'sp' }), h('span', { class: 'muted' }, `Projeto: ${p.name}`),
+      h('button', { onclick: () => { current = undefined; void renderScriptPage(); } }, 'Trocar projeto')),
+    h('p', { class: 'muted' }, 'Cole o roteiro (EPISÓDIO / INT.-EXT. / NOME: fala) ou a HQ (PÁGINA / QUADRO). A análise é local e não gasta IA.'),
+    scriptCard(p, (project) => { current = project; selected = []; void (async () => { media = await forge.projectMedia(project.id); await renderScriptPage(); })(); }));
+}
+
+/** Aba Vila: abre a janela 3D (a interface completa fica em vila.html). */
+function renderVilaPage() {
+  main.replaceChildren(
+    h('h2', {}, 'Vila'),
+    h('p', { class: 'muted' }, 'Uma vila 3D onde cada prédio é um projeto ou canal; o terreno livre cria um novo projeto nos modos guiado ou avançado.'),
+    h('div', { class: 'card' }, h('div', { class: 'row' },
+      h('button', { class: 'primary', id: 'vila-open', onclick: () => void guard(async () => { await forge.vilaOpen(); }) }, '🏘 Abrir a Vila'),
+      h('span', { class: 'muted' }, 'Abre em uma janela separada; o menu clássico continua funcionando.'))));
+}
+
+/** Aba Storyboard: abre o editor 3D de painéis. */
+function renderStoryboard3DPage() {
+  main.replaceChildren(
+    h('h2', {}, 'Editor de Storyboard 3D'),
+    h('p', { class: 'muted' }, 'Monte painéis com formas simples (proxy), ajuste câmera, luz e ambiente, anote SPEAK/CAM/ACTION/HOLD/CUT e exporte PNG/JPG + JSON — ou MP4 quando houver movimento.'),
+    h('p', {}, h('button', { class: 'primary', id: 'sb3d-open', onclick: () => void guard(async () => { await forge.storyboard3dOpen(); }) }, '🎬 Abrir Editor 3D')),
+    h('p', { class: 'muted small' }, 'A forma é proxy; a câmera é intenção; o painel salvo é contrato.'));
 }
 
 async function openThumbModal(currentId: string, onPick: (id: string) => void) {
@@ -4732,6 +4793,9 @@ async function render() {
   else if (tab === 'channels') await renderChannelsPage({ forge: forge as unknown as ChannelsCtx['forge'], toast, main, guard, pickThumb: (cur, onPick) => void openThumbModal(cur, onPick) });
   else if (tab === 'characters') await renderCharactersPage({ forge: forge as unknown as CharactersCtx['forge'], toast, main, guard, openEpisode: (ep) => openEpisodeInNew(ep as never) });
   else if (tab === 'automations') await renderAutomations({ forge: forge as unknown as AutoCtx['forge'], toast, main });
+  else if (tab === 'script') await renderScriptPage();
+  else if (tab === 'vila') renderVilaPage();
+  else if (tab === 'storyboard3d') renderStoryboard3DPage();
   else if (tab === 'telegram') await renderTelegramPage({ forge: forge as unknown as TelegramCtx['forge'], toast, main });
   else if (tab === 'videos') await renderVideosPage({ forge: forge as unknown as VideosCtx['forge'], toast, main, guard, newProject: (idea, skillId, foldId) => { pendingIdea = idea; pendingSkill = skillId; pendingFold = foldId; go('new'); },
     skillFromVideo: (url, ai) => { go('skills'); setTimeout(() => void openSkillFromVideos(ctx, () => go('skills'), [url], ai), 300); },

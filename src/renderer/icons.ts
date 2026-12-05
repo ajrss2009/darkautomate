@@ -3,6 +3,12 @@ type Shape = [string, Record<string, string>];
 const P = (d: string): Shape => ['path', { d }];
 const ICONS: Record<string, Shape[]> = {
   projects: [['rect', { x: '3', y: '3', width: '7', height: '7', rx: '1.5' }], ['rect', { x: '14', y: '3', width: '7', height: '7', rx: '1.5' }], ['rect', { x: '3', y: '14', width: '7', height: '7', rx: '1.5' }], ['rect', { x: '14', y: '14', width: '7', height: '7', rx: '1.5' }]],
+  /* vila, storyboard 3D, MCP, Telegram e roteiro (menu lateral) */
+  vila: [['rect', { x: '3', y: '10', width: '7', height: '11' }], ['rect', { x: '14', y: '4', width: '7', height: '17' }], P('M5 10h3M5 14h3M16 8h3M16 12h3M16 16h3')],
+  storyboard3d: [['rect', { x: '3', y: '4', width: '18', height: '16', rx: '2' }], P('M3 9h18M8 4v5M16 4v5M7 14h4M13 14h4M7 17h10')],
+  mcp: [P('M8 3h8v6h5v9a3 3 0 0 1-3 3H8a3 3 0 0 1-3-3V6a3 3 0 0 1 3-3z'), P('M12 12h5M12 16h5')],
+  telegram: [P('M22 2 11 13'), P('M22 2 15 22 11 13 2 9 20 2z')],
+  script: [P('M6 3h9l3 3v15H6z'), P('M9 8h6M9 12h6M9 16h4')],
   new: [['circle', { cx: '12', cy: '12', r: '9' }], P('M12 8v8M8 12h8')],
   batch: [P('M12 3 21 8 12 13 3 8z'), P('M3 12.5 12 17.5 21 12.5'), P('M3 17 12 22 21 17')],
   editor: [['rect', { x: '2.5', y: '4', width: '19', height: '16', rx: '2' }], P('M7 4v16M17 4v16M2.5 9H7M2.5 15H7M17 9h4.5M17 15h4.5')],

@@ -142,6 +142,8 @@ protocol.registerSchemesAsPrivileged([
 ]);
 
 let win: BrowserWindow | null = null;
+/** janela da Vila (interface 3D separada da janela clássica) */
+let vilaWin: BrowserWindow | null = null;
 let settings: Settings;
 const running = new Map<string, AbortController>();
 let batch: BatchRunner | null = null;
@@ -537,11 +539,184 @@ function createWindow() {
   void win.loadFile(path.join(__dirname, '..', 'renderer', 'index.html'));
   /* a janela só aparece quando a interface está desenhada: o splash cobre esse intervalo */
   const splashGuard = setTimeout(() => { if (splash && !splash.isDestroyed()) { win?.show(); closeSplash(); } }, 20_000);
-  win.once('ready-to-show', () => { clearTimeout(splashGuard); win?.show(); win?.focus(); closeSplash(); });
+  win.once('ready-to-show', () => { clearTimeout(splashGuard); win?.show(); win?.focus(); closeSplash(); if (settings.uiMode === 'vila') setTimeout(() => { void openVilaWindow(); }, 350); });
   win.webContents.on('did-fail-load', () => { clearTimeout(splashGuard); win?.show(); closeSplash(); });
   /* rede de segurança: ao voltar para a janela, o teclado volta para a página (no Windows, diálogos nativos
      deixavam inputs/textareas sem aceitar digitação até a janela perder e ganhar o foco) */
   win.on('focus', () => { if (win && !win.isDestroyed()) win.webContents.focus(); });
+}
+
+/* ───────── interface VILA (janela separada) + Storyboard 3D + IPC da Vila ─────────
+ * A Vila é uma janela própria (vila.html) que usa o mesmo preload do app. O menu clássico
+ * continua inteiro; o seletor de interface (interface.js) só alterna entre as duas janelas. */
+async function openVilaWindow(): Promise<boolean> {
+  if (vilaWin && !vilaWin.isDestroyed()) { vilaWin.show(); vilaWin.focus(); return true; }
+  vilaWin = new BrowserWindow({
+    width: 1600, height: 900, backgroundColor: '#0b1220', title: 'VILA DARKAUTOMATE',
+    webPreferences: { preload: path.join(__dirname, '..', 'preload', 'preload.js'), contextIsolation: true, nodeIntegration: false },
+  });
+  vilaWin.on('closed', () => {
+    vilaWin = null;
+    try { if (win && !win.isDestroyed()) { win.show(); win.focus(); } } catch { /* sem janela clássica */ }
+  });
+  await vilaWin.loadFile(path.join(__dirname, '..', 'vila.html'));
+  try { if (win && !win.isDestroyed()) win.hide(); } catch { /* sem janela clássica */ }
+  return true;
+}
+
+/** Projetos no formato que a Vila espera (cards, progresso, status, thumbnail). */
+function vilaProjectsSnapshot() {
+  const root = projectsDir(settings);
+  const rows = listProjects(settings);
+  const projects = rows.map((row) => {
+    const dir = path.join(root, row.id);
+    let p: Partial<Project> = {};
+    try { p = JSON.parse(fs.readFileSync(path.join(dir, 'project.json'), 'utf8')) as Partial<Project>; } catch { /* projeto antigo */ }
+    const final = path.join(dir, 'out', 'final.mp4');
+    const finalOk = fs.existsSync(final);
+    const scenes = p.scenes ?? [];
+    const clips = scenes.filter((s) => !!(s.artifacts?.['video']?.length || s.artifacts?.['image']?.length)).length;
+    const totalClips = scenes.length;
+    const running = fs.existsSync(path.join(dir, 'run-status.json'));
+    const status = running ? 'em produção' : finalOk ? 'finalizado' : (p as { status?: string }).status === 'failed' ? 'falhou' : 'novo';
+    const updated = Date.parse(p.updatedAt ?? p.createdAt ?? '') || 0;
+    let modified = updated; try { modified = fs.statSync(dir).mtimeMs; } catch { /* sem pasta */ }
+    return {
+      id: row.id, nome: p.name ?? row.name, canal: (p as { channelName?: string }).channelName ?? p.channelId ?? 'Sem canal',
+      canalId: p.channelId ?? '', canalColor: '#60a5fa', status, statusLabel: status.toUpperCase(),
+      progress: totalClips ? Math.round((clips / totalClips) * 100) : finalOk ? 100 : 0, clips, totalClips, etapa: '',
+      updated, modified, final: finalOk, finalPath: finalOk ? final : '', projectPath: dir,
+      language: p.language ?? 'pt-BR', tipo: p.videoType ?? row.videoType, publishTargets: p.publishTargets,
+      vilaPlan: (p as { vilaPlan?: unknown }).vilaPlan, thumb: '', thumbFile: '',
+    };
+  });
+  const totals = { total: projects.length, producao: projects.filter((p) => p.status === 'em produção').length,
+    finalizados: projects.filter((p) => p.status === 'finalizado').length, falhas: projects.filter((p) => p.status === 'falhou').length };
+  return { root, totals, projects: projects.slice(0, 80), generatedAt: new Date().toISOString() };
+}
+
+function registerVilaIpc(): void {
+  const hv = (ch: string, fn: (...a: unknown[]) => unknown | Promise<unknown>) => ipcMain.handle(ch, async (_e, ...a: unknown[]) => {
+    try { return { ok: true, data: await fn(...a) }; } catch (e) { return { ok: false, error: (e as Error).message }; }
+  });
+
+  hv('vila:open', () => openVilaWindow());
+  hv('vila:close', () => {
+    settings.uiMode = 'classic'; try { saveSettings(settings); } catch { /* sem permissão */ }
+    if (vilaWin && !vilaWin.isDestroyed()) vilaWin.close();
+    if (win && !win.isDestroyed()) { win.show(); win.focus(); }
+    return true;
+  });
+  hv('vila:open-editor', async (id) => {
+    if (!win || win.isDestroyed()) throw new Error('janela clássica indisponível');
+    win.show(); win.focus();
+    await win.webContents.executeJavaScript(`window.__vilaOpenEditor && window.__vilaOpenEditor(${JSON.stringify(String(id ?? ''))})`);
+    return true;
+  });
+  hv('vila:open-storyboard', async (id) => {
+    const w = new BrowserWindow({ width: 1600, height: 900, backgroundColor: '#2b2b2b', title: 'Storyboard 3D',
+      webPreferences: { preload: path.join(__dirname, '..', 'preload', 'preload.js'), contextIsolation: true, nodeIntegration: false } });
+    await w.loadFile(path.join(__dirname, '..', 'storyboard-studio.html'), { query: { project: String(id ?? '') } });
+    w.webContents.once('did-finish-load', () => { void w.webContents.executeJavaScript(`window.__VILA_PROJECT_ID=${JSON.stringify(String(id ?? ''))}`).catch(() => {}); });
+    return true;
+  });
+  hv('ui:get', () => settings.uiMode === 'vila' ? 'vila' : 'classic');
+  hv('ui:set', async (mode) => {
+    settings.uiMode = mode === 'vila' ? 'vila' : 'classic';
+    saveSettings(settings);
+    if (settings.uiMode === 'vila') await openVilaWindow();
+    else {
+      if (vilaWin && !vilaWin.isDestroyed()) vilaWin.close();
+      if (win && !win.isDestroyed()) { win.show(); win.focus(); }
+    }
+    return settings.uiMode;
+  });
+  hv('sb3d:open', async () => {
+    const w = new BrowserWindow({ width: 1720, height: 1020, backgroundColor: '#0e1116', title: 'Editor de Storyboard 3D',
+      webPreferences: { preload: path.join(__dirname, '..', 'preload', 'preload.js'), contextIsolation: true, nodeIntegration: false } });
+    await w.loadFile(path.join(__dirname, '..', 'storyboard-studio.html'));
+    return true;
+  });
+  hv('sb3d:asset', (name) => fs.readFileSync(path.join(__dirname, '..', path.basename(String(name ?? '')))).toString('base64'));
+  hv('sb3d:pick-folder', async () => {
+    const r = win ? await dialog.showOpenDialog(win, { title: 'Pasta do storyboard', properties: ['openDirectory', 'createDirectory'] })
+      : await dialog.showOpenDialog({ title: 'Pasta do storyboard', properties: ['openDirectory', 'createDirectory'] });
+    return r.canceled ? '' : r.filePaths[0];
+  });
+  hv('sb3d:save', (o) => {
+    const x = (o && typeof o === 'object' ? o : {}) as Record<string, unknown>;
+    const baseDir = path.join(app.getPath('documents'), 'DarkAutomate Storyboards');
+    const raw = String(x['dir'] ?? 'storyboard');
+    const dir = /^[a-zA-Z]:[\\/]/.test(raw) ? raw : path.join(baseDir, raw);
+    fs.mkdirSync(dir, { recursive: true });
+    const files = Array.isArray(x['files']) ? x['files'] as Array<Record<string, unknown>> : [];
+    for (const f of files) {
+      const dest = path.join(dir, path.basename(String(f['name'] ?? 'arquivo')));
+      if (f['dataUrl']) fs.writeFileSync(dest, Buffer.from(String(f['dataUrl']).split(',')[1] ?? '', 'base64'));
+      else fs.writeFileSync(dest, String(f['text'] ?? ''), 'utf8');
+    }
+    return { dir };
+  });
+  hv('vila:save', (o) => {
+    const x = (o && typeof o === 'object' ? o : {}) as Record<string, unknown>;
+    const safe = (v: unknown) => String(v ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+      .replace(/[<>:"/\\|?*\u0000-\u001f]/g, '-').replace(/\.+$/g, '').trim().slice(0, 80) || 'sem-nome';
+    const dir = path.join(app.getPath('documents'), 'VilaDarkAutomate', safe(x['canal']), safe(x['ordemId']));
+    fs.mkdirSync(dir, { recursive: true });
+    const storyboard = x['storyboard'] && typeof x['storyboard'] === 'object' ? JSON.stringify(x['storyboard'], null, 2) : String(x['storyboard'] ?? '{}');
+    const rawFiles = Array.isArray(x['files']) ? x['files'] as Array<Record<string, unknown>> : [];
+    const files = rawFiles.length
+      ? rawFiles.map((f) => ({ name: safe(f['name'] ?? 'arquivo.txt'), body: String(f['text'] ?? '') }))
+      : [{ name: 'roteiro.md', body: String(x['roteiro'] ?? '') }, { name: 'storyboard.json', body: storyboard }, { name: 'log.txt', body: String(x['log'] ?? '') }];
+    for (const f of files) fs.writeFileSync(path.join(dir, f.name), f.body, 'utf8');
+    return { dir, files: files.map((f) => f.name), harness: null };
+  });
+  hv('vila:projects', () => vilaProjectsSnapshot());
+  hv('vila:create-project', (o) => {
+    const x = (o && typeof o === 'object' ? o : {}) as Record<string, unknown>;
+    const name = String(x['name'] ?? 'Projeto VILA').slice(0, 90);
+    const duration = Math.max(1, Number(x['duration']) || 6);
+    const aspectValue = String(x['aspect'] ?? '16:9');
+    const aspect = (['16:9', '9:16', '1:1', '4:5'].includes(aspectValue) ? aspectValue : '16:9') as Project['aspect'];
+    const p = (() => {
+      try {
+        return createProject(settings, {
+          name, idea: String(x['idea'] ?? name), videoType: 'custom', aspect, targetDurationSec: duration,
+          routeId: typeof x['routeId'] === 'string' && x['routeId'] ? x['routeId'] : undefined,
+          skillId: typeof x['skillId'] === 'string' && x['skillId'] ? x['skillId'] : undefined,
+        });
+      } catch {
+        /* rota/skill da Vila pode não existir neste perfil: cria com a rota padrão */
+        return createProject(settings, { name, idea: String(x['idea'] ?? name), videoType: 'custom', aspect, targetDurationSec: duration });
+      }
+    })();
+    if (typeof x['channelId'] === 'string' && x['channelId']) p.channelId = x['channelId'];
+    const files = Array.isArray(x['attachFiles']) ? (x['attachFiles'] as unknown[]).map(String).filter(Boolean).slice(0, 24) : [];
+    if (files.length) { try { attachments.addAttachments(p, projectDirOf(settings, p.id), files); } catch { /* anexo inválido */ } }
+    ops.saveProjectFile(settings, p);
+    return p;
+  });
+  hv('vila:run-project', async (id) => {
+    const r = await startRun(String(id ?? ''));
+    if (!r.ok) throw new Error(r.error ?? 'falha ao executar');
+    return { ok: true, mode: 'app' };
+  });
+  hv('vila:telegram', async (o) => {
+    const x = (o && typeof o === 'object' ? o : {}) as Record<string, unknown>;
+    const text = String(x['texto'] ?? '').trim();
+    if (!text) throw new Error('mensagem vazia');
+    if (!tgBot) throw new Error('Telegram não está ligado (aba Telegram)');
+    const chatId = Number(String(x['destino'] ?? '').trim());
+    if (!Number.isFinite(chatId)) throw new Error('destino deve ser o id numérico do chat');
+    await tgBot.send(chatId, text);
+    return { ok: true };
+  });
+  hv('vila:open-mcp', async () => {
+    const w = new BrowserWindow({ width: 1200, height: 800, title: 'MCP',
+      webPreferences: { preload: path.join(__dirname, '..', 'preload', 'preload.js'), contextIsolation: true, nodeIntegration: false } });
+    await w.loadFile(path.join(__dirname, '..', 'mcp-chat.html'));
+    return true;
+  });
 }
 
 /* ───────── execuções ativas: indicador visual (faixa no topo, barra de tarefas, título) ─────────
@@ -3285,6 +3460,7 @@ app.whenReady().then(async () => {
   setHarnessUsageSink((u) => recordAgyUsage(settings, { at: new Date().toISOString(), account: accountOfAgyHome(settings, u.home), model: u.model, input: u.input, output: u.output, thinking: u.thinking, total: u.total, ok: u.ok }));
   Menu.setApplicationMenu(null);
   registerIpc();
+  registerVilaIpc();
   splashProgress(80, 'conectando a interface');
   createWindow();
   /* bot do Telegram só no app com janela (os modos sem janela não fazem long polling em dobro) */
