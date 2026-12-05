@@ -160,7 +160,7 @@ export function buildRef2vPrompt(spec: H3SceneSpec): string {
     if (s.line && s.speaker) {
       const first = !ids.has(s.speaker.trim().toUpperCase());
       const id = idOf(s.speaker);
-      const who = first ? `${s.speaker} (${id})${s.voice ? `, ${flat(s.voice)},` : ''}` : `${s.speaker} (${id})`;
+      const who = first ? `${s.speaker} (${id})${s.voice ? `, ${flat(s.voice).replace(/[\s.,;:!?]+$/, '')},` : ''}` : `${s.speaker} (${id})`;
       const said = `<d>[${lang}] ${h3CleanLine(s.line)}</d>`;
       if (s.offscreen) bits.push(`${who} says in an off-screen voiceover ${said} while the on-screen character's lips remain closed.`);
       else bits.push(`${who} says ${said} Only ${s.speaker} moves the lips, everyone else stays silent.`);

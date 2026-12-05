@@ -189,7 +189,7 @@ export function ref2vPictures(s: Settings, p: Project, projectDir: string, scene
   const pf = panelFile(p, projectDir, scene);
   if (pf && files.length < 9) { pictures.push({ role: 'panel', name: scene.panelNote ?? 'panel', retention: 'partially_preserved' }); files.push(pf); }
   const wardrobe = cast.map((ch) => {
-    const w = ch.look.split(/,\s*|;\s*/).filter((x) => WARDROBE.test(x)).map((x) => x.trim().replace(/\.$/, ''));
+    const w = ch.look.split(/,\s*|;\s*/).filter((x) => WARDROBE.test(x)).map((x) => x.trim().replace(/\.$/, '').replace(/^(?:is\s+)?(?:wearing|wears|dressed in)\s+/i, ''));
     return w.length ? `${ch.name} wears ${w.join(', ')}` : '';
   }).filter(Boolean).join('; ');
   const ages = cast.filter((ch) => ch.age).map((ch) => ({ name: ch.name, age: String(ch.age) }));
