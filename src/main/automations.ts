@@ -30,7 +30,7 @@ export function flowAccount(s: Settings, id?: string): GoogleAccount {
   return a;
 }
 
-export const isBrowserUp = async (id: string) => { try { return (await fetch(`http://127.0.0.1:${portFor(id)}/json/version`)).ok; } catch { return false; } };
+export const isBrowserUp = async (id: string) => { try { return (await fetch(`http://127.0.0.1:${portFor(id)}/json/version`, { signal: AbortSignal.timeout(5000) })).ok; } catch { return false; } };
 /**
  * Fecha o navegador aberto por ESTE processo para a conta. Não toca em navegador externo
  * (o do usuário): só no que `ensureFlowBrowser` abriu — é a limpeza que evita órfãos em testes.
@@ -48,7 +48,7 @@ export function closeFlowBrowser(id: string): boolean {
 /** Garante o navegador da conta aberto com a porta de automação; abre se preciso. */
 export async function ensureFlowBrowser(s: Settings, id: string, log: (l: string) => void): Promise<number> {
   const port = portFor(id);
-  const up = async () => { try { return (await fetch(`http://127.0.0.1:${port}/json/version`)).ok; } catch { return false; } };
+  const up = async () => { try { return (await fetch(`http://127.0.0.1:${port}/json/version`, { signal: AbortSignal.timeout(5000) })).ok; } catch { return false; } };
   if (await up()) return port;
   if (running.has(id)) throw new Error('o navegador da conta está aberto sem a porta de automação — feche-o e tente de novo');
   log(`abrindo o navegador da conta ${id} para o Flow…`);

@@ -31,7 +31,7 @@ export class Cdp {
   }
   static async connect(port: number): Promise<Cdp> {
     let info: { webSocketDebuggerUrl?: string };
-    try { info = await (await fetch(`http://127.0.0.1:${port}/json/version`)).json() as typeof info; }
+    try { info = await (await fetch(`http://127.0.0.1:${port}/json/version`, { signal: AbortSignal.timeout(5000) })).json() as typeof info; }
     catch { throw new Error(`o navegador da conta não está aberto com a porta de automação (${port}). Feche o navegador da conta e use "Abrir Flow" de novo.`); }
     if (!info.webSocketDebuggerUrl) throw new Error('navegador sem endpoint de automação');
     const ws = new WebSocket(info.webSocketDebuggerUrl, { perMessageDeflate: false, maxPayload: 512 * 1024 * 1024 });
