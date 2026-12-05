@@ -116,7 +116,7 @@ export function characterPhoto(p: Project, projectDir: string, name: string): st
 const PLAN_KINDS = new Set(['brief', 'script', 'scene_plan', 'asset_design', 'ideation', 'metadata', 'review']);
 const CODE_KINDS = new Set(['code_scene', 'motion_graphics', 'free']);
 const KIND_LABEL: Record<AttachmentKind, string> = { image: 'imagem', video: 'vídeo', audio: 'áudio', text: 'texto', other: 'arquivo' };
-const USE_LABEL: Record<Attachment['use'], string> = { scene: 'usar numa cena', reference: 'referência', music: 'trilha sonora', character: 'foto de personagem' };
+const USE_LABEL: Record<Attachment['use'], string> = { scene: 'usar numa cena', reference: 'referência', music: 'trilha sonora', character: 'personagem (foto/folha ou voz)' };
 
 /**
  * Projeto conduzido pela MÚSICA (videoclipe): canção/clipe musical na rota, skill de videoclipe, ou trilha do usuário

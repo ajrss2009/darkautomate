@@ -244,11 +244,14 @@ export function ref2vPictures(s: Settings, p: Project, projectDir: string, scene
 }
 
 /**
- * Áudio de referência de voz (OPCIONAL) do falante: elenco do projeto (cast.refAudio) → personagem do projeto →
- * item da biblioteca (voice.refAudio). Caminho absoluto ou relativo à pasta do item. Sem áudio: undefined (voz descrita).
+ * Áudio de referência de voz (OPCIONAL) do falante: anexo de áudio do projeto marcado com o personagem →
+ * elenco do projeto (cast.refAudio) → personagem do projeto → item da biblioteca (voice.refAudio).
+ * Caminho absoluto ou relativo à pasta do item. Sem áudio: undefined (voz descrita no texto).
  */
-export function voiceRefFile(s: Settings, p: Project, name: string): string | undefined {
+export function voiceRefFile(s: Settings, p: Project, name: string, projectDir?: string): string | undefined {
   const ok = (f?: string, base?: string) => { if (!f?.trim()) return undefined; const abs = path.isAbsolute(f) ? f : base ? path.join(base, f) : f; return fs.existsSync(abs) ? abs : undefined; };
+  const att = projectDir ? (p.attachments ?? []).find((x) => x.kind === 'audio' && x.use === 'character' && x.character && norm(x.character) === norm(name)) : undefined;
+  if (att && projectDir) { const f = ok(attachmentPath(projectDir, att)); if (f) return f; }
   const cast = (p.cast ?? []).find((c) => norm(c.speaker) === norm(name));
   const a = ok(cast?.refAudio); if (a) return a;
   const pc = (p.characters ?? []).find((c) => norm(c.name) === norm(name));

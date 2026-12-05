@@ -29,7 +29,7 @@ export interface McpDeps {
   version: string;
   /** linhas da aba Projetos (status, miniaturas, mídia…) */
   listRows: () => Promise<Array<Record<string, unknown>>>;
-  runProject: (id: string, only?: { stepIds?: string[]; sceneIds?: string[] }, resume?: boolean) => Promise<{ ok: boolean; error?: string }>;
+  runProject: (id: string, only?: { stepIds?: string[]; sceneIds?: string[] }, resume?: boolean, noCache?: boolean) => Promise<{ ok: boolean; error?: string }>;
   cancelProject: (id: string) => boolean;
   renderFinal: (id: string) => Promise<{ ok: boolean; error?: string }>;
   running: () => string[];
@@ -75,7 +75,7 @@ export const MCP_TOOLS: McpTool[] = [
       sceneConcurrency: num('cenas em paralelo (1–8)'),
       maxProductionMin: num('tempo máximo de execução em minutos (0 = sem limite)'),
       attachments: arr('arquivos anexados ao projeto: {path, use: scene|reference|character|music, character?, note?} — páginas de HQ e quadros de storyboard usam "scene"', { type: 'object' }),
-      libraryItems: arr('itens da biblioteca a criar/atualizar antes de rodar: {name, entity: character|location|prop, look, kind?, sheet? (folha de personagem do usuário)}', { type: 'object' }),
+      libraryItems: arr('itens da biblioteca a criar/atualizar antes de rodar: {name, entity: character|location|prop, look, kind?, sheet? (folha de personagem do usuário), voiceRef? (áudio de voz de referência, opcional), voice? (descrição da voz)}', { type: 'object' }),
     }, ['name', 'idea']),
   },
   {
@@ -85,7 +85,16 @@ export const MCP_TOOLS: McpTool[] = [
       projectId: str('id do projeto'), resume: bool('continuar de onde parou'),
       stepIds: arr('executar só estas etapas da rota', { type: 'string' }),
       sceneIds: arr('executar só estas cenas', { type: 'string' }),
+      fresh: bool('refazer sem cache (ex.: depois de trocar voz ou referência); o clipe anterior das cenas escolhidas é substituído'),
     }, ['projectId']),
+  },
+  {
+    name: 'filmforge_library_item',
+    description: 'Cria ou atualiza um item da Biblioteca (personagem, cenário ou objeto): aparência, folha de personagem e voz de referência OPCIONAL (áudio que o MiniMax H3 usa como timbre).',
+    inputSchema: obj({
+      name: str('nome do item'), entity: str('character | location | prop (padrão character)'), look: str('aparência (inglês)'), kind: str('pessoa | animal | cartoon'),
+      sheet: str('caminho da folha de personagem (imagem)'), voiceRef: str('caminho do áudio de voz de referência (MP3/WAV…)'), voice: str('descrição da voz'),
+    }, ['name']),
   },
   {
     name: 'filmforge_cancel',
@@ -244,7 +253,9 @@ export function createMcpServer(deps: McpDeps) {
               const it = found ?? chars.saveCharacter(s, { name: nm, look: String(raw.look ?? ''), entity, kind: raw.kind === 'cartoon' || raw.kind === 'animal' ? raw.kind : entity === 'character' ? 'pessoa' : 'outro', tags: ['mcp', p.id] });
               const sheet = typeof raw.sheet === 'string' ? raw.sheet : '';
               if (sheet && fs.existsSync(sheet)) chars.addCharacterImage(s, it.id, sheet, 'sheet');
-              notes.push(`biblioteca: ${nm}${sheet ? ' (com folha)' : ''}`);
+              const vref = typeof raw.voiceRef === 'string' ? raw.voiceRef : '';
+              if (vref && fs.existsSync(vref)) chars.setCharacterVoiceRef(s, it.id, vref, typeof raw.voice === 'string' ? raw.voice : undefined);
+              notes.push(`biblioteca: ${nm}${sheet ? ' (com folha)' : ''}${vref ? ' (com voz de referência)' : ''}`);
             } catch (e) { notes.push(`biblioteca: ${String(raw.name)} falhou (${(e as Error).message})`); }
           }
         }
@@ -267,8 +278,21 @@ export function createMcpServer(deps: McpDeps) {
         const only = (Array.isArray(args.stepIds) || Array.isArray(args.sceneIds))
           ? { stepIds: args.stepIds as string[] | undefined, sceneIds: args.sceneIds as string[] | undefined } : undefined;
         const resume = args.resume === true;
-        const r = await deps.runProject(id, only, resume);
+        const r = await deps.runProject(id, only, resume, args.fresh === true);
         return text(r.ok ? `execução de ${id} iniciada (acompanhe com filmforge_status)` : `não foi possível executar: ${r.error ?? 'erro'}`, !r.ok);
+      }
+      case 'filmforge_library_item': {
+        const nm = need('name');
+        const entity = args.entity === 'location' || args.entity === 'prop' ? args.entity : 'character';
+        const found = chars.findByName(chars.listCharacters(s, entity), nm, entity);
+        let it = found ?? chars.saveCharacter(s, { name: nm, look: String(args.look ?? nm), entity, kind: args.kind === 'cartoon' || args.kind === 'animal' ? args.kind : entity === 'character' ? 'pessoa' : 'outro', tags: ['mcp'] });
+        if (found && typeof args.look === 'string' && args.look.trim()) it = chars.saveCharacter(s, { ...found, look: args.look.trim() });
+        if (typeof args.sheet === 'string' && fs.existsSync(args.sheet)) it = chars.addCharacterImage(s, it.id, args.sheet, 'sheet');
+        if (typeof args.voiceRef === 'string' && args.voiceRef.trim()) {
+          if (!fs.existsSync(args.voiceRef)) return text(`áudio não encontrado: ${args.voiceRef}`, true);
+          it = chars.setCharacterVoiceRef(s, it.id, args.voiceRef, typeof args.voice === 'string' ? args.voice : undefined);
+        } else if (typeof args.voice === 'string' && args.voice.trim()) it = chars.saveCharacter(s, { ...it, voice: { ...(it.voice ?? {}), description: args.voice.trim() } });
+        return text(`biblioteca: ${it.name} (${it.id})${it.sheet ? ' · folha' : ''}${it.voice?.refAudio ? ' · voz de referência' : ''}`);
       }
       case 'filmforge_cancel': {
         const id = need('projectId');

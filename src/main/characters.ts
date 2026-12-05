@@ -237,6 +237,19 @@ export function removeCharacterModel(s: Settings, id: string, name: string): Lib
 
 export function deleteCharacter(s: Settings, id: string): void { fs.rmSync(charDir(s, id), { recursive: true, force: true }); }
 
+/** Copia um áudio de VOZ de referência (opcional) para a pasta do item e grava em voice.refAudio. */
+export function setCharacterVoiceRef(s: Settings, id: string, file: string, description?: string): LibraryCharacter {
+  const c = getCharacter(s, id);
+  if (!/\.(mp3|wav|m4a|ogg|flac|aac)$/i.test(file) || !fs.existsSync(file)) throw new Error('use um áudio MP3, WAV, M4A, OGG, FLAC ou AAC');
+  const name = `voz-referencia${path.extname(file).toLowerCase()}`;
+  for (const f of fs.readdirSync(charDir(s, id))) if (f.startsWith('voz-referencia.')) fs.rmSync(path.join(charDir(s, id), f), { force: true });
+  fs.copyFileSync(file, path.join(charDir(s, id), name));
+  c.voice = { ...(c.voice ?? {}), refAudio: name, ...(description?.trim() ? { description: description.trim() } : {}) };
+  c.updatedAt = new Date().toISOString();
+  fs.writeFileSync(path.join(charDir(s, id), 'character.json'), JSON.stringify(c, null, 2));
+  return c;
+}
+
 /** Copia uma imagem para a pasta do item como folha, retrato, extra ou folha de uma variação (`variant:<id>`). */
 export function addCharacterImage(s: Settings, id: string, file: string, role: 'sheet' | 'portrait' | 'extra' | `variant:${string}`): LibraryCharacter {
   const c = getCharacter(s, id);

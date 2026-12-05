@@ -799,7 +799,7 @@ function mcpDeps() {
     getSettings: () => settings,
     version: app.getVersion(),
     listRows: () => Promise.all(listProjects(settings).map((p) => projectRow(p.id))),
-    runProject: (id: string, only?: Only) => startRun(id, only, false),
+    runProject: (id: string, only?: Only, _resume?: boolean, noCache?: boolean) => startRun(id, only, !!noCache),
     cancelProject: (id: string) => { const ac = running.get(id); if (!ac) return false; ac.abort(); return true; },
     renderFinal: (id: string) => { const p = ops.readProject(settings, id); return startRun(id, { stepIds: finalizeSteps(p, [], true) }, true); },
     running: () => [...running.keys()],

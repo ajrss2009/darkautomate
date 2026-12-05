@@ -1038,7 +1038,7 @@ const comfyExec = (o: ExecutorOptions): Executor => async (c) => {
         const speakers = [...new Set(c.scene.shots.filter((s) => s.speaker && s.line).map((s) => s.speaker!.trim()))];
         for (const name of speakers) {
           if (voices.length >= 3) break;
-          const src = voiceRefFile(c.settings, c.project, name);
+          const src = voiceRefFile(c.settings, c.project, name, c.projectDir);
           if (!src) continue;
           try {
             const dir = path.join(c.projectDir, 'cache', 'ref-voz'); fs.mkdirSync(dir, { recursive: true });
