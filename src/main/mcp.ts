@@ -35,6 +35,8 @@ export interface McpDeps {
   renderFinal: (id: string) => Promise<{ ok: boolean; error?: string }>;
   running: () => string[];
   progressOf: (id: string) => unknown;
+  /** vídeo de referência (remix): copia, mede duração, quadros, cortes e paleta (o mesmo da tela Novo projeto) */
+  prepareReferenceVideo?: (projectId: string, videoFile: string) => Promise<void>;
   log?: (line: string) => void;
 }
 
@@ -75,6 +77,7 @@ export const MCP_TOOLS: McpTool[] = [
       plugins: arr('ids de plugins (formato Claude) aplicados ao projeto', { type: 'string' }),
       sceneConcurrency: num('cenas em paralelo (1–8)'),
       maxProductionMin: num('tempo máximo de execução em minutos (0 = sem limite)'),
+      referenceVideo: str('vídeo de referência (remix/clone): caminho do arquivo; o app mede duração, quadros-chave, cortes e paleta'),
       attachments: arr('arquivos anexados ao projeto: {path, use: scene|reference|character|music, character?, note?} — páginas de HQ e quadros de storyboard usam "scene"', { type: 'object' }),
       libraryItems: arr('itens da biblioteca a criar/atualizar antes de rodar: {name, entity: character|location|prop, look, kind?, sheet? (folha de personagem do usuário), voiceRef? (áudio de voz de referência, opcional), voice? (descrição da voz)}', { type: 'object' }),
     }, ['name', 'idea']),
@@ -271,6 +274,11 @@ export function createMcpServer(deps: McpDeps) {
           });
           ops.saveProjectFile(s, p);
           notes.push(`${added.length} anexo(s)`);
+        }
+        if (typeof args.referenceVideo === 'string' && args.referenceVideo.trim()) {
+          if (!fs.existsSync(args.referenceVideo)) notes.push(`vídeo de referência não encontrado: ${args.referenceVideo}`);
+          else if (!deps.prepareReferenceVideo) notes.push('vídeo de referência: indisponível nesta versão');
+          else { try { await deps.prepareReferenceVideo(p.id, args.referenceVideo); notes.push('vídeo de referência medido'); } catch (e) { notes.push(`vídeo de referência falhou (${(e as Error).message.slice(0, 120)})`); } }
         }
         return text(`projeto criado: ${p.id}${notes.length ? ` (${notes.join('; ')})` : ''}\n${JSON.stringify({ id: p.id, name: p.name, routeId: p.routeId, skillId: p.skillId, aspect: p.aspect, durationSec: p.targetDurationSec }, null, 1)}`);
       }

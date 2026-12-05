@@ -4,36 +4,35 @@ import type { Route, Skill } from '../shared/types';
 export const NS_SKILLS = [
   {
     "id": "remix-video-referencia",
-    "name": "Remix de vídeo — analisa, mede e reconstrói",
-    "description": "Recebe um vídeo (mp4 anexado como referência ou link na ideia), mede duração, cortes, paleta e quadros-chave, e reconstrói o vídeo com o conteúdo do seu prompt mantendo a estrutura, o ritmo de cortes e a duração. Nada de copiar marca, logo ou rosto do original.",
-    "global": "Esta skill reconstrói um vídeo existente com conteúdo novo. A **forma** vem da referência medida; o **conteúdo** vem do prompt do usuário.\n\nEntrada: um vídeo (`mp4`, `mov`, `mkv`, `webm`, `avi`, `m4v`, `gif`) anexado como **vídeo de referência** do projeto, **ou** um link colado no campo de ideia.\n\nO que o app já mede automaticamente quando o vídeo é anexado como referência (não precisa refazer):\n- duração real (`refVideo.durationSec`);\n- 8 quadros-chave em `reference/frames/f01.jpg … f08.jpg`;\n- ritmo de edição em `refVideo.edit`: tempos de corte (scene detection > 0,3) e fades/pretos (blackdetect);\n- paleta medida nos quadros, que vira o estilo do projeto (`styleRef` + `stylePrompt`).\n\nA etapa de roteiro **garante** `reference/medicao.json` antes de planejar, nos dois casos:\n1. **Link**: baixar com `yt-dlp` (o do app, em `tools/`, ou o do PATH) para `reference/video-ref.mp4`, no máximo 1080p.\n2. **Anexo**: usar o arquivo já copiado em `reference/video-ref.<ext>`.\n3. Medir: `ffprobe` para duração, fps, resolução e presença de áudio; extrair 8 quadros em `reference/frames/` (se ainda não existirem); medir cortes com `ffmpeg -i video-ref.mp4 -an -vf \"select='gt(scene,0.3)',showinfo\" -f null -`; medir a paleta com `ffmpeg -i <quadro> -vf \"scale=1:1\" -f rawvideo -pix_fmt rgb24 -`.\n4. Gravar tudo em `reference/medicao.json` no formato `{ \"durationSec\": n, \"fps\": n, \"width\": n, \"height\": n, \"hasAudio\": true, \"cutTimes\": [ … ], \"palette\": [\"#…\"], \"frames\": [ … ] }`.\n\nSe o link não puder ser baixado, **pare e peça o arquivo** — não invente a medição.\n\nRegra de ouro: a referência manda na forma (duração, número de planos, duração de cada plano, ritmo, paleta, enquadramentos, movimento de câmera, tipo de corte, presença de voz). O prompt manda no conteúdo (tema, personagens, produto, cenário, texto). Se o prompt pedir algo que muda a forma (ex.: \"faz um clipe em loop de 60 s\" a partir de um vídeo de 15 s), avise a diferença e siga a referência, salvo ordem explícita.\n\nProibido: copiar marca, logo, rosto reconhecível, texto na tela ou a trilha original. Recrie equivalentes quando o prompt pedir o mesmo tipo de elemento. Nada de cena por código/loop nesta skill: o remix é imagem → vídeo por IA. Se o pedido citar \"por código\", \"motion graphics\" ou \"loop\", avise que essa rota é fílmica e ofereça a rota de código do app.\n\nIdioma: narração e falas no idioma do projeto; prompts visuais em inglês.",
+    "name": "Remix de vídeo — mede, transcreve e reconstrói (MiniMax H3 Taomate ref2v)",
+    "description": "Recebe um vídeo (anexado como vídeo de referência ou link na ideia): o app mede duração, cortes, paleta e quadros-chave e transcreve as falas; o remix troca o conteúdo pelo do seu pedido (outro elenco, outro universo, outro formato) mantendo a estrutura, o ritmo e — se pedido — os mesmos diálogos. Elenco fixo com referências na Biblioteca, planos com fala no próprio clipe (MiniMax H3 Taomate ref2v no ComfyUI), sem clones.",
+    "global": "Esta skill reconstrói um vídeo existente com conteúdo novo. A **estrutura** vem da referência (o que acontece, em que ordem, em quanto tempo, quem fala o quê); o **conteúdo** vem do pedido do usuário (ex.: \"o mesmo drama, mas com gatos ultrarrealistas, em 9:16\").\n\nO que o app JÁ entrega (não refaça, não rode ffmpeg/yt-dlp por conta própria):\n- vídeo de referência medido: duração, 8 quadros-chave, tempos de corte e fades (ritmo de edição) e paleta (vira o estilo do projeto);\n- transcrição das falas do vídeo anexado, com tempos, e folhas de quadros;\n- referências únicas do elenco, cenários e objetos na Biblioteca (etapa de referências), e o prompt do MiniMax H3 montado a partir dos seus planos.\nSe faltar a medição ou a transcrição, diga isso no roteiro em vez de inventar.\n\nRegras do remix:\n1. **Mesma história, novo elenco/universo.** Cada momento do original (entrada, conflito, reação, virada, final) tem um correspondente, na mesma ordem e com duração parecida. Troque só o que o pedido manda trocar (ex.: pessoas → gatos antropomórficos ultrarrealistas, mantendo profissão, roupa e papel de cada um).\n2. **Diálogos**: quando o pedido disser \"mesmos diálogos\", use as falas da transcrição palavra por palavra, com o mesmo falante e na mesma ordem (corrija só erros óbvios de transcrição). Sem esse pedido, escreva falas novas com o mesmo ritmo (~mesma quantidade de palavras por trecho).\n3. **Formato do projeto vence o da referência.** Referência 16:9 e projeto 9:16 → recomponha cada plano para vertical: close e plano médio, rosto centralizado, plano a dois só bem próximo, nada importante nas bordas.\n4. **Elenco fixo**: cada personagem do remix recebe idade aparente, espécie/raça, pelagem ou pele, olhos, ROUPA COM CORES e voz; tudo igual em todas as cenas. Personagem só citado na fala não aparece.\n5. **Sem clones**: cada personagem aparece uma única vez por plano; nada de gêmeos, reflexos ou pessoas extras.\n6. **Nada do original**: sem marca, logo, rosto reconhecível, texto na tela ou trilha original.\n\nIdioma: falas no idioma do projeto; descrições visuais em inglês.",
     "steps": {
-      "script": "Leia a medição (`reference/medicao.json` ou `refVideo`) e olhe os 8 quadros antes de escrever.\n\nGrave `script.md` com estas linhas, nesta ordem:\n```\nDURACAO: <segundos da referência>\nPLANOS: <número de planos medidos>\nPALETA: <hex medidos>\nSOM: voz | trilha | sem som\nMUDANCAS: <o que muda em relação ao original, em uma frase>\nESTRUTURA:\n  01 | 0,0–2,4 s | <o que acontece no plano original> → <o que acontece no novo>\n  02 | …\n```\nO conteúdo de cada linha é novo, conforme o prompt. O número de planos e a duração de cada um vêm da referência (±10%). Se o prompt não disser o tema, use a ideia do projeto como tema.\n\nNão escreva narração aqui: a fala vai para o plano de cenas, uma por cena.",
-      "scene_plan": "Uma cena por plano da referência, na mesma ordem, com `durationSec` igual à duração medida do plano (±10%).\n\nEm cada cena:\n- `visualIntent` em inglês: enquadramento, lente, altura de câmera, luz e movimento iguais em **intenção** ao plano correspondente, mas com o conteúdo novo;\n- `narration`: a fala nova (só se `SOM: voz`), no idioma do projeto, com o mesmo ritmo de fala do original (palavras por segundo aproximadas); sem fala quando o original é só música ou sem som;\n- sem texto na imagem.\n\nA soma das durações deve fechar a duração da referência (±5%).",
-      "image": "Um keyframe por cena. Use a paleta e o contraste medidos como verdade; mantenha o mesmo tratamento de cor em todas as cenas.\n\n- Sem texto, letras, marca d'água, logo ou interface.\n- Personagens/produtos descritos uma vez e repetidos com as mesmas características em todas as cenas.\n- O enquadramento do keyframe é o do plano (plano geral, médio, close, detalhe).",
-      "video": "Anime cada keyframe em um clipe com a duração da cena (±0,3 s).\n\n- O movimento de câmera do clipe segue o do plano original (push-in, pull-out, pan, tilt, handheld, estático com micro-movimento).\n- Se o plano original é estático, o clipe é estático — não invente movimento.\n- Sem transições dentro do clipe; o corte é na montagem.",
-      "narration": "Só execute se `SOM: voz`. Mesmo tom, mesma energia e ritmo próximo do original (se o ritmo foi medido, use como alvo). Se `SOM` for trilha ou sem som, não gere narração.",
-      "subtitles": "Legende apenas a narração, no idioma do projeto, no máximo duas linhas, na zona segura central. Se não houver narração, pule.",
-      "edit": "Monte na ordem do plano de cenas, com **corte seco** nos mesmos tempos da referência (±0,2 s). Duração final = duração da referência (±5%).\n\nÁudio: voz nova quando houver; trilha **nova** (gerada) no mesmo andamento e energia do original quando ele tiver música — nunca reaproveite a trilha original. Normalize a -14 LUFS com teto -1 dBTP.",
-      "review": "Reprove se: duração final fora de ±5%; número de planos diferente; algum plano fora de ±10%; paleta/contraste diferentes do medido; corte com transição; marca, logo, rosto, texto ou trilha do original reaproveitados; narração onde o original não tem voz; cena por código/loop.",
-      "metadata": "Título, descrição e tags do vídeo novo. Se o prompt indicar inspiração em um vídeo/autor, credite (\"inspirado em …\") e não copie o título original. Aviso de conteúdo sintético quando aplicável.",
-      "thumbnail": "Quadro de maior tensão do vídeo novo, sem texto copiado do original. Se houver template de thumbnail no projeto, siga o template."
+      "script": "Leia a medição do vídeo de referência, a TRANSCRIÇÃO com tempos e olhe os quadros-chave/folhas antes de escrever.\n\nGrave `script.md` com:\n```\nDURACAO: <segundos da referência>\nFORMATO: <formato do projeto> (referência: <formato do original>)\nMUDANCAS: <o que muda, em uma frase — ex.: elenco humano vira gatos antropomórficos ultrarrealistas>\nDIALOGOS: mantidos | novos\nMOMENTOS:\n  01 | 0,0–4,2 s | <o que acontece no original> → <o que acontece no remix>\n  02 | …\nFALAS:\n  NOME: fala (tempo aproximado no original)\n```\nCom DIALOGOS: mantidos, a lista FALAS é a transcrição do original com o falante de cada fala (identifique pelo contexto e pelos quadros). Os nomes dos personagens do remix podem ser os mesmos do original.",
+      "bible": "`## Personagens fixos` — um item por personagem do remix (INGLÊS): espécie/raça (ex.: anthropomorphic tabby cat), idade aparente, compleição, pelagem/pele com cores e marcas, olhos, ROUPA COM CORES (a mesma do papel no original, adaptada), acessórios. `## Vozes` (pt-BR): idade, tom, timbre, ritmo — coerente com o personagem original. Use os mesmos nomes da lista FALAS.",
+      "sets": "`## Cenários` — os lugares do original recriados no universo do remix (INGLÊS: arquitetura, época, mobília, luz e paleta medida); no máximo 3. `## Objetos` — os objetos que importam para a história (carta, telefone, aliança…), em INGLÊS.",
+      "scene_plan": "Cada cena é UM clipe de 2 a 10 s que cobre um trecho CONTÍNUO do original (junte cortes curtos do original em planos `shots` do mesmo clipe; a soma das cenas ≈ duração da referência ±10%). Em cada cena: `shots` com tempo, enquadramento recomposto para o formato do projeto, câmera, ação em INGLÊS com nomes em MAIÚSCULAS e cor da roupa, quem fala e a fala (a do original quando DIALOGOS: mantidos), voz na primeira fala de cada personagem; `location`, `props`, `setting`, `soundscape` e `music: \"N/A\"`. Um plano por fala, só quem fala em quadro (reação em plano próprio).",
+      "review": "Reprove se: duração fora de ±10%; momento do original sem correspondente ou fora de ordem; fala diferente da original quando DIALOGOS: mantidos; personagem com aparência/roupa diferente entre cenas; clone, gêmeo ou pessoa extra; quadro fora do formato (corte de rosto, ação nas bordas em 9:16); fala cortada; marca, logo, rosto, texto ou trilha do original.",
+      "edit": "Monte na ordem do plano de cenas, com corte seco. Áudio: a fala gerada no clipe (MiniMax H3) e, se houver, trilha NOVA no mesmo clima do original — nunca a trilha original. -14 LUFS, teto -1 dBTP.",
+      "metadata": "Título, descrição e tags do remix (o novo universo em destaque). Credite a inspiração (\"remix de …\") sem copiar o título original. Aviso de conteúdo sintético.",
+      "thumbnail": "Quadro de maior tensão do remix com o novo elenco, sem texto copiado do original."
     },
     "appearance": "custom",
     "routeId": "remix-video-referencia",
-    "aspect": "16:9",
+    "aspect": "9:16",
     "language": "pt-BR",
     "presentation": "generated",
-    "reviewCriteria": "Duração final dentro de ±5% da referência; mesmo número de planos; cada plano dentro de ±10% do plano correspondente; paleta e contraste medidos respeitados; cortes secos nos mesmos tempos (±0,2 s); conteúdo novo conforme o prompt; nenhuma marca, logo, rosto, texto ou trilha copiada do original; narração só se o original tiver voz; -14 LUFS e teto -1 dBTP.",
-    "outputStyle": "🎞 Remix de vídeo · 📏 mede duração, planos, cortes e paleta do original\n🖼 quadros-chave extraídos · 🎨 estilo medido vira o look do vídeo novo\n🎬 mesma grade de cortes · 🧠 conteúdo novo pelo seu prompt\n🚫 sem copiar marca/logo/rosto/trilha do original",
-    "scriptEnding": "conclusion",
-    "durationSec": 30,
+    "reviewCriteria": "Duração final dentro de ±10% da referência; mesma sequência de momentos (cada momento do original tem um correspondente, na mesma ordem); falas iguais às do original quando o pedido manda manter os diálogos (palavra por palavra, mesmo falante); conteúdo novo conforme o pedido (elenco, universo); elenco, figurino e cenário iguais em todas as cenas; nenhum clone, gêmeo ou pessoa extra; um plano por fala com só quem fala em quadro; enquadramento recomposto para o formato do projeto (9:16: rosto centralizado, nada importante nas bordas); fala completa e natural; nenhuma marca, logo, rosto reconhecível, texto na tela ou trilha do original; -14 LUFS e teto -1 dBTP.",
+    "outputStyle": "🎞 Remix de vídeo · mede cortes, paleta e transcreve as falas do original\n🔁 mesma estrutura e ritmo · conteúdo novo pelo seu pedido · diálogos mantidos quando pedido\n🎭 elenco fixo com referências na Biblioteca · sem clones\n🎬 MiniMax H3 Taomate ref2v (ComfyUI) · fala no próprio clipe · 9:16 ou 16:9",
+    "scriptEnding": "next",
+    "durationSec": 40,
     "mediaSources": [
       "user_media"
     ],
     "mixSources": [
       "ai"
-    ]
+    ],
+    "multiVoice": true
   },
   {
     "id": "clonar-video-troca",
@@ -122,17 +121,13 @@ export const NS_SKILLS = [
 export const NS_ROUTES = [
   {
     "id": "remix-video-referencia",
-    "name": "Remix de vídeo (referência medida → conteúdo novo)",
-    "description": "Analisa e metrifica um vídeo de referência (anexo ou link): duração, cortes, paleta e 8 quadros-chave. Reconstrói o vídeo com o conteúdo do prompt mantendo a grade de cortes, o ritmo e a duração.",
+    "name": "Remix de vídeo — MiniMax H3 Taomate ref2v (mede, transcreve, elenco fixo, sem clones)",
+    "description": "Mede e transcreve o vídeo de referência, troca o conteúdo pelo do pedido mantendo estrutura e (se pedido) diálogos, cria referências do elenco/cenários/objetos na Biblioteca (Flow → Z-Image) e gera cada cena com fala no MiniMax H3 Taomate ref2v (ComfyUI).",
     "videoTypes": [
       "custom"
     ],
     "steps": [
       {
-        "id": "script",
-        "kind": "script",
-        "label": "Medir a referência e escrever o remix",
-        "scope": "project",
         "dependsOn": [],
         "enabled": true,
         "params": {},
@@ -140,8 +135,17 @@ export const NS_ROUTES = [
           "max": 2,
           "backoffMs": 1500
         },
-        "timeoutSec": 2400,
+        "timeoutSec": 1800,
+        "id": "script",
+        "kind": "script",
+        "label": "Medição + transcrição do original → remix (momentos e falas)",
+        "scope": "project",
         "bindings": [
+          {
+            "type": "harness",
+            "harness": "antigravity",
+            "model": "gemini-4-hydrogen-medium"
+          },
           {
             "type": "harness",
             "harness": "antigravity",
@@ -154,10 +158,6 @@ export const NS_ROUTES = [
         ]
       },
       {
-        "id": "scene_plan",
-        "kind": "scene_plan",
-        "label": "Cenas na grade medida",
-        "scope": "project",
         "dependsOn": [
           "script"
         ],
@@ -168,7 +168,16 @@ export const NS_ROUTES = [
           "backoffMs": 1500
         },
         "timeoutSec": 1800,
+        "id": "bible",
+        "kind": "asset_design",
+        "label": "Bíblia do remix: elenco (espécie, aparência, roupa com cores) e vozes",
+        "scope": "project",
         "bindings": [
+          {
+            "type": "harness",
+            "harness": "antigravity",
+            "model": "gemini-4-hydrogen-medium"
+          },
           {
             "type": "harness",
             "harness": "antigravity",
@@ -181,12 +190,79 @@ export const NS_ROUTES = [
         ]
       },
       {
-        "id": "image",
-        "kind": "image",
-        "label": "Keyframes (paleta da referência)",
-        "scope": "scene",
         "dependsOn": [
-          "scene_plan"
+          "bible"
+        ],
+        "enabled": true,
+        "params": {},
+        "retry": {
+          "max": 2,
+          "backoffMs": 1500
+        },
+        "timeoutSec": 900,
+        "id": "sets",
+        "kind": "asset_design",
+        "label": "Cenários e objetos do remix",
+        "scope": "project",
+        "bindings": [
+          {
+            "type": "harness",
+            "harness": "antigravity",
+            "model": "gemini-4-hydrogen-medium"
+          },
+          {
+            "type": "harness",
+            "harness": "antigravity",
+            "model": "gemini-4-hydrogen-low"
+          },
+          {
+            "type": "harness",
+            "harness": "auto"
+          }
+        ],
+        "onFail": "skip"
+      },
+      {
+        "dependsOn": [
+          "bible",
+          "sets"
+        ],
+        "enabled": true,
+        "params": {
+          "imageBindings": [
+            {
+              "type": "flow"
+            },
+            {
+              "type": "comfyui",
+              "server": "local",
+              "workflow": "z-image-turbo-t2i.json"
+            }
+          ]
+        },
+        "retry": {
+          "max": 2,
+          "backoffMs": 1500
+        },
+        "timeoutSec": 3600,
+        "id": "refs",
+        "kind": "asset_design",
+        "optional": true,
+        "onFail": "skip",
+        "label": "Referências únicas na biblioteca (retrato, cenário, objeto) — Flow / Z-Image",
+        "scope": "project",
+        "bindings": [
+          {
+            "type": "builtin",
+            "tool": "library-refs"
+          }
+        ]
+      },
+      {
+        "dependsOn": [
+          "script",
+          "bible",
+          "sets"
         ],
         "enabled": true,
         "params": {},
@@ -195,55 +271,45 @@ export const NS_ROUTES = [
           "backoffMs": 1500
         },
         "timeoutSec": 1800,
-        "onlySceneKinds": [
-          "image",
-          "video"
-        ],
+        "id": "scene_plan",
+        "kind": "scene_plan",
+        "label": "Cenas de 2 a 10 s com planos (shots), formato do projeto e falas",
+        "scope": "project",
         "bindings": [
           {
-            "type": "comfyui",
-            "server": "local",
-            "workflow": "krea2-turbo-t2i.json"
+            "type": "harness",
+            "harness": "antigravity",
+            "model": "gemini-4-hydrogen-medium"
           },
           {
-            "type": "comfyui",
-            "server": "local",
-            "workflow": "z-image-turbo-t2i.json"
+            "type": "harness",
+            "harness": "antigravity",
+            "model": "gemini-4-hydrogen-low"
           },
           {
-            "type": "wan2gp",
-            "template": "wan2gp-image.json"
-          },
-          {
-            "type": "api",
-            "provider": "snapgen",
-            "model": "nano-banana-2"
-          },
-          {
-            "type": "api",
-            "provider": "openai",
-            "model": "gpt-image-1"
-          },
-          {
-            "type": "flow"
+            "type": "harness",
+            "harness": "auto"
           }
         ]
       },
       {
-        "id": "video",
-        "kind": "video",
-        "label": "Clipes com o movimento do plano original",
-        "scope": "scene",
         "dependsOn": [
-          "image"
+          "scene_plan",
+          "refs"
         ],
         "enabled": true,
-        "params": {},
+        "params": {
+          "maxClipSec": 10
+        },
         "retry": {
           "max": 2,
-          "backoffMs": 2000
+          "backoffMs": 3000
         },
         "timeoutSec": 2400,
+        "id": "video",
+        "kind": "video",
+        "label": "Clipe com fala — MiniMax H3 Taomate ref2v (ComfyUI)",
+        "scope": "scene",
         "onlySceneKinds": [
           "video"
         ],
@@ -252,72 +318,18 @@ export const NS_ROUTES = [
           {
             "type": "comfyui",
             "server": "local",
-            "workflow": "minimax-h3-ref2v.json"
+            "workflow": "minimax-h3-taomate-ref2v.json"
           },
-          {
-            "type": "wan2gp",
-            "template": "wan2gp-h3-i2v.json"
-          },
-          {
-            "type": "api",
-            "provider": "snapgen",
-            "model": "muse-ai-video"
-          },
-          {
-            "type": "api",
-            "provider": "snapgen",
-            "model": "veo-3.1"
-          },
-          {
-            "type": "api",
-            "provider": "snapgen",
-            "model": "seedance-2-0"
-          }
-        ]
-      },
-      {
-        "id": "narration",
-        "kind": "narration",
-        "label": "Narração nova (só se o original tiver voz)",
-        "scope": "scene",
-        "dependsOn": [
-          "scene_plan"
-        ],
-        "enabled": true,
-        "params": {},
-        "retry": {
-          "max": 1,
-          "backoffMs": 1000
-        },
-        "timeoutSec": 1800,
-        "optional": true,
-        "onFail": "skip",
-        "concurrency": 2,
-        "bindings": [
           {
             "type": "comfyui",
             "server": "local",
-            "workflow": "omnivoice-clone-tts.json"
-          },
-          {
-            "type": "api",
-            "provider": "openai",
-            "model": "gpt-4o-mini-tts",
-            "voice": "alloy"
-          },
-          {
-            "type": "wan2gp",
-            "template": "wan2gp-tts.json"
+            "workflow": "minimax-h3-taomate-ref2va-elenco.json"
           }
         ]
       },
       {
-        "id": "subtitles",
-        "kind": "subtitles",
-        "label": "Legendas da narração",
-        "scope": "project",
         "dependsOn": [
-          "narration"
+          "video"
         ],
         "enabled": true,
         "params": {},
@@ -326,6 +338,10 @@ export const NS_ROUTES = [
           "backoffMs": 500
         },
         "timeoutSec": 600,
+        "id": "subtitles",
+        "kind": "subtitles",
+        "label": "Legendas grandes da fala",
+        "scope": "project",
         "optional": true,
         "onFail": "skip",
         "bindings": [
@@ -336,15 +352,43 @@ export const NS_ROUTES = [
         ]
       },
       {
-        "id": "edit",
-        "kind": "edit",
-        "label": "Montagem na mesma grade de cortes",
-        "scope": "project",
         "dependsOn": [
-          "image",
+          "scene_plan"
+        ],
+        "enabled": true,
+        "params": {},
+        "retry": {
+          "max": 2,
+          "backoffMs": 1500
+        },
+        "timeoutSec": 1800,
+        "id": "music",
+        "kind": "music",
+        "label": "Trilha emocional discreta (abaixo da voz)",
+        "scope": "project",
+        "optional": true,
+        "onFail": "skip",
+        "bindings": [
+          {
+            "type": "wan2gp",
+            "template": "wan2gp-music-ace.json"
+          },
+          {
+            "type": "comfyui",
+            "server": "local",
+            "workflow": "yue2-text2music.json"
+          },
+          {
+            "type": "builtin",
+            "tool": "music-code"
+          }
+        ]
+      },
+      {
+        "dependsOn": [
           "video",
-          "narration",
-          "subtitles"
+          "subtitles",
+          "music"
         ],
         "enabled": true,
         "params": {
@@ -352,10 +396,14 @@ export const NS_ROUTES = [
           "lufs": -14
         },
         "retry": {
-          "max": 1,
+          "max": 2,
           "backoffMs": 1500
         },
-        "timeoutSec": 3600,
+        "timeoutSec": 1800,
+        "id": "edit",
+        "kind": "edit",
+        "label": "Montagem (corte seco, -14 LUFS)",
+        "scope": "project",
         "bindings": [
           {
             "type": "builtin",
@@ -364,23 +412,28 @@ export const NS_ROUTES = [
         ]
       },
       {
-        "id": "review",
-        "kind": "review",
-        "label": "QA do remix (duração, planos, paleta)",
-        "scope": "project",
         "dependsOn": [
           "edit"
         ],
         "enabled": true,
         "params": {},
         "retry": {
-          "max": 1,
-          "backoffMs": 1000
+          "max": 2,
+          "backoffMs": 1500
         },
-        "timeoutSec": 1200,
+        "timeoutSec": 1800,
+        "id": "review",
+        "kind": "review",
+        "label": "Revisão do remix: estrutura, falas, elenco, clones, formato",
+        "scope": "project",
         "optional": true,
         "onFail": "skip",
         "bindings": [
+          {
+            "type": "harness",
+            "harness": "antigravity",
+            "model": "gemini-4-hydrogen-medium"
+          },
           {
             "type": "harness",
             "harness": "antigravity",
@@ -393,23 +446,28 @@ export const NS_ROUTES = [
         ]
       },
       {
+        "dependsOn": [
+          "edit"
+        ],
+        "enabled": true,
+        "params": {},
+        "retry": {
+          "max": 2,
+          "backoffMs": 1500
+        },
+        "timeoutSec": 1800,
         "id": "metadata",
         "kind": "metadata",
         "label": "Título, descrição e tags",
         "scope": "project",
-        "dependsOn": [
-          "edit"
-        ],
-        "enabled": true,
-        "params": {},
-        "retry": {
-          "max": 1,
-          "backoffMs": 1000
-        },
-        "timeoutSec": 900,
         "optional": true,
         "onFail": "skip",
         "bindings": [
+          {
+            "type": "harness",
+            "harness": "antigravity",
+            "model": "gemini-4-hydrogen-medium"
+          },
           {
             "type": "harness",
             "harness": "antigravity",
@@ -422,36 +480,25 @@ export const NS_ROUTES = [
         ]
       },
       {
-        "id": "thumbnail",
-        "kind": "thumbnail",
-        "label": "Thumbnail",
-        "scope": "project",
         "dependsOn": [
-          "edit",
-          "metadata"
+          "edit"
         ],
         "enabled": true,
         "params": {},
         "retry": {
-          "max": 1,
-          "backoffMs": 1000
+          "max": 2,
+          "backoffMs": 1500
         },
-        "timeoutSec": 900,
+        "timeoutSec": 1800,
+        "id": "thumbnail",
+        "kind": "thumbnail",
+        "label": "Thumbnail (quadro real + texto)",
+        "scope": "project",
         "optional": true,
         "onFail": "skip",
         "bindings": [
           {
             "type": "flow"
-          },
-          {
-            "type": "comfyui",
-            "server": "local",
-            "workflow": "z-image-turbo-t2i.json"
-          },
-          {
-            "type": "api",
-            "provider": "snapgen",
-            "model": "nano-banana-2"
           },
           {
             "type": "builtin",

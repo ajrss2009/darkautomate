@@ -804,6 +804,11 @@ function mcpDeps() {
     renderFinal: (id: string) => { const p = ops.readProject(settings, id); return startRun(id, { stepIds: finalizeSteps(p, [], true) }, true); },
     running: () => [...running.keys()],
     progressOf: (id: string) => progressByProject.get(id) ?? null,
+    prepareReferenceVideo: async (id: string, videoFile: string) => {
+      const p = ops.readProject(settings, id);
+      await prepareReferences(settings, p, projectDirOf(settings, id), { videoFile }, toolsDir(), AbortSignal.timeout(20 * 60_000));
+      ops.saveProjectFile(settings, p);
+    },
   };
 }
 const progressByProject = new Map<string, unknown>();
