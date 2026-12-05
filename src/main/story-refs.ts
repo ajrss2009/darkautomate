@@ -62,7 +62,11 @@ export async function libraryRefsTool(c: ExecContext, executors: Partial<Record<
     if (c.signal.aborted) break;
     let item; try { item = getCharacter(c.settings, id); } catch { continue; }
     const have = item.portrait ? referenceFile(c.settings, item) : undefined;
-    if (have && item.portrait) { files.push(have); continue; }
+    /* retrato deste projeto gerado com a regra antiga (bicho de verdade × personagem): refaz */
+    const kindNow = isRealAnimal(item.look) ? 'real-animal' : 'character';
+    const stale = have && (item.tags ?? []).includes(c.project.id) && lookSpecies(item.look) !== 'human' && item.portraitKind !== kindNow;
+    if (stale) c.log(`referência de ${item.name}: retrato no estilo errado (${item.portraitKind ?? 'antigo'} → ${kindNow}) — gerando de novo`);
+    if (have && item.portrait && !stale) { files.push(have); continue; }
     let ok = false;
     for (const b of chain) {
       if (!executors[b.type]) continue;

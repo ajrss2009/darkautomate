@@ -356,7 +356,8 @@ export async function generateCharacterSheet(s: Settings, executors: Partial<Rec
  * MiniMax H3 ref2video não clonar o personagem. Cenário: plano geral sem pessoas. Objeto: o objeto sozinho.
  */
 /** Aparência de um ANIMAL DE VERDADE (não antropomórfico): gato, cachorro, cavalo… */
-export const isRealAnimal = (look?: string): boolean => !!look && /\b(cat|kitten|dog|puppy|horse|pony|rabbit|bunny|parrot|bird|fox|hamster|four-legged|quadruped)s?\b/i.test(look) && !/anthropomorphic|humanoid|human body|bipedal|standing upright/i.test(look);
+/* só com marca EXPLÍCITA de bicho de verdade (quatro patas…); "gato hiper-realista" sozinho = personagem animal com roupa, em pé */
+export const isRealAnimal = (look?: string): boolean => !!look && /four-legged|quadruped|on (?:all )?four (?:legs|paws)|natural (?:cat|feline|dog|canine|animal) body|\breal (?:cat|kitten|dog|puppy|animal)s?\b/i.test(look) && !/anthropomorphic|humanoid|human body|bipedal|standing upright/i.test(look);
 
 export function referencePrompt(c: Pick<LibraryCharacter, 'name' | 'look' | 'kind' | 'age' | 'entity'>, style = '', fromSheet = false, textOnly = false): string {
   const kindStyle = c.kind === 'cartoon' ? 'clean 2D cartoon style' : c.kind === 'animal' ? 'consistent creature design, photorealistic textures' : c.kind === 'codigo' ? 'simple flat vector shapes' : 'photorealistic, cinematic';
@@ -364,6 +365,10 @@ export function referencePrompt(c: Pick<LibraryCharacter, 'name' | 'look' | 'kin
   const e = entityOf(c);
   if (e === 'prop') return `Single product photo of "${c.name}": ${c.look}. ONE object only, centered, plain light grey background, soft even studio light, sharp focus, ${kindStyle}.${tail}`;
   if (e === 'location') return `Wide establishing shot of the place "${c.name}": ${c.look}. One single photograph (not a collage, not panels), no people, natural cinematic light, ${kindStyle}.${tail}`;
+  /* PERSONAGEM ANIMAL com roupa (padrão do remix "com gatos"): em pé como um ator, cabeça/pelagem/patas do bicho, roupa completa */
+  if (e === 'character' && lookSpecies(c.look) !== 'human' && !isRealAnimal(c.look)) return `Full-body cinematic studio photograph of ${c.name}, a hyper-realistic animal character: ${c.look}${c.age ? `, age ${c.age}` : ''}. ` +
+    `One single character alone in the center of the frame, standing upright like an actor in a natural pose, real animal head and face with photorealistic fur, whiskers and eyes, furry animal paws instead of hands, wearing the complete outfit described, whole figure visible from ears to shoes, ` +
+    `plain empty light grey backdrop, soft even studio light, sharp focus, ultra-realistic.${style ? ` Style: ${style}.` : ''}${textOnly ? '' : ' No text, no labels, no watermark.'}`;
   /* ANIMAL DE VERDADE (novela de bichos): "standing… head to feet" puxava gato em pé como gente → pose natural do bicho */
   if (isRealAnimal(c.look)) return `Full-body photograph of ${c.name}, a real animal: ${c.look}. One single ultra-realistic animal alone in the center of the frame, natural animal anatomy and posture ` +
     `(on its four paws or sitting like a real animal, never standing upright like a person, no human body or hands), whole body visible from ears to tail, ` +
@@ -411,7 +416,11 @@ export async function generateReferenceImage(s: Settings, executors: Partial<Rec
     const r = await exec({ project, projectDir: dir, step, binding, scene, sceneDir: dir, outDir: dir, settings: s, signal: ac.signal, log });
     const img = r.files.find((f) => IMG.test(f) && fs.existsSync(f));
     if (!img) throw new Error('o executor não devolveu imagem');
-    return addCharacterImage(s, id, img, 'portrait');
+    const done = addCharacterImage(s, id, img, 'portrait');
+    /* tipo do retrato (bicho de verdade × personagem): se a regra mudar, a etapa de referências refaz o retrato do projeto */
+    done.portraitKind = isRealAnimal(c.look) ? 'real-animal' : 'character';
+    fs.writeFileSync(path.join(charDir(s, id), 'character.json'), JSON.stringify(done, null, 2));
+    return done;
   } finally { clearTimeout(timer); fs.rmSync(dir, { recursive: true, force: true }); }
 }
 

@@ -974,6 +974,8 @@ export interface FormatDna {
  * código. A folha de personagem (frente/perfil/costas + expressões) é a referência visual; a voz fica fixa.
  */
 export interface LibraryCharacter {
+  /** como o retrato foi gerado: bicho de verdade ou personagem (refaz o retrato quando a regra muda) */
+  portraitKind?: 'real-animal' | 'character';
   id: string;
   name: string;
   /** o que é: personagem (padrão), cenário (local fixo) ou objeto (prop) */
