@@ -2587,7 +2587,8 @@ const builtinExec = (o: ExecutorOptions): Executor => async (c) => {
     if (music && musicVol > 0) await ff.mixMusic(c.settings.ffmpeg, raw, path.join(c.outDir, music), final, c.signal, musicVol);
     else { if (music) c.log('trilha sonora no mudo'); fs.copyFileSync(raw, final); }
     const srt = primaryFile('subtitles', c);
-    if (c.project.subtitleStyle?.burn && c.project.subtitles !== 'off' && c.project.subtitles !== 'srt' && fs.existsSync(srt)) {
+    /* 'burn' no projeto já pede legenda gravada (antes exigia também subtitleStyle.burn e o .srt ficava de fora) */
+    if ((c.project.subtitleStyle?.burn || c.project.subtitles === 'burn') && c.project.subtitles !== 'off' && c.project.subtitles !== 'srt' && fs.existsSync(srt)) {
       const tmp = path.join(c.outDir, 'final.subs.mp4'), ass = srt.replace(/\.srt$/i, '.ass');
       if (fs.existsSync(ass)) await ff.burnAss(c.settings.ffmpeg, final, ass, tmp, c.signal);
       else await ff.burnSubtitles(c.settings.ffmpeg, final, srt, c.project.subtitleStyle, tmp, c.signal);
