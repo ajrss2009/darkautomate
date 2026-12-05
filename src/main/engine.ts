@@ -660,7 +660,10 @@ export async function runRoute(opts: RunOptions): Promise<{ ok: boolean; error?:
         title: s.title ?? `Cena ${i + 1}`,
         narration,
         visualIntent: s.visualIntent ?? '',
-        durationSec: s.durationSec,
+        /* H3 ref2v: fala densa demais para o clipe sai embolada ou cortada → alonga a cena (até 10 s) para no máximo ~2,6 palavras/s */
+        durationSec: shots?.length && !s.manualDuration && Number(s.durationSec) > 0 && narration.split(/\s+/).filter(Boolean).length > 2.7 * Number(s.durationSec)
+          ? Math.min(10, Math.max(Number(s.durationSec), Math.ceil(narration.split(/\s+/).filter(Boolean).length / 2.6)))
+          : s.durationSec,
         manualDuration: s.manualDuration,
         subtitle: s.subtitle,
         effects: s.effects,
