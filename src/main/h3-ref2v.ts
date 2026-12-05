@@ -139,7 +139,7 @@ export function buildRef2vPrompt(spec: H3SceneSpec): string {
   head.push(sentence(spec.style || 'Cinematic live-action, photorealistic, natural film grain'));
   if (pics.length) head.push(sentence(`${pics.map(pictureClause).join('; ')}`));
   /* ref2video com retratos: sem esta regra o modelo repetia o personagem (clones) no mesmo quadro */
-  if (pics.some((p) => p.role === 'character')) head.push('Each character appears exactly once in the whole video and never more than once in the same frame: no duplicates, twins, clones, mirrored copies or extra people who were not described.');
+  if (pics.some((p) => p.role === 'character')) head.push('Each character appears exactly once in the whole video and never more than once in the same frame: no duplicates, twins, clones, mirrored copies or extra people who were not described, and no photos, paintings or reflections showing the characters.');
   if (spec.ages?.length) head.push(sentence(`Ages stay fixed: ${spec.ages.map((a) => `${a.name} is ${a.age} years old`).join(', ')}`));
   if (spec.wardrobe) head.push(sentence(`Wardrobe and colors stay exactly the same in every shot: ${flat(spec.wardrobe)}`));
   if (spec.setting) head.push(sentence(spec.setting));
