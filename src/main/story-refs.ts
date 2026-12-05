@@ -11,7 +11,8 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import type { Binding, Project, Scene, Settings } from '../shared/types';
 import type { ExecContext, ExecResult, Executor } from './engine';
-import { applyCharacters, findByName, generateReferenceImage, getCharacter, listCharacters, referenceFile } from './characters';
+import { applyCharacters, charDir, charFile, findByName, generateReferenceImage, getCharacter, listCharacters, referenceFile } from './characters';
+import { createHash } from 'node:crypto';
 import { characterSheet } from './prompts';
 import { attachmentPath, characterPhoto } from './attachments';
 import { portraitFile } from './cast';
@@ -27,6 +28,23 @@ export function storyStyle(p: Pick<Project, 'videoStyle' | 'skill' | 'idea'>): s
   if (/anime|cartoon|2d/.test(s)) return 'Cinematic 2D-animated style, clean line art, consistent character design';
   if (/3d|cg/.test(s)) return 'Cinematic 3D CG animation style, soft global illumination';
   return 'Cinematic live-action, photorealistic, shallow depth of field, natural film grain, rich color grading';
+}
+
+const fileHash = (f: string) => createHash('sha1').update(fs.readFileSync(f)).digest('hex');
+
+/** Nome de outro item da biblioteca com a MESMA imagem do retrato deste (ou undefined). */
+function duplicateOf(s: Settings, item: ReturnType<typeof getCharacter>): string | undefined {
+  const mine = charFile(s, item, item.portrait);
+  if (!mine || !fs.existsSync(mine)) return undefined;
+  const h = fileHash(mine); const size = fs.statSync(mine).size;
+  for (const o of listCharacters(s)) {
+    if (o.id === item.id) continue;
+    for (const rel of [o.portrait, o.sheet, ...(o.images ?? [])]) {
+      const f = charFile(s, o, rel);
+      try { if (f && fs.existsSync(f) && fs.statSync(f).size === size && fileHash(f) === h) return o.name; } catch { /* ignora */ }
+    }
+  }
+  return undefined;
 }
 
 /** Ferramenta interna library-refs (etapa da rota, escopo projeto). */
@@ -50,6 +68,15 @@ export async function libraryRefsTool(c: ExecContext, executors: Partial<Record<
       if (!executors[b.type]) continue;
       try {
         item = await generateReferenceImage(c.settings, executors, id, b, style, c.log);
+        /* o Flow às vezes devolve uma mídia antiga do projeto (ex.: o retrato de outro personagem):
+           imagem idêntica à de outro item da biblioteca é rejeitada e a próxima opção é tentada */
+        const dup = duplicateOf(c.settings, item);
+        if (dup) {
+          try { fs.rmSync(charFile(c.settings, item, item.portrait) ?? '', { force: true }); } catch { /* ignora */ }
+          const j = path.join(charDir(c.settings, id), 'character.json');
+          try { const o = JSON.parse(fs.readFileSync(j, 'utf8')); delete o.portrait; if (o.thumb === item.portrait) delete o.thumb; fs.writeFileSync(j, JSON.stringify(o, null, 2)); } catch { /* ignora */ }
+          throw new Error(`imagem repetida (igual à de ${dup}) — não é uma referência nova`);
+        }
         ok = true; made++;
         c.log(`referência de ${item.name} pronta (${b.type === 'comfyui' ? (b as { workflow?: string }).workflow : b.type}) — capa do item na biblioteca`);
         break;
@@ -85,7 +112,9 @@ export function castInShots(projectDir: string, scene: Pick<Scene, 'shots' | 'sp
   for (const ch of sheet) {
     const first = ch.name.split(/\s+/).find((w) => w.length > 2) ?? ch.name;
     const re = new RegExp(`\\b${first.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i');
-    if (re.test(text) || shots.some((s) => s.speaker && norm(s.speaker) === norm(ch.name))) out.push(ch);
+    /* idade escrita só na aparência ("22-year-old", "52 anos") também fixa a idade no prompt */
+    const age = ch.age ?? /\b(\d{1,3})[- ]year[- ]old\b|\b(\d{1,3}) anos\b/i.exec(ch.look)?.slice(1).find(Boolean);
+    if (re.test(text) || shots.some((s) => s.speaker && norm(s.speaker) === norm(ch.name))) out.push(age ? { ...ch, age } : ch);
   }
   return out;
 }
