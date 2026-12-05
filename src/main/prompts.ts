@@ -296,6 +296,39 @@ export function h3SpeechMinRule(p: Pick<Project, 'h3Speech' | 'h3SpeechMode' | '
   return `FALA GERADA NO VÍDEO (MiniMax H3, vence a skill): cada cena com NO MÍNIMO ${H3_MIN_CLIP_SEC} s (o clipe do H3 nunca é menor — cena curta estica o vídeo), ou seja no máximo ${n} cena(s); junte falas seguidas na mesma cena`;
 }
 
+/**
+ * A rota gera o vídeo no MiniMax H3 ref2v do ComfyUI (Taomate): o plano de cenas escreve os PLANOS de cada clipe
+ * ("shots") e o app monta o prompt Full-Reference em uma linha (h3-ref2v.ts).
+ */
+export function usesRef2vShots(p: Pick<Project, 'route'>): boolean {
+  return !!p.route?.steps?.some((s) => s.enabled !== false && s.kind === 'video'
+    && s.bindings.some((b) => b.type === 'comfyui' && /minimax-h3-taomate-ref2v/i.test(String(b.workflow ?? ''))));
+}
+
+/**
+ * Regra de planos para o MiniMax H3 ref2v. Ritmo medido em dramas de referência (milhões de visualizações):
+ * plano mediano de 2 a 4 s (inserts 1–1,5 s, planos de situação 3–6 s), fala em ~60 % do tempo, ~19–20 palavras
+ * a cada 10 s (teto 27), falas de 5 a 12 palavras, um plano por fala com só quem fala em quadro, gancho visual em 3 s.
+ */
+export function h3ShotsRule(p: Pick<Project, 'attachments' | 'language'>): string {
+  const pages = (p.attachments ?? []).filter((a) => a.kind === 'image' && a.use === 'scene').map((a) => a.file);
+  return ` MINIMAX H3 REF2V (fala gerada dentro do clipe, vence a skill): cada cena é UM clipe de 2 a 10 s com 1 a 5 PLANOS. ` +
+    `Em cada cena acrescente: "location" (nome EXATO de um cenário da bíblia), "props" (objetos da bíblia que aparecem), ` +
+    `${pages.length ? `"panel" (arquivo da página/quadro que guia a composição da cena: ${pages.join(', ')}) e "panelNote" (qual painel, ex.: "panel 2"), ` : ''}` +
+    `"setting" (INGLÊS, 1 frase: lugar, época, luz e paleta), "soundscape" (INGLÊS, 1–2 frases de som ambiente, passos, tecido, respiração — sem fala), "music" ("N/A" ou INGLÊS: instrumentos e andamento), ` +
+    `e "shots": [{"t": segundo em que o plano começa dentro da cena (0 no primeiro, sempre crescente), "framing": "extreme close-up|close-up|medium close-up|medium shot|over-the-shoulder|two-shot|wide shot|insert", ` +
+    `"camera": "INGLÊS: the camera holds a static shot | pushes in with small amplitude at slow speed | pulls back slowly | arcs around the subject | handheld", ` +
+    `"action": "INGLÊS, só o visual: NOME em MAIÚSCULAS, posição no quadro (left/right/foreground/background), gesto, olhar, expressão e a COR da roupa; diga quantas pessoas estão em quadro", ` +
+    `"speaker": "NOME de quem fala neste plano (vazio se ninguém)", "line": "a fala em ${languageName(p.language)}", "voice": "INGLÊS, só na 1ª fala do personagem: idade, gênero, tom, timbre, ritmo, sotaque brasileiro"}]. ` +
+    `RITMO (medido em dramas com milhões de views): plano de diálogo de 2 a 4 s; insert/detalhe de 1 a 1,5 s; plano de situação de 3 a 6 s; nenhum plano acima de 6 s. ` +
+    `UM plano por fala, com SÓ quem fala em quadro (close ou plano médio; plano/contraplano); a resposta do outro personagem é um NOVO plano com corte. ` +
+    `Fala curta e natural: 5 a 12 palavras por fala, cerca de 20 palavras a cada 10 s (NUNCA mais de 27), com pequenas pausas; nem todo plano precisa de fala (reação, insert). ` +
+    `CADA PERSONAGEM APARECE UMA ÚNICA VEZ NO QUADRO: nada de duplicatas, gêmeos, reflexos ou cópias da mesma pessoa; um plano com uma pessoa diz "one person in frame". ` +
+    `A cena 1 abre com um HOOK VISUAL nos 3 primeiros segundos (insert/detalhe de um objeto ou gesto de conflito: dinheiro, anel, carta, porta, tapa, olhar de choque) e logo a fala mais forte. ` +
+    `Toda cena traz informação nova; nada de plano parado sem ação. "narration" = todas as falas da cena, na ordem; "speaker" = quem fala primeiro; "durationSec" = fim do último plano (2 a 10 s). ` +
+    `"visualIntent" = resumo do visual em INGLÊS (sem fala). Sem texto, letreiro ou balão na imagem. `;
+}
+
 /** Lyric video = a rota gera a canção com a letra (lyric-song). */
 export function isLyricVideo(p: Project): boolean {
   return !!p.route?.steps?.some((s) => s.enabled && s.bindings.some((b) => b.type === 'builtin' && b.tool === 'lyric-song'));
@@ -1164,6 +1197,7 @@ export function buildPromptMarked(c: ExecContext): string {
         ? `DURAÇÃO DEFINIDA NO PROJETO (vence a skill): cada cena com ≈ ${p.sceneSec} s, ou seja ≈ ${Math.max(1, Math.round(p.targetDurationSec / p.sceneSec))} cenas; cortes e mudanças de enquadramento ficam DENTRO da cena e são descritos no visualIntent`
         : longCode
           ? `VÍDEO EM CÓDIGO (vence a skill): POUCAS cenas longas, cada uma com ${CODE_SCENE_MIN_SEC} a ${CODE_SCENE_MAX_SEC} s (nunca menos de ${CODE_SCENE_MIN_SEC} s), ou seja ≈ ${codeSceneCount(p.targetDurationSec)} cenas; junte trechos seguidos da narração na mesma cena e descreva no visualIntent as 2 a 4 etapas que a animação percorre dentro dela (o que entra, o que muda, como termina)`
+          : usesRef2vShots(p) ? 'MiniMax H3 ref2v (vence a skill): cada cena é um clipe de 2 a 10 s com 1 a 5 planos'
           : h3SpeechMinRule(p) || 'duração por cena conforme a skill; padrão 3–8 s'}; total ≈ ${p.targetDurationSec}s). ` +
         `SOMA OBRIGATÓRIA: a soma de "durationSec" DEVE ficar entre ${Math.round(p.targetDurationSec * 0.95)} e ${Math.round(p.targetDurationSec * 1.05)} s. NÃO resuma o roteiro: cada cena usa o trecho correspondente da narração, sem cortar frases; confira a soma antes de gravar o JSON. ` +
         `Grave um ARRAY JSON em scenes.json: [{"id":"s01","title","narration","visualIntent","videoPrompt","kind":"image|video|code|motion|mixed|stock","durationSec","camera","searchTerms"${multi ? ',"speaker"' : ''}${!isLyricVideo(p) && !isMusicClip(p) ? ',"emotion","delivery"' : ''}${stepKinds.has('sfx') ? ',"sfx"' : ''}${p.attachments?.some((a) => a.use === 'scene') ? `,"userMedia"${sceneVideos.length ? ',"clipStart","clipCrop","manualDuration"' : ''}` : ''}}]. ` +
@@ -1172,7 +1206,8 @@ export function buildPromptMarked(c: ExecContext): string {
         `Se o trecho é de ÉPOCA/histórico, ponha a década e "archival" nos termos (ex.: "1930s factory workers archival", "1960s TV studio vintage"); se é espaço, termos como "NASA astronaut spacewalk" — os bancos são consultados por tema (antigo → Internet Archive primeiro; espaço → NASA; museu/natureza → Smithsonian). ` +
         `${mixed ? `Use SOMENTE e de forma equilibrada os tipos ${mixKinds(p)}. ` : ''}${availableKinds}` +
         (!isLyricVideo(p) && !isMusicClip(p) ? ` EMOÇÃO DA FALA (a voz segue): em toda cena com narração/fala ponha "emotion" = UM destes rótulos: neutro, alegre, triste, raiva, medo, surpresa, carinho, tenso, sussurro, empolgado, ironico, cansado, choro, decidido — e "delivery" = como dizer em até 12 palavras (ritmo, intensidade, pausas; ex.: "devagar, quase sem voz, pausa antes do nome"). Varie conforme a cena pede; narração informativa costuma ser neutro/empolgado.${p.h3Speech ? ' A fala é gerada pelo MiniMax H3 junto com o vídeo: cada cena com fala até 15 s e a fala cabendo na duração; escreva "visualIntent" e "videoPrompt" em INGLÊS (o H3 pode FALAR qualquer texto em outro idioma que esteja fora da fala) e "delivery" curto.' : ''} ` : '') +
-        (multi ? ` DIÁLOGO: cada cena tem UMA fala; "speaker" = nome do personagem que fala (o mesmo nome em todas as falas dele${p.cast?.length ? `; elenco: ${p.cast.map((m) => m.speaker).join(', ')}` : ''}); "narration" = só a fala, sem o nome. ` : '') +
+        (usesRef2vShots(p) ? h3ShotsRule(p) : '') +
+        (multi && !usesRef2vShots(p) ? ` DIÁLOGO: cada cena tem UMA fala; "speaker" = nome do personagem que fala (o mesmo nome em todas as falas dele${p.cast?.length ? `; elenco: ${p.cast.map((m) => m.speaker).join(', ')}` : ''}); "narration" = só a fala, sem o nome. ` : '') +
         (timing ? ` LYRIC VIDEO: tempos dos versos da canção (out/lyrics-timing.json):\n${timing}\n${lyricSceneRule(p, sceneKinds)} ` : '') +
         (isMusicClip(p) ? (clip.perTrack
           ? ` CLIPE MUSICAL (um loop por faixa): crie EXATAMENTE 1 cena por faixa do MUSIC_PLAN (até 24 cenas; com mais faixas, as cenas se repetem em ordem), na mesma ordem, cada uma com ${clip.loopSeconds} s e kind "${codeMusic ? 'code' : 'video'}"; narração vazia. `

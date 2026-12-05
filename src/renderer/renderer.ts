@@ -7,6 +7,7 @@ import { renderTelegramPage, type TelegramCtx } from './telegram-page';
 import { renderPluginsPage, type PluginsCtx } from './plugins-page';
 import { designTemplateCards, openThumbStudio, thumbPreview } from './thumb-studio';
 import { promptComposer } from './prompt-composer';
+import { DRAMA_ANGLES, DRAMA_NICHES, DRAMA_SATURATED, dramaIdea } from '../shared/drama-niches';
 import { THUMB_DESIGN_TEMPLATES } from '../shared/thumbdesign';
 import { routeIcon, skillIcon, withIcon } from '../shared/list-icons';
 import { bigPreview, clampEdLayout } from '../shared/ed-layout';
@@ -1133,6 +1134,26 @@ async function openThumbModal(currentId: string, onPick: (id: string) => void) {
   document.body.append(bg);
 }
 
+/** 💡 Nichos e ângulos para dramas: escolhe nicho, ângulo e premissa e preenche a ideia (premissa, vilão, hook, gancho). */
+function dramaNicheBox(idea: HTMLTextAreaElement): HTMLElement {
+  const niche = h('select', { id: 'np-niche', title: 'Nicho com demanda no Brasil (novelas verticais)' }, ...DRAMA_NICHES.map((n) => h('option', { value: n.id, title: n.why }, n.label))) as HTMLSelectElement;
+  const angle = h('select', { id: 'np-angle', title: 'Ângulo do episódio (gire entre episódios)' }, ...DRAMA_ANGLES.map((a) => h('option', { value: a.id }, a.label))) as HTMLSelectElement;
+  const prem = h('select', { id: 'np-premise', title: 'Premissa em uma frase' }) as HTMLSelectElement;
+  const why = h('div', { class: 'muted small' });
+  const paint = () => {
+    const n = DRAMA_NICHES.find((x) => x.id === niche.value) ?? DRAMA_NICHES[0]!;
+    prem.replaceChildren(...n.premises.map((p, i) => h('option', { value: String(i) }, p)));
+    why.textContent = `Por que: ${n.why}. Vilões típicos: ${n.villains.join(', ')}. Tropos saturados (${DRAMA_SATURATED.join(', ')}) só como tempero.`;
+  };
+  niche.addEventListener('change', paint); paint();
+  return h('details', { class: 'card', id: 'np-niches' },
+    h('summary', {}, '💡 Nichos e ângulos para dramas / novelas'),
+    h('div', { class: 'row' }, h('label', { class: 'grow' }, 'Nicho', niche), h('label', { class: 'grow' }, 'Ângulo do episódio', angle)),
+    h('div', { class: 'row' }, h('label', { class: 'grow' }, 'Premissa', prem),
+      h('button', { onclick: () => { idea.value = `${idea.value.trim() ? `${idea.value.trim()}\n\n` : ''}${dramaIdea(niche.value, angle.value, Number(prem.value) || 0)}`; idea.dispatchEvent(new Event('input')); toast('ideia preenchida com nicho, premissa, vilão, hook e gancho'); } }, '↳ Usar na ideia')),
+    why);
+}
+
 async function renderNew() {
   const meta = await forge.meta();
   const skills = meta.skills ?? [];
@@ -2078,6 +2099,7 @@ async function renderNew() {
         language: () => lang.value,
         onFiles: (paths) => { for (const p0 of paths) if (!attachFiles.includes(p0)) attachFiles.push(p0); paintAttach(); toast(`${paths.length} arquivo(s) anexado(s) ao projeto`); },
       })),
+      dramaNicheBox(idea as HTMLTextAreaElement),
       h('div', { class: 'row' }, h('label', { class: 'grow' }, 'Skill (tipo de vídeo) *', skill), h('label', { class: 'grow' }, 'Rota *', route)),
       info,
       episodeBox,

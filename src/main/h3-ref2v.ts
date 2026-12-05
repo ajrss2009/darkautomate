@@ -1,0 +1,201 @@
+/**
+ * MiniMax H3 ref2v — prompt "Full-Reference Mode" em UMA linha.
+ *
+ * Quem escreve o conteúdo (planos, enquadramento, câmera, ação, falas, vozes, som) é o harness, na etapa de
+ * plano de cenas (campo `shots` de cada cena). Este módulo só MONTA o formato exigido pelo modelo:
+ *   [alinhamento (I2VA/FL2VA/L2VA; omitido em T2VA/ref)] integrated_multimodal_description: [Shot 1] … At MM:SS.mmm,
+ *   the camera cuts to … overall_soundscape: … non_diegetic_music: …
+ * Regras do formato:
+ *  - texto todo em inglês; só a fala dentro de <d>[Language] …</d> fica no idioma do projeto;
+ *  - cada personagem que fala recebe um ID estável (S1), (S2)…, apresentado na 1ª vez com identidade visual e vocal
+ *    FORA do <d>;
+ *  - cortes com tempo estritamente crescente "At MM:SS.mmm, the camera cuts to …";
+ *  - pontuação da fala só , . ? ! (sem reticências, travessões, aspas ou emoji);
+ *  - as imagens de referência (<Picture N>) são declaradas no [Shot 1] com o que ancoram e o nível de retenção;
+ *    o painel/storyboard é só guia de composição (enquadramento, pose, blocking), nunca identidade.
+ */
+
+export type RefRetention = 'fully_preserved' | 'partially_preserved' | 'attribute_transfer' | 'weak_reference';
+export interface RefPicture {
+  /** o que a imagem ancora */
+  role: 'character' | 'location' | 'prop' | 'panel' | 'first_frame' | 'last_frame';
+  name: string;
+  retention: RefRetention;
+  /** nota curta (ex.: "face, hair and outfit") */
+  note?: string;
+}
+
+/** Um plano dentro do clipe (escrito pelo harness no plano de cenas). */
+export interface H3Shot {
+  /** início do plano em segundos dentro do clipe (o 1º é 0) */
+  t?: number;
+  /** enquadramento: extreme close-up, close-up, medium close-up, medium shot, over-the-shoulder, two-shot, wide shot, insert… */
+  framing?: string;
+  /** movimento: the camera holds a static shot, pushes in with small amplitude at slow speed, arcs around…; */
+  camera?: string;
+  /** o que acontece no plano (inglês, só o visual) */
+  action?: string;
+  /** personagem em quadro que fala (nome como na bíblia) */
+  speaker?: string;
+  /** a fala, no idioma do projeto */
+  line?: string;
+  /** identidade vocal em inglês (idade, gênero, tom, timbre, ritmo, sotaque) — usada na 1ª fala do personagem */
+  voice?: string;
+  /** fala fora de quadro (voz em off) */
+  offscreen?: boolean;
+  /** transição pedida (cross-dissolve, fade, wipe) em vez de corte seco */
+  transition?: string;
+}
+
+export interface H3SceneSpec {
+  durationSec: number;
+  shots: H3Shot[];
+  /** estilo visual geral do [Shot 1] */
+  style: string;
+  /** composição inicial / cenário (inglês) */
+  setting?: string;
+  /** roupas e cores de cada personagem em cena (inglês) */
+  wardrobe?: string;
+  soundscape?: string;
+  music?: string;
+  /** idioma da fala para a marca <d>[Language]> */
+  language: string;
+  pictures: RefPicture[];
+  /** idades declaradas (identidade estável) */
+  ages?: Array<{ name: string; age: string }>;
+}
+
+const LANG: Record<string, string> = { pt: 'Portuguese', en: 'English', es: 'Spanish', fr: 'French', de: 'German', it: 'Italian', ja: 'Japanese', ko: 'Korean', zh: 'Chinese' };
+export const h3LanguageName = (code?: string): string => LANG[(code ?? 'pt').slice(0, 2).toLowerCase()] ?? 'Portuguese';
+
+/** MM:SS.mmm */
+export function h3Clock(sec: number): string {
+  const ms = Math.max(0, Math.round(sec * 1000));
+  const m = Math.floor(ms / 60000), s = Math.floor((ms % 60000) / 1000), r = ms % 1000;
+  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}.${String(r).padStart(3, '0')}`;
+}
+
+/** Fala com pontuação padronizada (só , . ? !), sem aspas, travessões, reticências ou emoji. */
+export function h3CleanLine(t: string): string {
+  let s = String(t ?? '')
+    .replace(/[“”"«»'‘’`]/g, '')
+    .replace(/\.{2,}|…/g, ',')
+    .replace(/[—–]+/g, ',')
+    .replace(/[;:]/g, ',')
+    .replace(/[¡¿]/g, '')
+    .replace(/[^\p{L}\p{N}\s,.?!-]/gu, '')
+    .replace(/\s*,\s*([,.?!])/g, '$1')
+    .replace(/\s+/g, ' ')
+    .trim();
+  s = s.replace(/^[,.\s]+/, '');
+  if (s && !/[.?!]$/.test(s)) s += '.';
+  return s;
+}
+
+/** Texto sem quebras de linha, sem marcação (o formato exige uma linha contínua). */
+const flat = (t?: string): string => String(t ?? '').replace(/[\r\n]+/g, ' ').replace(/[*#`]/g, '').replace(/\s+/g, ' ').trim();
+const sentence = (t?: string): string => { const s = flat(t); return s && !/[.?!]$/.test(s) ? `${s}.` : s; };
+
+const RET_TEXT: Record<RefRetention, string> = {
+  fully_preserved: 'fully preserved',
+  partially_preserved: 'partially preserved',
+  attribute_transfer: 'attribute transfer',
+  weak_reference: 'weak reference',
+};
+
+function pictureClause(p: RefPicture, i: number): string {
+  const tag = `<Picture ${i + 1}>`;
+  if (p.role === 'panel') return `${tag} is a storyboard/comic panel used only as a ${RET_TEXT[p.retention]} composition guide for camera framing, pose and blocking, never as a character or environment identity source`;
+  if (p.role === 'location') return `${tag} is the environment ${p.name} (${RET_TEXT[p.retention]}: ${p.note ?? 'architecture, set dressing, light and palette'})`;
+  if (p.role === 'prop') return `${tag} is the object ${p.name} (${RET_TEXT[p.retention]}: ${p.note ?? 'shape, material and color'})`;
+  if (p.role === 'first_frame' || p.role === 'last_frame') return `${tag} is the ${p.role === 'first_frame' ? 'opening' : 'closing'} frame (${RET_TEXT[p.retention]})`;
+  return `${tag} is ${p.name} (${RET_TEXT[p.retention]}: ${p.note ?? 'face, hair, body and outfit'})`;
+}
+
+const CUT_PHRASES = ['the camera cuts to', 'the shot cuts to', 'the camera cuts to', 'the shot switches to'];
+
+/**
+ * Monta o prompt em UMA linha. A fala e as vozes vêm dos `shots`; os IDs (S1), (S2)… são estáveis dentro do clipe.
+ */
+export function buildRef2vPrompt(spec: H3SceneSpec): string {
+  const lang = h3LanguageName(spec.language);
+  const dur = Math.max(1, spec.durationSec);
+  const shots = (spec.shots ?? []).filter((s) => s && (s.action || s.line || s.framing));
+  if (!shots.length) shots.push({ t: 0, framing: 'medium shot', camera: 'the camera holds a static shot', action: spec.setting });
+  /* tempos estritamente crescentes, dentro da duração */
+  const times: number[] = [];
+  shots.forEach((s, i) => {
+    let t = i === 0 ? 0 : Number(s.t);
+    if (!Number.isFinite(t) || t <= (times[i - 1] ?? -1)) t = i === 0 ? 0 : (times[i - 1]! + Math.max(0.8, (dur - times[i - 1]!) / (shots.length - i + 1)));
+    times.push(Math.min(t, Math.max(0, dur - 0.5)));
+  });
+  for (let i = 1; i < times.length; i++) if (times[i]! <= times[i - 1]!) times[i] = Math.min(dur - 0.2, times[i - 1]! + 0.3);
+
+  const ids = new Map<string, string>();
+  const idOf = (name: string): string => { const k = name.trim().toUpperCase(); if (!ids.has(k)) ids.set(k, `S${ids.size + 1}`); return ids.get(k)!; };
+
+  const pics = spec.pictures ?? [];
+  const head: string[] = [];
+  head.push(sentence(spec.style || 'Cinematic live-action, photorealistic, natural film grain'));
+  if (pics.length) head.push(sentence(`${pics.map(pictureClause).join('; ')}`));
+  /* ref2video com retratos: sem esta regra o modelo repetia o personagem (clones) no mesmo quadro */
+  if (pics.some((p) => p.role === 'character')) head.push('Each character appears exactly once in the whole video and never more than once in the same frame: no duplicates, twins, clones, mirrored copies or extra people who were not described.');
+  if (spec.ages?.length) head.push(sentence(`Ages stay fixed: ${spec.ages.map((a) => `${a.name} is ${a.age} years old`).join(', ')}`));
+  if (spec.wardrobe) head.push(sentence(`Wardrobe and colors stay exactly the same in every shot: ${flat(spec.wardrobe)}`));
+  if (spec.setting) head.push(sentence(spec.setting));
+
+  const parts: string[] = [];
+  shots.forEach((s, i) => {
+    const bits: string[] = [];
+    const fr = flat(s.framing);
+    const framing = fr && !/^(a|an|the)\s/i.test(fr) ? `${/^[aeiou]/i.test(fr) ? 'an' : 'a'} ${fr}` : fr;
+    const cam = flat(s.camera);
+    const frame = [framing, cam && !/^the camera/i.test(cam) ? `the camera ${cam}` : cam].filter(Boolean).join(', ');
+    if (i === 0) bits.push(`[Shot 1] ${head.join(' ')} ${frame ? sentence(frame.charAt(0).toUpperCase() + frame.slice(1)) : ''}`.trim());
+    else {
+      const how = s.transition && /dissolve|fade|wipe/i.test(s.transition) ? `the shot transitions with a ${flat(s.transition)} to` : CUT_PHRASES[i % CUT_PHRASES.length];
+      bits.push(`[Shot ${i + 1}] At ${h3Clock(times[i]!)}, ${how} ${frame || 'a new angle'}.`);
+    }
+    if (s.action) bits.push(sentence(s.action));
+    if (s.line && s.speaker) {
+      const first = !ids.has(s.speaker.trim().toUpperCase());
+      const id = idOf(s.speaker);
+      const who = first ? `${s.speaker} (${id})${s.voice ? `, ${flat(s.voice)},` : ''}` : `${s.speaker} (${id})`;
+      const said = `<d>[${lang}] ${h3CleanLine(s.line)}</d>`;
+      if (s.offscreen) bits.push(`${who} says in an off-screen voiceover ${said} while the on-screen character's lips remain closed.`);
+      else bits.push(`${who} says ${said} Only ${s.speaker} moves the lips, everyone else stays silent.`);
+    }
+    parts.push(bits.join(' '));
+  });
+
+  const sound = sentence(spec.soundscape || 'Natural room tone, soft footsteps, fabric movement and breathing');
+  const music = spec.music === 'N/A' ? 'N/A' : sentence(spec.music || 'N/A');
+  return flat(`integrated_multimodal_description: ${parts.join(' ')} overall_soundscape: ${sound} non_diegetic_music: ${music}`);
+}
+
+/** Palavras faladas no clipe (para o limite de 27 palavras por 10 s). */
+export function h3WordCount(shots: H3Shot[]): number {
+  return (shots ?? []).reduce((n, s) => n + (s.line ? h3CleanLine(s.line).split(/\s+/).filter(Boolean).length : 0), 0);
+}
+
+/** Normaliza os shots vindos do plano de cenas (JSON do harness). */
+export function normalizeShots(raw: unknown): H3Shot[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const str = (v: unknown, n = 400) => (typeof v === 'string' && v.trim() ? v.trim().replace(/\s+/g, ' ').slice(0, n) : undefined);
+  const out = raw.map((x) => {
+    const o = (x ?? {}) as Record<string, unknown>;
+    const t = Number(o.t ?? o.start ?? o.at);
+    return {
+      t: Number.isFinite(t) && t >= 0 ? Math.round(t * 1000) / 1000 : undefined,
+      framing: str(o.framing ?? o.type ?? o.shot, 80),
+      camera: str(o.camera ?? o.move, 160),
+      action: str(o.action ?? o.visual, 600),
+      speaker: str(o.speaker, 60),
+      line: str(o.line ?? o.dialogue ?? o.fala, 300),
+      voice: str(o.voice, 200),
+      offscreen: o.offscreen === true || undefined,
+      transition: str(o.transition, 40),
+    } as H3Shot;
+  }).filter((s) => s.action || s.line || s.framing);
+  return out.length ? out.slice(0, 12) : undefined;
+}

@@ -43,8 +43,7 @@ export const DEFAULT_HARNESSES: Record<HarnessId, HarnessConfig> = {
     command: 'agy',
     args: ['--model', '{model}', '--mode', 'accept-edits', '--dangerously-skip-permissions', '--print', '{prompt}'],
     promptVia: 'arg',
-    models: ['gemini-4-argon-medium', 'gemini-4-argon-high', 'gemini-4-argon-low', 'gemini-3.8-flash-high', 'gemini-3.8-flash-medium', 'gemini-3.8-flash-low',
-      'claude-opus-5-5-low', 'claude-opus-5-5-medium', 'claude-opus-5-5-high', 'claude-sonnet-5-5-low', 'claude-sonnet-5-5-medium', 'claude-sonnet-5-5-high', 'gpt-oss-120b-medium'],
+    models: ['gemini-4-hydrogen-low', 'gemini-4-hydrogen-medium', 'gemini-4-hydrogen-high', 'gemini-4-hydrogen-xhigh'],
     note: 'Antigravity CLI (`agy`). O prompt vai em --print (último argumento) com --mode accept-edits e sem pedir permissões, para rodar sozinho. Modelos: use "Consultar modelos" (executa `agy models`).',
   },
   ollama: {
@@ -108,10 +107,29 @@ export function codexArgs(cfg: HarnessConfig): string[] {
   return cfg.args.flatMap((a) => (a === '--full-auto' ? (hasSandbox ? [] : ['-s', 'workspace-write']) : [a]));
 }
 
+/**
+ * Modelo que deixou de existir no harness (ex.: o Antigravity trocou "gemini-3.8-flash-low" e "gemini-4-argon-*" pelos
+ * "gemini-4-hydrogen-*") vira o modelo atual do mesmo nível (low/medium/high/xhigh). Rotas, skills e projetos antigos
+ * continuam funcionando sem editar cada um.
+ */
+export function harnessModelAlias(cfg: HarnessConfig, model?: string): string | undefined {
+  if (!model) return model;
+  const lvl = (/(xhigh|high|medium|low)$/i.exec(model)?.[1] ?? 'low').toLowerCase();
+  if (harnessKindOf(cfg) === 'antigravity') {
+    if (/^gemini-4-hydrogen/i.test(model)) return model;
+    if (/^gemini-(3\.|4-argon)/i.test(model)) return `gemini-4-hydrogen-${lvl}`;
+  }
+  const list = (cfg.models ?? []).map(String);
+  if (!list.length || list.includes(model)) return model;
+  const same = list.filter((x) => x.split('-')[0] === model.split('-')[0]);
+  const fam = same.length ? same : list;
+  return fam.find((x) => x.toLowerCase().endsWith(`-${lvl}`)) ?? fam.find((x) => /-low$/i.test(x)) ?? fam[0] ?? model;
+}
+
 /** Monta argv: remove o par "--flag {model}" quando não há modelo. */
 export function buildArgs(cfg: HarnessConfig, prompt: string, model?: string, effort?: ReasoningEffort): string[] {
   const out: string[] = [];
-  const m = model || cfg.defaultModel;
+  const m = harnessModelAlias(cfg, model || cfg.defaultModel);
   const e = effort ?? cfg.effort;
   const ev = e ? effortWireValue(harnessKindOf(cfg), e) : '';
   const args = codexArgs(cfg);

@@ -145,7 +145,7 @@ export const NS_ROUTES = [
           {
             "type": "harness",
             "harness": "antigravity",
-            "model": "gemini-3.8-flash-low"
+            "model": "gemini-4-hydrogen-low"
           },
           {
             "type": "harness",
@@ -172,7 +172,7 @@ export const NS_ROUTES = [
           {
             "type": "harness",
             "harness": "antigravity",
-            "model": "gemini-3.8-flash-low"
+            "model": "gemini-4-hydrogen-low"
           },
           {
             "type": "harness",
@@ -384,7 +384,7 @@ export const NS_ROUTES = [
           {
             "type": "harness",
             "harness": "antigravity",
-            "model": "gemini-3.8-flash-low"
+            "model": "gemini-4-hydrogen-low"
           },
           {
             "type": "harness",
@@ -413,7 +413,7 @@ export const NS_ROUTES = [
           {
             "type": "harness",
             "harness": "antigravity",
-            "model": "gemini-3.8-flash-low"
+            "model": "gemini-4-hydrogen-low"
           },
           {
             "type": "harness",
@@ -486,7 +486,7 @@ export const NS_ROUTES = [
           {
             "type": "harness",
             "harness": "antigravity",
-            "model": "gemini-3.8-flash-low"
+            "model": "gemini-4-hydrogen-low"
           },
           {
             "type": "harness",
@@ -541,7 +541,7 @@ export const NS_ROUTES = [
           {
             "type": "harness",
             "harness": "antigravity",
-            "model": "gemini-3.8-flash-low"
+            "model": "gemini-4-hydrogen-low"
           },
           {
             "type": "harness",
@@ -601,7 +601,7 @@ export const NS_ROUTES = [
           {
             "type": "harness",
             "harness": "antigravity",
-            "model": "gemini-3.8-flash-low"
+            "model": "gemini-4-hydrogen-low"
           },
           {
             "type": "harness",
@@ -628,7 +628,7 @@ export const NS_ROUTES = [
           {
             "type": "harness",
             "harness": "antigravity",
-            "model": "gemini-3.8-flash-low"
+            "model": "gemini-4-hydrogen-low"
           },
           {
             "type": "harness",
@@ -768,7 +768,7 @@ export const NS_ROUTES = [
           {
             "type": "harness",
             "harness": "antigravity",
-            "model": "gemini-3.8-flash-low"
+            "model": "gemini-4-hydrogen-low"
           },
           {
             "type": "harness",
@@ -854,7 +854,7 @@ export const NS_ROUTES = [
           {
             "type": "harness",
             "harness": "antigravity",
-            "model": "gemini-3.8-flash-low"
+            "model": "gemini-4-hydrogen-low"
           },
           {
             "type": "harness",
@@ -914,7 +914,7 @@ export const NS_ROUTES = [
           {
             "type": "harness",
             "harness": "antigravity",
-            "model": "gemini-3.8-flash-low"
+            "model": "gemini-4-hydrogen-low"
           },
           {
             "type": "harness",
@@ -941,7 +941,7 @@ export const NS_ROUTES = [
           {
             "type": "harness",
             "harness": "antigravity",
-            "model": "gemini-3.8-flash-low"
+            "model": "gemini-4-hydrogen-low"
           },
           {
             "type": "harness",
@@ -1116,7 +1116,7 @@ export const NS_ROUTES = [
           {
             "type": "harness",
             "harness": "antigravity",
-            "model": "gemini-3.8-flash-low"
+            "model": "gemini-4-hydrogen-low"
           },
           {
             "type": "harness",
@@ -1145,7 +1145,7 @@ export const NS_ROUTES = [
           {
             "type": "harness",
             "harness": "antigravity",
-            "model": "gemini-3.8-flash-low"
+            "model": "gemini-4-hydrogen-low"
           },
           {
             "type": "harness",

@@ -45,14 +45,8 @@
         "93",
         0
       ],
-      "width": [
-        "20",
-        0
-      ],
-      "height": [
-        "20",
-        1
-      ],
+      "width": "{{width}}",
+      "height": "{{height}}",
       "length": [
         "19",
         1
@@ -165,19 +159,6 @@
     "class_type": "ComfyMathExpression",
     "_meta": {
       "title": "Expressão Matemática",
-      "cnr_id": "comfy-core",
-      "ver": "0.33.2"
-    }
-  },
-  "20": {
-    "inputs": {
-      "aspect_ratio": "16:9 (Widescreen)",
-      "megapixels": 1,
-      "multiple": 32
-    },
-    "class_type": "ResolutionSelector",
-    "_meta": {
-      "title": "Resolution Selector (Size)",
       "cnr_id": "comfy-core",
       "ver": "0.33.2"
     }

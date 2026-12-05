@@ -59,6 +59,8 @@ import * as pyFilm from './python-film';
 import * as sceneReview from './scene-review';
 import { thumbStyleImage } from './thumb-ref';
 import { editParamsFromRef } from './references';
+import { buildRef2vPrompt } from './h3-ref2v';
+import { libraryRefsTool, projectSeed, ref2vPictures, speechScore, storyStyle } from './story-refs';
 import { clipInsertAt, insertProductClip, productClipInfoFile } from './product-clip';
 import { IMAGE_EXT, takeMedia, bankCoverage, words as mediaWords } from './media-bank';
 import { llmJson } from './editor';
@@ -867,7 +869,9 @@ function commonVars(c: ExecContext, side: { maxSide?: number; multiple?: number;
     sfx_prompt: c.scene ? sfx.sfxAiPrompt(c.scene) : 'Sound effects and ambience only, no music, no speech.',
     sfx_seconds: clamp(Math.round(sceneSec * 10) / 10, 1, 120),
     /* seed em 32 bits: vários nós (OmniVoice, etc.) validam max=2147483647 e recusam o prompt inteiro */
-    seed: (seedBase + (c.scene?.index ?? 0) + (c.scene?.variation ?? 0) * 1000) % 2147483647, ...size,
+    /* histórias (quadrinho, dorama, storyboard…): a MESMA semente em todas as cenas (defaults.storySeed) — semente
+       aleatória por cena gerava artefatos ("pétalas") em parte das cenas do H3 Taomate */
+    seed: projectSeed(c.project, c.settings) || (seedBase + (c.scene?.index ?? 0) + (c.scene?.variation ?? 0) * 1000) % 2147483647, ...size,
     resolution: `${size.width}x${size.height}`,
     frames: Math.round(sceneSec * 24) + 1, fps: 24,
     seconds: clamp(Math.round(sceneSec * 2) / 2, 2, 15), seconds_int: clamp(Math.round(sceneSec), 2, 15), seconds_ceil: ceilSeconds(sceneSec),
@@ -998,9 +1002,45 @@ const comfyExec = (o: ExecutorOptions): Executor => async (c) => {
     (missing.some((k) => k === 'init_image' || k === 'first_frame' || k === 'last_frame') ? ' (este workflow precisa da imagem da cena: etapa "image" antes)' : '') +
     (missing.includes('ref_audio') ? ' (defina refAudio no .map.json)' : ''));
   const graph = applyVariables(wf, vars, mapping);
+  /* prompt num nó separado (ex.: "Prompt"/PrimitiveStringMultiline do workflow do usuário): o texto vai para dentro do nó
+     MiniMax, para a fala e as referências poderem ser inseridas — o resto do workflow fica idêntico */
+  for (const n of Object.values(graph as Record<string, { class_type?: string; inputs?: Record<string, unknown> }>)) {
+    if (!/^MiniMaxH3/i.test(n?.class_type ?? '') || !Array.isArray(n?.inputs?.['prompt'])) continue;
+    const src = (graph as Record<string, { inputs?: Record<string, unknown> }>)[String((n.inputs!['prompt'] as unknown[])[0])];
+    const v = src?.inputs?.['value'] ?? src?.inputs?.['text'] ?? src?.inputs?.['string'];
+    if (typeof v === 'string') n.inputs!['prompt'] = v;
+  }
+  /* MiniMax H3 ref2v Full-Reference: os PLANOS da cena (escritos pelo harness) viram o prompt de uma linha e as
+     referências (elenco em quadro, cenário, objetos, painel de composição) entram como <Picture N> */
+  let ref2vDone = false;
+  if (c.step.kind === 'video' && c.scene?.shots?.length && side.ref2vFull) {
+    const rnode = Object.entries(graph as Record<string, { class_type?: string; inputs?: Record<string, unknown> }>).find(([, n]) => n?.class_type === 'MiniMaxH3ReferenceToVideo');
+    if (rnode) {
+      const refs = ref2vPictures(c.settings, c.project, c.projectDir, c.scene);
+      const inputs = (rnode[1].inputs ??= {});
+      const used = Object.keys(inputs).filter((k) => /^ref_images\.ref_image_\d+$/.test(k)).length;
+      const g = graph as Record<string, unknown>;
+      let k = 0;
+      for (const f of refs.files.slice(0, 9 - used)) {
+        const up = await client.upload(f);
+        const nid = String(950 + k);
+        g[nid] = { class_type: 'LoadImage', inputs: { image: up } };
+        inputs[`ref_images.ref_image_${used + k + 1}`] = [nid, 0];
+        k++;
+      }
+      inputs['prompt'] = buildRef2vPrompt({
+        durationSec: Number(vars['seconds']) || c.scene.durationSec || 8, shots: c.scene.shots, style: storyStyle(c.project),
+        setting: c.scene.setting, wardrobe: refs.wardrobe, ages: refs.ages, soundscape: c.scene.soundscape, music: 'N/A',
+        language: c.project.language, pictures: refs.pictures.slice(0, k),
+      });
+      ref2vDone = true;
+      c.log(`MiniMax H3 ref2v: ${c.scene.shots.length} plano(s), ${k} referência(s) (${refs.pictures.slice(0, k).map((p) => `${p.role === 'panel' ? 'painel' : p.name}`).join(', ') || 'nenhuma'}), semente ${vars['seed']}`);
+      if (c.sceneDir) { fs.mkdirSync(path.join(c.sceneDir, 'clips'), { recursive: true }); fs.writeFileSync(path.join(c.sceneDir, 'clips', 'h3-prompt.txt'), String(inputs['prompt'])); }
+    }
+  }
   const castNames: string[] = [];
   /* dorama/história: retratos do elenco entram como referências extras do MiniMax H3 ref2video */
-  if (c.step.kind === 'video' && c.scene && Number(side.castRefs) > 0) {
+  if (!ref2vDone && c.step.kind === 'video' && c.scene && Number(side.castRefs) > 0) {
     const chars = charactersInScene(c.projectDir, c.scene, Number(side.castRefs));
     const uploads: string[] = [];
     for (const ch of chars) {
@@ -1011,7 +1051,7 @@ const comfyExec = (o: ExecutorOptions): Executor => async (c) => {
   }
   /* fala do MiniMax H3: a fala (com emoção) entra no próprio vídeo — "(S1) says: <d>[Idioma] …</d>" */
   /* na dublagem sem áudio para o nó (workflow sem LoadAudio ou cena sem narração), o vídeo sai sem fala e a narração TTS fica */
-  const h3Talk = c.step.kind === 'video' && !!c.scene && isH3Video(b) && h3SpeechScene(c.project, c.scene, b) && (h3Mode(c.project) !== 'dub' || !!(dubAudio && videoVoice));
+  const h3Talk = !ref2vDone && c.step.kind === 'video' && !!c.scene && isH3Video(b) && h3SpeechScene(c.project, c.scene, b) && (h3Mode(c.project) !== 'dub' || !!(dubAudio && videoVoice));
   if (h3Talk) {
     const node = Object.values(graph as Record<string, { class_type?: string; inputs?: Record<string, unknown> }>).find((n) => /^MiniMaxH3/i.test(n?.class_type ?? '') && typeof n?.inputs?.['prompt'] === 'string');
     const idx = c.scene!.speaker ? castNames.findIndex((n) => n.toLowerCase() === c.scene!.speaker!.toLowerCase()) + 1 : 0;
@@ -1031,6 +1071,41 @@ const comfyExec = (o: ExecutorOptions): Executor => async (c) => {
   await client.download(pick, finalDest);
   if (c.step.kind === 'narration') await trimNarration(c, finalDest);
   if (h3Talk && !dubAudio) await keepVideoSpeech(c, finalDest, o.toolsDir ?? path.resolve(__dirname, '../../tools'));
+  /* ref2v com fala: confere a fala transcrita × roteiro; muda, cortada ou a mais → nova tomada com semente +1, +2 (fica a melhor) */
+  if (ref2vDone && c.scene?.narration?.trim() && c.sceneDir) {
+    const tools = o.toolsDir ?? path.resolve(__dirname, '../../tools');
+    await keepVideoSpeech(c, finalDest, tools);
+    const heard = () => { try { return String(JSON.parse(fs.readFileSync(wordsPath(c.sceneDir!), 'utf8')).text ?? ''); } catch { return undefined; } };
+    const h0 = heard();
+    let best = h0 === undefined ? { score: 1, why: '' } : speechScore(h0, c.scene.narration);
+    const takeFiles = [finalDest, path.join(c.sceneDir, 'audio', 'narration.wav'), wordsPath(c.sceneDir)];
+    const bak = (f: string) => path.join(c.sceneDir!, '.takes', `best-${path.basename(f)}`);
+    const seedNodes = Object.values(graph as Record<string, { inputs?: Record<string, unknown> }>).filter((n) => typeof n?.inputs?.['noise_seed'] === 'number' || typeof n?.inputs?.['seed'] === 'number');
+    const seed0 = Number(vars['seed']) || 1;
+    for (let take = 2; take <= 3 && best.score < 0.8 && !c.signal.aborted; take++) {
+      c.log(`MiniMax H3: cena ${c.scene.id} — ${best.why || 'fala diferente do roteiro'} — nova tomada ${take}/3 (semente ${seed0 + take - 1})`);
+      fs.mkdirSync(path.join(c.sceneDir, '.takes'), { recursive: true });
+      for (const f of takeFiles) { try { if (fs.existsSync(f)) fs.copyFileSync(f, bak(f)); else fs.rmSync(bak(f), { force: true }); } catch { /* opcional */ } }
+      try {
+        for (const n of seedNodes) { if (typeof n.inputs!['noise_seed'] === 'number') n.inputs!['noise_seed'] = (seed0 + take - 1) % 2147483647; if (typeof n.inputs!['seed'] === 'number') n.inputs!['seed'] = (seed0 + take - 1) % 2147483647; }
+        const pid2 = await client.submit(graph);
+        const e2 = await client.waitFor(pid2, c.signal, (pct) => c.log(`ComfyUI ${pct}%`));
+        const o2 = collectOutputs(e2, outputNode).find((f) => f.kind !== 'audio');
+        if (!o2) throw new Error('sem arquivo de vídeo');
+        await client.download(o2, finalDest);
+        await keepVideoSpeech(c, finalDest, tools);
+        const h = heard();
+        const sc = h === undefined ? { score: 1, why: '' } : speechScore(h, c.scene.narration);
+        if (sc.score > best.score) { c.log(`MiniMax H3: tomada ${take} melhor (${Math.round(sc.score * 100)} contra ${Math.round(best.score * 100)})`); best = sc; }
+        else { for (const f of takeFiles) { try { if (fs.existsSync(bak(f))) fs.copyFileSync(bak(f), f); } catch { /* opcional */ } } c.log(`MiniMax H3: tomada ${take} não ficou melhor — mantida a anterior`); }
+      } catch (e) {
+        for (const f of takeFiles) { try { if (fs.existsSync(bak(f))) fs.copyFileSync(bak(f), f); } catch { /* opcional */ } }
+        if (c.signal.aborted) throw e;
+        c.log(`MiniMax H3: nova tomada falhou (${(e as Error).message.slice(0, 120)}) — mantida a anterior`);
+      }
+    }
+    if (best.score < 0.8) c.log(`⚠ MiniMax H3: cena ${c.scene.id} ficou com a fala imperfeita (${best.why}) — confira na revisão`);
+  }
   if (c.step.kind === 'sfx') return { files: [await sceneSfxWav(c, finalDest)] };
   /* marca que este clipe veio de um workflow com primeiro E último frame:
      o clip-musical usa a marca para remover o frame duplicado e fechar o loop. */
@@ -1253,7 +1328,12 @@ async function keepVideoSpeech(c: ExecContext, video: string, toolsDir?: string)
     const total = await ff.duration(c.settings.ffprobe, out);
     const win = speechWindow(w.words, c.scene.narration);
     if (!win || total <= 0) { c.log(`MiniMax H3: a fala esperada não foi reconhecida no áudio ("${w.text.slice(0, 80)}") — cena mantida inteira`); return; }
-    const from = Math.max(0, win.start - 0.35), to = Math.min(total, win.end + 0.5);
+    /* só corta onde há fala EXTRA transcrita antes/depois da esperada — palavra que o Whisper não reconheceu nas
+       pontas ("Craig, querido…") não é mais silenciada */
+    const before = w.words.filter((x) => x.end <= win.start - 0.02);
+    const after = w.words.filter((x) => x.start >= win.end + 0.02);
+    const from = before.length ? Math.min(win.start, Math.max(0, before[before.length - 1]!.end + 0.06)) : 0;
+    const to = after.length ? Math.max(win.end, Math.min(total, after[0]!.start - 0.06)) : total;
     if (from < 0.25 && total - to < 0.4) { c.log('MiniMax H3: a fala já ocupa o clipe — áudio mantido'); return; }
     /* mantém a janela da fala esperada e preenche o resto com silêncio, sem mexer na duração do vídeo */
     const ms = Math.round(from * 1000);
@@ -2583,6 +2663,8 @@ const builtinExec = (o: ExecutorOptions): Executor => async (c) => {
   }
   if (tool === 'lyric-song') return lyricSong(c, o);
   if (tool === 'folder-join') return folderJoin(c);
+  /* referências únicas (personagem/cenário/objeto) da bíblia → biblioteca (capa do item) e projeto */
+  if (tool === 'library-refs') return libraryRefsTool(c, createExecutors(o));
   if (tool === 'media-folder') return mediaFolder(c);
   if (tool === 'beat-montage') return beatMontage(c);
   if (tool === 'lyric-words') return lyricWords(c);

@@ -1,0 +1,10 @@
+{
+  "_doc": "MiniMax H3 ref2v Full-Reference (workflow do usuário: Singularity ref2va int8 + LoRA Taomate 3 passos, er_sde, sigma shift 12/3, Sage mem-eff + Low VRAM). Sem quadro fixo: o app envia como <Picture N> os retratos únicos do elenco em quadro, o cenário, os objetos e o painel de composição, e monta o prompt de uma linha a partir dos PLANOS da cena (shots). Resolução 1 MP (16:9 → 1376×768; 9:16 → 768×1376). Saída: nó 5.",
+  "megapixels": 1.048576,
+  "multiple": 32,
+  "outputNode": "5",
+  "vars": {},
+  "ref2vFull": true,
+  "label": "ComfyUI · MiniMax H3 Taomate — ref2v Full-Reference (planos + elenco + cenário + painel)",
+  "capability": "video"
+}

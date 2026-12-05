@@ -21,6 +21,7 @@ import { applyPicks, candidatePlan, needsApproval, readPicks, sketchIntent, writ
 import { sceneFrameFile, frameLabel } from './frames';
 import { estimateSpeechSec, h3Mode, isH3Video, isH3Voice, normalizeEmotion } from './speech-emotion';
 import { applySkillMix } from './skill-mix';
+import { normalizeShots } from './h3-ref2v';
 
 export interface ExecContext {
   /** thumbnail: nova tentativa porque o gerador não escreveu o texto (o pedido reforça o texto) */
@@ -637,9 +638,23 @@ export async function runRoute(opts: RunOptions): Promise<{ ok: boolean; error?:
       const raw = s.narration ?? '';
       const single = !/[\r\n]/.test(raw.trim()) ? splitSpeakerTag(raw) : undefined;
       const declared = typeof s.speaker === 'string' && s.speaker.trim() ? s.speaker.trim() : undefined;
-      const speaker = declared ?? single?.speaker;
-      const narration = single?.speaker && (!declared || declared.toLowerCase() === single.speaker.toLowerCase()) ? single.text : raw;
+      /* MiniMax H3 ref2v: planos escritos pelo harness; sem "narration", as falas dos planos viram a narração da cena */
+      const shots = normalizeShots((s as { shots?: unknown }).shots);
+      const shotLines = (shots ?? []).filter((x) => x.line && x.speaker);
+      const speaker = declared ?? single?.speaker ?? shotLines[0]?.speaker;
+      const narration0 = single?.speaker && (!declared || declared.toLowerCase() === single.speaker.toLowerCase()) ? single.text : raw;
+      const narration = narration0.trim() || shotLines.map((x) => x.line).join(' ');
+      const str = (v: unknown, n: number) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, n) : undefined);
+      const sx = s as Record<string, unknown>;
       return {
+        shots,
+        location: str(sx.location, 80),
+        props: Array.isArray(sx.props) ? (sx.props as unknown[]).map(String).map((x) => x.trim()).filter(Boolean).slice(0, 4) : undefined,
+        panel: str(sx.panel, 200),
+        panelNote: str(sx.panelNote, 120),
+        setting: str(sx.setting, 400),
+        soundscape: str(sx.soundscape, 400),
+        music: str(sx.music, 300),
         id: s.id ?? `s${String(i + 1).padStart(2, '0')}`,
         index: i + 1,
         title: s.title ?? `Cena ${i + 1}`,

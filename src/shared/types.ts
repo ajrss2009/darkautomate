@@ -80,7 +80,7 @@ export interface ApiBinding { type: 'api'; provider: string; model: string; voic
  * - lyric-words: grava os tempos da letra de cada cena (audio/words.json) para a cena por código;
  * - frame-thumbnail: thumbnail a partir de um quadro real do final.mp4 + texto do SEO.
  */
-export type BuiltinTool = 'kit-film' | 'silence-trim' | 'subtitles' | 'assemble' | 'library-music' | 'whisper' | 'estimate-words' | 'clip-musical' | 'lyric-song' | 'lyric-words' | 'frame-thumbnail' | 'sfx-code' | 'music-code' | 'youtube-upload' | 'social-publish' | 'wan2gp-showrunner' | 'viggle-remake' | 'media-folder' | 'beat-montage' | 'folder-join';
+export type BuiltinTool = 'kit-film' | 'silence-trim' | 'subtitles' | 'assemble' | 'library-music' | 'whisper' | 'estimate-words' | 'clip-musical' | 'lyric-song' | 'lyric-words' | 'frame-thumbnail' | 'sfx-code' | 'music-code' | 'youtube-upload' | 'social-publish' | 'wan2gp-showrunner' | 'viggle-remake' | 'media-folder' | 'beat-montage' | 'folder-join' | 'library-refs';
 /** media-folder: imagem/clipe da pasta ou banco de mídia do usuário (bank = id do banco; vazio = todos, na ordem) */
 export interface BuiltinBinding { type: 'builtin'; tool: BuiltinTool; bank?: string }
 /** Pasta / banco de mídia (Provedores): imagens e clipes do usuário usados como provedor de imagem e de vídeo, sem repetir. */
@@ -154,6 +154,24 @@ export interface Scene {
   searchTerms?: string;                // termos para bancos de mídia (Pexels/Pixabay/Wikipedia)
   videoPrompt?: string;                // prompt escrito para o vídeo IA (MiniMax H3), quando a cena é um loop
   speaker?: string;                    // personagem que fala nesta cena (skills com várias vozes)
+  /**
+   * MiniMax H3 ref2v: planos do clipe escritos pelo harness no plano de cenas (tempo, enquadramento, câmera,
+   * ação, quem fala, fala e identidade vocal). O app monta o prompt "Full-Reference Mode" a partir deles.
+   */
+  shots?: Array<{ t?: number; framing?: string; camera?: string; action?: string; speaker?: string; line?: string; voice?: string; offscreen?: boolean; transition?: string }>;
+  /** cenário da bíblia onde a cena acontece (a folha dele vira referência) */
+  location?: string;
+  /** objetos da bíblia que aparecem na cena (as folhas viram referência) */
+  props?: string[];
+  /** página/quadro de HQ ou storyboard que guia a composição (arquivo anexado) e qual painel */
+  panel?: string;
+  panelNote?: string;
+  /** lugar, luz e paleta (inglês) — abre o [Shot 1] */
+  setting?: string;
+  /** som ambiente do clipe (inglês, sem fala) */
+  soundscape?: string;
+  /** trilha não diegética do clipe (inglês) ou "N/A" */
+  music?: string;
   /** emoção da fala (a voz segue): neutro, alegre, triste, raiva, medo, surpresa, carinho, tenso, sussurro, empolgado… */
   emotion?: string;
   /** como dizer a fala (ritmo, intensidade, pausa) — vai junto com a emoção para a voz */
@@ -735,6 +753,8 @@ export interface Settings {
   mediaBanks?: MediaBank[];
   defaults?: {
     imageWorkflow?: string; videoWorkflow?: string;
+    /** semente fixa das histórias (quadrinho, dorama, storyboard…) no MiniMax H3; ausente = 1916624739 */
+    storySeed?: number;
     /** quantas cenas processar ao mesmo tempo por padrão (1–8). Etapas de GPU local continuam uma por vez. */
     sceneConcurrency?: number;
     /** tempo máximo de produção sugerido no Novo projeto, em minutos (0 = sem limite; ausente = 60) */

@@ -1,0 +1,392 @@
+{
+  "id": "storyboard-para-video",
+  "name": "Storyboard para Vídeo — MiniMax H3 Taomate ref2v (quadros do storyboard como guia)",
+  "description": "Lê os quadros do storyboard anexado (desenhos e folhas de personagem do usuário), escreve as falas e a ação, cria referências únicas na biblioteca e gera cada cena de 2 a 10 s no MiniMax H3 Taomate com o quadro do storyboard como guia de composição (enquadramento, pose, câmera) e as folhas como identidade.",
+  "videoTypes": [
+    "custom",
+    "micro_drama",
+    "interactive_story"
+  ],
+  "steps": [
+    {
+      "dependsOn": [],
+      "enabled": true,
+      "params": {},
+      "retry": {
+        "max": 2,
+        "backoffMs": 1500
+      },
+      "timeoutSec": 1800,
+      "id": "script",
+      "kind": "script",
+      "label": "Leitura dos quadros → falas e ação",
+      "scope": "project",
+      "bindings": [
+        {
+          "type": "harness",
+          "harness": "antigravity",
+          "model": "gemini-4-hydrogen-medium"
+        },
+        {
+          "type": "harness",
+          "harness": "antigravity",
+          "model": "gemini-4-hydrogen-low"
+        },
+        {
+          "type": "harness",
+          "harness": "auto"
+        }
+      ]
+    },
+    {
+      "dependsOn": [
+        "script"
+      ],
+      "enabled": true,
+      "params": {},
+      "retry": {
+        "max": 2,
+        "backoffMs": 1500
+      },
+      "timeoutSec": 1800,
+      "id": "bible",
+      "kind": "asset_design",
+      "label": "Bíblia: personagens (idade, aparência, roupa com cores, voz)",
+      "scope": "project",
+      "bindings": [
+        {
+          "type": "harness",
+          "harness": "antigravity",
+          "model": "gemini-4-hydrogen-medium"
+        },
+        {
+          "type": "harness",
+          "harness": "antigravity",
+          "model": "gemini-4-hydrogen-low"
+        },
+        {
+          "type": "harness",
+          "harness": "auto"
+        }
+      ]
+    },
+    {
+      "dependsOn": [
+        "bible"
+      ],
+      "enabled": true,
+      "params": {},
+      "retry": {
+        "max": 2,
+        "backoffMs": 1500
+      },
+      "timeoutSec": 900,
+      "id": "sets",
+      "kind": "asset_design",
+      "label": "Cenários e objetos importantes (biblioteca)",
+      "scope": "project",
+      "bindings": [
+        {
+          "type": "harness",
+          "harness": "antigravity",
+          "model": "gemini-4-hydrogen-medium"
+        },
+        {
+          "type": "harness",
+          "harness": "antigravity",
+          "model": "gemini-4-hydrogen-low"
+        },
+        {
+          "type": "harness",
+          "harness": "auto"
+        }
+      ],
+      "onFail": "skip"
+    },
+    {
+      "dependsOn": [
+        "bible",
+        "sets"
+      ],
+      "enabled": true,
+      "params": {
+        "imageBindings": [
+          {
+            "type": "flow"
+          },
+          {
+            "type": "comfyui",
+            "server": "local",
+            "workflow": "z-image-turbo-t2i.json"
+          }
+        ]
+      },
+      "retry": {
+        "max": 2,
+        "backoffMs": 1500
+      },
+      "timeoutSec": 3600,
+      "id": "refs",
+      "kind": "asset_design",
+      "optional": true,
+      "onFail": "skip",
+      "label": "Referências únicas na biblioteca (retrato, cenário, objeto) — Flow / Z-Image",
+      "scope": "project",
+      "bindings": [
+        {
+          "type": "builtin",
+          "tool": "library-refs"
+        }
+      ]
+    },
+    {
+      "dependsOn": [
+        "script",
+        "bible",
+        "sets"
+      ],
+      "enabled": true,
+      "params": {},
+      "retry": {
+        "max": 2,
+        "backoffMs": 1500
+      },
+      "timeoutSec": 1800,
+      "id": "scene_plan",
+      "kind": "scene_plan",
+      "label": "Cenas de 2 a 10 s com planos (shots), hook e virada",
+      "scope": "project",
+      "bindings": [
+        {
+          "type": "harness",
+          "harness": "antigravity",
+          "model": "gemini-4-hydrogen-medium"
+        },
+        {
+          "type": "harness",
+          "harness": "antigravity",
+          "model": "gemini-4-hydrogen-low"
+        },
+        {
+          "type": "harness",
+          "harness": "auto"
+        }
+      ]
+    },
+    {
+      "dependsOn": [
+        "scene_plan",
+        "refs"
+      ],
+      "enabled": true,
+      "params": {
+        "maxClipSec": 10
+      },
+      "retry": {
+        "max": 2,
+        "backoffMs": 3000
+      },
+      "timeoutSec": 2400,
+      "id": "video",
+      "kind": "video",
+      "label": "Clipe com fala — MiniMax H3 Taomate ref2v (elenco + cenário + painel)",
+      "scope": "scene",
+      "onlySceneKinds": [
+        "video"
+      ],
+      "onFail": "skip",
+      "bindings": [
+        {
+          "type": "comfyui",
+          "server": "local",
+          "workflow": "minimax-h3-taomate-ref2v.json"
+        },
+        {
+          "type": "comfyui",
+          "server": "local",
+          "workflow": "minimax-h3-taomate-ref2va-elenco.json"
+        },
+        {
+          "type": "wan2gp",
+          "template": "wan2gp-h3-ref2va-hyperflow.json"
+        }
+      ]
+    },
+    {
+      "dependsOn": [
+        "video"
+      ],
+      "enabled": true,
+      "params": {},
+      "retry": {
+        "max": 1,
+        "backoffMs": 500
+      },
+      "timeoutSec": 600,
+      "id": "subtitles",
+      "kind": "subtitles",
+      "label": "Legendas grandes da fala",
+      "scope": "project",
+      "optional": true,
+      "onFail": "skip",
+      "bindings": [
+        {
+          "type": "builtin",
+          "tool": "subtitles"
+        }
+      ]
+    },
+    {
+      "dependsOn": [
+        "scene_plan"
+      ],
+      "enabled": true,
+      "params": {},
+      "retry": {
+        "max": 2,
+        "backoffMs": 1500
+      },
+      "timeoutSec": 1800,
+      "id": "music",
+      "kind": "music",
+      "label": "Trilha emocional discreta (abaixo da voz)",
+      "scope": "project",
+      "optional": true,
+      "onFail": "skip",
+      "bindings": [
+        {
+          "type": "wan2gp",
+          "template": "wan2gp-music-ace.json"
+        },
+        {
+          "type": "comfyui",
+          "server": "local",
+          "workflow": "yue2-text2music.json"
+        },
+        {
+          "type": "builtin",
+          "tool": "music-code"
+        }
+      ]
+    },
+    {
+      "dependsOn": [
+        "video",
+        "subtitles",
+        "music"
+      ],
+      "enabled": true,
+      "params": {},
+      "retry": {
+        "max": 2,
+        "backoffMs": 1500
+      },
+      "timeoutSec": 1800,
+      "id": "edit",
+      "kind": "edit",
+      "label": "Montagem (corte seco, -14 LUFS)",
+      "scope": "project",
+      "bindings": [
+        {
+          "type": "builtin",
+          "tool": "assemble"
+        }
+      ]
+    },
+    {
+      "dependsOn": [
+        "edit"
+      ],
+      "enabled": true,
+      "params": {},
+      "retry": {
+        "max": 2,
+        "backoffMs": 1500
+      },
+      "timeoutSec": 1800,
+      "id": "review",
+      "kind": "review",
+      "label": "Revisão (hook, ritmo, fala, clones, identidade)",
+      "scope": "project",
+      "optional": true,
+      "onFail": "skip",
+      "bindings": [
+        {
+          "type": "harness",
+          "harness": "antigravity",
+          "model": "gemini-4-hydrogen-medium"
+        },
+        {
+          "type": "harness",
+          "harness": "antigravity",
+          "model": "gemini-4-hydrogen-low"
+        },
+        {
+          "type": "harness",
+          "harness": "auto"
+        }
+      ]
+    },
+    {
+      "dependsOn": [
+        "edit"
+      ],
+      "enabled": true,
+      "params": {},
+      "retry": {
+        "max": 2,
+        "backoffMs": 1500
+      },
+      "timeoutSec": 1800,
+      "id": "metadata",
+      "kind": "metadata",
+      "label": "Título, descrição e tags",
+      "scope": "project",
+      "optional": true,
+      "onFail": "skip",
+      "bindings": [
+        {
+          "type": "harness",
+          "harness": "antigravity",
+          "model": "gemini-4-hydrogen-medium"
+        },
+        {
+          "type": "harness",
+          "harness": "antigravity",
+          "model": "gemini-4-hydrogen-low"
+        },
+        {
+          "type": "harness",
+          "harness": "auto"
+        }
+      ]
+    },
+    {
+      "dependsOn": [
+        "edit"
+      ],
+      "enabled": true,
+      "params": {},
+      "retry": {
+        "max": 2,
+        "backoffMs": 1500
+      },
+      "timeoutSec": 1800,
+      "id": "thumbnail",
+      "kind": "thumbnail",
+      "label": "Thumbnail (quadro real + texto)",
+      "scope": "project",
+      "optional": true,
+      "onFail": "skip",
+      "bindings": [
+        {
+          "type": "flow"
+        },
+        {
+          "type": "builtin",
+          "tool": "frame-thumbnail"
+        }
+      ]
+    }
+  ]
+}

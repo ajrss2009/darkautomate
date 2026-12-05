@@ -161,6 +161,18 @@ A rota **Quadrinho para Vídeo — Só Diálogo** (skill `quadrinho-video-dialog
 - Execução sem janela: `"Dark Automate.exe" --run-project <id> --steps a,b,… [--scenes s01,s02]`, log em `<projeto>/headless.log`.
 - Os ajustes da release dark86 ficam em `patches/dark86/` (scripts aplicados ao `main.js` empacotado).
 
+## Histórias com planos (MiniMax H3 ref2v) — release dark87 (12/2026)
+
+Qualidade calibrada por três dramas verticais de referência, analisados segundo a segundo (cortes com ffmpeg e fala com Whisper): planos de 1,8 a 3,9 s em média, cerca de 20 palavras faladas a cada 10 s (nunca mais de 27), falas de 6 a 9 palavras, plano e contraplano com só quem fala em quadro, insert como hook nos 3 primeiros segundos.
+
+- **Rotas novas** (cópias em `docs/historias-h3/`): **Quadrinho para Vídeo** (16:9), **Storyboard para Vídeo** (16:9) e **Dorama H3 Taomate** (9:16, 10 cenas, hook, virada e gancho para o próximo episódio). Texto no Antigravity `gemini-4-hydrogen-*`, referências no Flow com Z-Image (ComfyUI) como alternativa, vídeo no ComfyUI `workflows/minimax-h3-taomate-ref2v.json`.
+- **Cenas de 2 a 10 s com planos (`shots`)**: o harness escreve cada plano (enquadramento, câmera, ação, quem fala, fala, voz) e o app monta o prompt MiniMax H3 ref2v em linha única (`src/main/h3-ref2v.ts`): `[Shot N] At MM:SS.mmm, the camera cuts to…`, IDs `(S1)`, falas `<d>[Portuguese] …</d>`, `overall_soundscape` e `non_diegetic_music`. O prompt de cada cena fica em `scenes/<id>/clips/h3-prompt.txt`.
+- **Referências na biblioteca** (etapa `library-refs`): retrato de uma única figura por personagem (sem folha com várias vistas, que gerava clones), plano geral do cenário sem pessoas e objetos isolados; a referência vira a **capa** do item da biblioteca. As folhas do usuário entram como guia de aparência.
+- **Ordem das referências e retenção**: elenco em quadro (fully_preserved), cenário (attribute_transfer), objetos e página/quadro do storyboard só como guia de composição (partially_preserved). O prompt traz uma frase anti-clone (cada personagem aparece uma vez), com idades, roupas com cores e o cenário.
+- **Semente fixa** para todas as histórias (`defaults.storySeed`, padrão 1916624739); novas tomadas usam semente+1 e semente+2 quando a fala sai incompleta.
+- **Nichos e ângulos para dramas** na tela Novo projeto (`src/shared/drama-niches.ts`): rural/fé, thriller/máfia, lobisomem/vampiro, romance LGBTQ+, com 7 ângulos de hook e cliffhanger.
+- **MCP**: `filmforge_create_project` aceita `attachments` (páginas, quadros, folhas) e `libraryItems` (personagens com folha e aparência).
+
 ## Manual completo
 
 O guia de uso do app e do MCP está em [Manual.MD](Manual.MD).

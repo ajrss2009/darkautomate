@@ -1,0 +1,197 @@
+/**
+ * Referências das histórias com MiniMax H3 ref2v (quadrinho, storyboard, dorama):
+ *  - library-refs: gera a imagem de referência ÚNICA de cada personagem/cenário/objeto da bíblia (Flow ou ComfyUI),
+ *    grava na biblioteca (vira a capa do item) e copia para o projeto;
+ *  - ref2vPictures: escolhe as referências de UMA cena (quem aparece nos planos, o cenário, os objetos e o painel de
+ *    composição) e o texto de roupa/idade, para o prompt Full-Reference (h3-ref2v.ts).
+ * As referências de personagem são de UMA figura (retrato), nunca a folha de várias vistas — com a folha o H3
+ * criava clones do personagem na cena.
+ */
+import * as fs from 'node:fs';
+import * as path from 'node:path';
+import type { Binding, Project, Scene, Settings } from '../shared/types';
+import type { ExecContext, ExecResult, Executor } from './engine';
+import { applyCharacters, findByName, generateReferenceImage, getCharacter, listCharacters, referenceFile } from './characters';
+import { characterSheet } from './prompts';
+import { attachmentPath, characterPhoto } from './attachments';
+import { portraitFile } from './cast';
+import type { RefPicture } from './h3-ref2v';
+
+const IMG = /\.(png|jpe?g|webp)$/i;
+const norm = (t: string) => t.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+const WARDROBE = /dress|suit|shirt|coat|blouse|skirt|hat|cap|tie|jacket|vest|jeans|apron|gown|sweater|uniform|trousers|pants|cardigan|robe|tuxedo|fur|scarf|glove|boots|shoes|blazer|armor|armour|bandana|goggles|helmet|cape|belt|necklace|earring|choker|pearl/i;
+
+/** Estilo visual do projeto em inglês (abre o [Shot 1] e as referências). */
+export function storyStyle(p: Pick<Project, 'videoStyle' | 'skill' | 'idea'>): string {
+  const s = `${p.videoStyle ?? ''} ${p.skill?.id ?? ''}`.toLowerCase();
+  if (/anime|cartoon|2d/.test(s)) return 'Cinematic 2D-animated style, clean line art, consistent character design';
+  if (/3d|cg/.test(s)) return 'Cinematic 3D CG animation style, soft global illumination';
+  return 'Cinematic live-action, photorealistic, shallow depth of field, natural film grain, rich color grading';
+}
+
+/** Ferramenta interna library-refs (etapa da rota, escopo projeto). */
+export async function libraryRefsTool(c: ExecContext, executors: Partial<Record<Binding['type'], Executor>>): Promise<ExecResult> {
+  const prm = (c.step.params ?? {}) as Record<string, unknown>;
+  const chain: Binding[] = Array.isArray(prm['imageBindings']) && (prm['imageBindings'] as unknown[]).length
+    ? prm['imageBindings'] as Binding[]
+    : [{ type: 'flow' } as Binding, { type: 'comfyui', server: 'local', workflow: 'z-image-turbo-t2i.json' } as Binding];
+  const style = storyStyle(c.project);
+  const ids = (c.project.characters ?? []).map((x) => x.id);
+  if (!ids.length) { c.log('referências: a bíblia não tem itens ligados à biblioteca — nada a gerar'); return { files: [] }; }
+  const files: string[] = [];
+  let made = 0;
+  for (const id of ids) {
+    if (c.signal.aborted) break;
+    let item; try { item = getCharacter(c.settings, id); } catch { continue; }
+    const have = item.portrait ? referenceFile(c.settings, item) : undefined;
+    if (have && item.portrait) { files.push(have); continue; }
+    let ok = false;
+    for (const b of chain) {
+      if (!executors[b.type]) continue;
+      try {
+        item = await generateReferenceImage(c.settings, executors, id, b, style, c.log);
+        ok = true; made++;
+        c.log(`referência de ${item.name} pronta (${b.type === 'comfyui' ? (b as { workflow?: string }).workflow : b.type}) — capa do item na biblioteca`);
+        break;
+      } catch (e) {
+        if (c.signal.aborted) throw e;
+        c.log(`referência de ${item.name} com ${b.type} falhou (${(e as Error).message.slice(0, 140)}) — tentando a próxima opção`);
+      }
+    }
+    const f = referenceFile(c.settings, item);
+    if (f) files.push(f);
+    else if (!ok) c.log(`⚠ ${item.name} ficou sem referência — o vídeo segue sem ela`);
+  }
+  /* copia de novo para o projeto (agora o retrato único vem antes da folha) */
+  applyCharacters(c.settings, c.project, c.projectDir, ids);
+  for (const pc of c.project.characters ?? []) {
+    if ((pc.entity ?? 'character') !== 'character') continue;
+    try {
+      const f = referenceFile(c.settings, getCharacter(c.settings, pc.id));
+      const dst = portraitFile(c.projectDir, pc.name);
+      if (f && fs.existsSync(f)) { fs.mkdirSync(path.dirname(dst), { recursive: true }); fs.copyFileSync(f, dst); }
+    } catch { /* item removido */ }
+  }
+  c.log(`referências: ${made} nova(s), ${files.length} no total (personagens, cenários e objetos)`);
+  return { files };
+}
+
+/** Nomes da bíblia que aparecem nos planos da cena (quem fala + quem é citado em MAIÚSCULAS na ação). */
+export function castInShots(projectDir: string, scene: Pick<Scene, 'shots' | 'speaker'>): Array<{ name: string; look: string; age?: string }> {
+  const sheet = characterSheet(projectDir);
+  const shots = scene.shots ?? [];
+  const text = shots.map((s) => `${s.speaker ?? ''} ${s.action ?? ''}`).join(' ');
+  const out: Array<{ name: string; look: string; age?: string }> = [];
+  for (const ch of sheet) {
+    const first = ch.name.split(/\s+/).find((w) => w.length > 2) ?? ch.name;
+    const re = new RegExp(`\\b${first.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i');
+    if (re.test(text) || shots.some((s) => s.speaker && norm(s.speaker) === norm(ch.name))) out.push(ch);
+  }
+  return out;
+}
+
+function libPortrait(s: Settings, name: string): string | undefined {
+  try {
+    const it = findByName(listCharacters(s, 'character'), name, 'character');
+    const f = it?.portrait ? referenceFile(s, it) : undefined;
+    return f && fs.existsSync(f) ? f : undefined;
+  } catch { return undefined; }
+}
+
+function libImage(s: Settings, name: string, entity: 'character' | 'location' | 'prop'): string | undefined {
+  try { const it = findByName(listCharacters(s, entity), name, entity); return it ? referenceFile(s, it) : undefined; } catch { return undefined; }
+}
+
+function projectEntityImage(p: Project, projectDir: string, name: string, entity: 'location' | 'prop'): string | undefined {
+  const pc = (p.characters ?? []).find((x) => x.entity === entity && norm(x.name) === norm(name));
+  if (!pc) return undefined;
+  const folder = entity === 'location' ? 'locations' : 'props';
+  return ['.png', '.jpg', '.jpeg', '.webp'].map((e) => path.join(projectDir, 'assets', 'user', folder, `${pc.id}${e}`)).find((f) => fs.existsSync(f));
+}
+
+/** Painel de composição: arquivo anexado citado na cena (página da HQ / quadro do storyboard). */
+function panelFile(p: Project, projectDir: string, scene: Pick<Scene, 'panel' | 'userMedia'>): string | undefined {
+  const want = (scene.panel ?? scene.userMedia ?? '').trim();
+  if (!want) return undefined;
+  const a = (p.attachments ?? []).find((x) => x.kind === 'image' && (x.file === want || path.basename(x.file) === path.basename(want)));
+  const f = a ? attachmentPath(projectDir, a) : path.isAbsolute(want) ? want : path.join(projectDir, 'assets', 'user', want);
+  return f && fs.existsSync(f) && IMG.test(f) ? f : undefined;
+}
+
+/** Semente fixa: o projeto (seed) vence; histórias usam defaults.storySeed (padrão 1916624739); o resto, 0 (aleatória). */
+export const STORY_SEED = 1916624739;
+export function isStoryProject(p: Pick<Project, 'skill' | 'skillId' | 'routeId' | 'route'>): boolean {
+  return /quadrinho|hist[oó]ria|novel|drama|dorama|story|comic|storyboard/i.test(`${p.skillId ?? p.skill?.id ?? ''} ${p.routeId ?? p.route?.id ?? ''}`);
+}
+export function projectSeed(p: Project, s: Settings): number {
+  const own = Number((p as { seed?: number }).seed);
+  if (Number.isFinite(own) && own > 0) return own % 2147483647;
+  if (!isStoryProject(p)) return 0;
+  const d = Number(s.defaults?.storySeed);
+  return (Number.isFinite(d) && d > 0 ? d : STORY_SEED) % 2147483647;
+}
+
+/**
+ * Placar da fala gerada no clipe × roteiro (0–1). Tolerante a números por extenso, siglas, "pro/para" e palavras com
+ * 1–2 letras trocadas; reprova fala muda, palavras faltando, fala a mais e fim cortado (última palavra de 3+ letras).
+ */
+export function speechScore(heard: string, expected: string): { score: number; why: string } {
+  const U = ['zero', 'um', 'dois', 'tres', 'quatro', 'cinco', 'seis', 'sete', 'oito', 'nove', 'dez', 'onze', 'doze', 'treze', 'quatorze', 'quinze', 'dezesseis', 'dezessete', 'dezoito', 'dezenove'];
+  const D = ['', '', 'vinte', 'trinta', 'quarenta', 'cinquenta', 'sessenta', 'setenta', 'oitenta', 'noventa'];
+  const C = ['', 'cento', 'duzentos', 'trezentos', 'quatrocentos', 'quinhentos', 'seiscentos', 'setecentos', 'oitocentos', 'novecentos'];
+  const num = (t: string) => t.replace(/\b\d{1,3}\b/g, (d) => { const x = +d; if (x === 100) return 'cem'; const c = Math.floor(x / 100), r = x % 100; const rr = r < 20 ? (r || !c ? U[r]! : '') : D[Math.floor(r / 10)]! + (r % 10 ? ` e ${U[r % 10]}` : ''); return [c ? C[c] : '', rr].filter(Boolean).join(' e '); });
+  const SYN: Record<string, string> = { pro: 'para', pra: 'para', pros: 'para', pras: 'para', ta: 'esta', to: 'estou', ce: 'voce', vc: 'voce', num: 'em', numa: 'em', no: 'em', na: 'em' };
+  const n = (t: string) => num(String(t ?? '')).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/\b([a-z])\.(?=[a-z]\.?)/g, '$1').replace(/[^a-z0-9 ]+/g, ' ').split(/\s+/).filter(Boolean).map((w) => SYN[w] ?? w);
+  const lev = (a: string, b: string) => { const d = Array.from({ length: b.length + 1 }, (_, i) => i); for (let i = 1; i <= a.length; i++) { let p = d[0]!; d[0] = i; for (let j = 1; j <= b.length; j++) { const q = d[j]!; d[j] = Math.min(d[j]! + 1, d[j - 1]! + 1, p + (a[i - 1] === b[j - 1] ? 0 : 1)); p = q; } } return d[b.length]!; };
+  const near = (a: string, b: string) => a === b || (a.length > 3 && b.length > 3 && (a.startsWith(b.slice(0, 4)) || b.startsWith(a.slice(0, 4)))) || (a.length > 4 && b.length > 4 && lev(a, b) <= Math.max(1, Math.floor(Math.min(a.length, b.length) / 4)));
+  const exp = n(expected), got = n(heard);
+  if (!exp.length) return { score: 1, why: '' };
+  if (!got.length) return { score: 0, why: 'clipe mudo' };
+  const bag = new Map<string, number>(); for (const w of got) bag.set(w, (bag.get(w) ?? 0) + 1);
+  let hit = 0, lastOk = false, lastIdx = exp.length - 1;
+  while (lastIdx > 0 && exp[lastIdx]!.length < 3) lastIdx--;
+  exp.forEach((w, i) => {
+    let ok = false;
+    if (bag.get(w)) { bag.set(w, bag.get(w)! - 1); ok = true; }
+    else { const k = [...bag.keys()].find((g) => bag.get(g)! > 0 && near(w, g)); if (k) { bag.set(k, bag.get(k)! - 1); ok = true; } }
+    if (ok) hit++;
+    if (i === lastIdx) lastOk = ok;
+  });
+  const cover = hit / exp.length;
+  const extra = Math.max(0, got.length / exp.length - 1.2);
+  let score = Math.max(0, cover - extra * 0.6);
+  if (!lastOk && exp.length >= 3) score = Math.min(0.7, score);
+  const why = !lastOk && exp.length >= 3 ? `fim da fala cortado (${Math.round(cover * 100)}% da fala)` : cover < 0.8 ? `faltaram palavras (${Math.round(cover * 100)}% da fala)` : extra > 0 ? `falou a mais (${got.length} palavras para ${exp.length})` : '';
+  return { score, why };
+}
+
+export interface Ref2vRefs { pictures: RefPicture[]; files: string[]; wardrobe: string; ages: Array<{ name: string; age: string }> }
+
+/** Referências de UMA cena, na ordem: personagens em quadro, cenário, objetos e o painel de composição (máx. 9). */
+export function ref2vPictures(s: Settings, p: Project, projectDir: string, scene: Scene): Ref2vRefs {
+  const pictures: RefPicture[] = []; const files: string[] = [];
+  const cast = castInShots(projectDir, scene).slice(0, 4);
+  for (const ch of cast) {
+    /* retrato ÚNICO primeiro (gerado pela etapa de referências); a foto anexada pode ser uma folha de várias vistas (clones) */
+    const f = [portraitFile(projectDir, ch.name)].find((x) => fs.existsSync(x)) ?? libPortrait(s, ch.name) ?? characterPhoto(p, projectDir, ch.name) ?? libImage(s, ch.name, 'character');
+    if (!f || !fs.existsSync(f)) continue;
+    pictures.push({ role: 'character', name: ch.name, retention: 'fully_preserved', note: 'face, hair, body and outfit; this single figure appears only once in the video, never duplicated' });
+    files.push(f);
+  }
+  if (scene.location) {
+    const f = projectEntityImage(p, projectDir, scene.location, 'location') ?? libImage(s, scene.location, 'location');
+    if (f) { pictures.push({ role: 'location', name: scene.location, retention: 'attribute_transfer' }); files.push(f); }
+  }
+  for (const pr of (scene.props ?? []).slice(0, 2)) {
+    const f = projectEntityImage(p, projectDir, pr, 'prop') ?? libImage(s, pr, 'prop');
+    if (f) { pictures.push({ role: 'prop', name: pr, retention: 'attribute_transfer' }); files.push(f); }
+  }
+  const pf = panelFile(p, projectDir, scene);
+  if (pf && files.length < 9) { pictures.push({ role: 'panel', name: scene.panelNote ?? 'panel', retention: 'partially_preserved' }); files.push(pf); }
+  const wardrobe = cast.map((ch) => {
+    const w = ch.look.split(/,\s*|;\s*/).filter((x) => WARDROBE.test(x)).map((x) => x.trim().replace(/\.$/, ''));
+    return w.length ? `${ch.name} wears ${w.join(', ')}` : '';
+  }).filter(Boolean).join('; ');
+  const ages = cast.filter((ch) => ch.age).map((ch) => ({ name: ch.name, age: String(ch.age) }));
+  return { pictures, files, wardrobe, ages };
+}

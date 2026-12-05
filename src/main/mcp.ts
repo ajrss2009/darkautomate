@@ -5,6 +5,8 @@ import { randomUUID } from 'node:crypto';
 import type { Project, Settings } from '../shared/types';
 import * as lib from './library';
 import * as ops from './ops';
+import * as attachments from './attachments';
+import * as chars from './characters';
 import { installPluginUrl, listPlugins, pluginPrompt } from './plugins';
 import { createProject, projectsDir } from './settings';
 import { detectHarnessAsync, listHarnessModels } from './harness';
@@ -72,6 +74,8 @@ export const MCP_TOOLS: McpTool[] = [
       plugins: arr('ids de plugins (formato Claude) aplicados ao projeto', { type: 'string' }),
       sceneConcurrency: num('cenas em paralelo (1–8)'),
       maxProductionMin: num('tempo máximo de execução em minutos (0 = sem limite)'),
+      attachments: arr('arquivos anexados ao projeto: {path, use: scene|reference|character|music, character?, note?} — páginas de HQ e quadros de storyboard usam "scene"', { type: 'object' }),
+      libraryItems: arr('itens da biblioteca a criar/atualizar antes de rodar: {name, entity: character|location|prop, look, kind?, sheet? (folha de personagem do usuário)}', { type: 'object' }),
     }, ['name', 'idea']),
   },
   {
@@ -229,7 +233,34 @@ export function createMcpServer(deps: McpDeps) {
           sceneConcurrency: typeof args.sceneConcurrency === 'number' ? args.sceneConcurrency : undefined,
           maxProductionMin: typeof args.maxProductionMin === 'number' ? args.maxProductionMin : undefined,
         });
-        return text(`projeto criado: ${p.id}\n${JSON.stringify({ id: p.id, name: p.name, routeId: p.routeId, skillId: p.skillId, aspect: p.aspect, durationSec: p.targetDurationSec }, null, 1)}`);
+        /* anexos (páginas de HQ, quadros de storyboard, folhas de personagem) e itens da biblioteca com folha */
+        const notes: string[] = [];
+        if (Array.isArray(args.libraryItems)) {
+          for (const raw of args.libraryItems as Array<Record<string, unknown>>) {
+            try {
+              const nm = String(raw.name ?? '').trim(); if (!nm) continue;
+              const entity = raw.entity === 'location' || raw.entity === 'prop' ? raw.entity : 'character';
+              const found = chars.findByName(chars.listCharacters(s, entity), nm, entity);
+              const it = found ?? chars.saveCharacter(s, { name: nm, look: String(raw.look ?? ''), entity, kind: raw.kind === 'cartoon' || raw.kind === 'animal' ? raw.kind : entity === 'character' ? 'pessoa' : 'outro', tags: ['mcp', p.id] });
+              const sheet = typeof raw.sheet === 'string' ? raw.sheet : '';
+              if (sheet && fs.existsSync(sheet)) chars.addCharacterImage(s, it.id, sheet, 'sheet');
+              notes.push(`biblioteca: ${nm}${sheet ? ' (com folha)' : ''}`);
+            } catch (e) { notes.push(`biblioteca: ${String(raw.name)} falhou (${(e as Error).message})`); }
+          }
+        }
+        if (Array.isArray(args.attachments) && args.attachments.length) {
+          const dir = path.join(projectsDir(s), p.id);
+          const items = (args.attachments as Array<Record<string, unknown>>).filter((a) => typeof a.path === 'string' && fs.existsSync(a.path as string));
+          const added = attachments.addAttachments(p, dir, items.map((a) => String(a.path)));
+          added.forEach((a, i) => {
+            const src = items[i]!;
+            const use = src.use === 'character' || src.use === 'reference' || src.use === 'music' ? src.use : 'scene';
+            attachments.updateAttachment(p, a.file, { use, ...(typeof src.character === 'string' ? { character: src.character } : {}), ...(typeof src.note === 'string' ? { note: src.note } : {}) });
+          });
+          ops.saveProjectFile(s, p);
+          notes.push(`${added.length} anexo(s)`);
+        }
+        return text(`projeto criado: ${p.id}${notes.length ? ` (${notes.join('; ')})` : ''}\n${JSON.stringify({ id: p.id, name: p.name, routeId: p.routeId, skillId: p.skillId, aspect: p.aspect, durationSec: p.targetDurationSec }, null, 1)}`);
       }
       case 'filmforge_run': {
         const id = need('projectId');
