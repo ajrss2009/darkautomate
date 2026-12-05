@@ -1,0 +1,485 @@
+{
+  "id": "drama-ue59-metahuman",
+  "name": "Drama UE 5.9 — MetaHuman + Sequencer (rosto pelo áudio, corpo por IA)",
+  "description": "RASCUNHO DE ESPECIFICAÇÃO (ainda não implementado): o harness escreve roteiro, bíblia, cenários, plano de cenas e a especificação da sequência; o app gera as falas e o Unreal Engine 5.9 monta a Level Sequence, anima (MetaHuman Animator pelo áudio + AnimGenOffline/Kimodo por texto) e renderiza no Movie Render Queue.",
+  "videoTypes": [
+    "custom"
+  ],
+  "status": "spec",
+  "requires": {
+    "unreal": ">=5.9",
+    "degradedFrom": "5.8",
+    "plugins": [
+      "PythonScriptPlugin",
+      "MovieRenderPipeline",
+      "MetaHuman",
+      "MetaHumanAnimator",
+      "AnimGenOffline",
+      "Kimodo",
+      "UnrealMCP"
+    ]
+  },
+  "steps": [
+    {
+      "id": "script",
+      "kind": "script",
+      "label": "Roteiro: premissa, conflito, virada e gancho",
+      "scope": "project",
+      "dependsOn": [],
+      "enabled": true,
+      "params": {},
+      "retry": {
+        "max": 2,
+        "backoffMs": 1500
+      },
+      "timeoutSec": 1800,
+      "bindings": [
+        {
+          "type": "harness",
+          "harness": "antigravity",
+          "model": "gemini-4-hydrogen-medium"
+        },
+        {
+          "type": "harness",
+          "harness": "auto"
+        }
+      ]
+    },
+    {
+      "id": "bible",
+      "kind": "asset_design",
+      "label": "Bíblia: elenco (aparência, roupa com cores, preset MetaHuman) e vozes",
+      "scope": "project",
+      "dependsOn": [
+        "script"
+      ],
+      "enabled": true,
+      "params": {},
+      "retry": {
+        "max": 2,
+        "backoffMs": 1500
+      },
+      "timeoutSec": 1800,
+      "bindings": [
+        {
+          "type": "harness",
+          "harness": "antigravity",
+          "model": "gemini-4-hydrogen-medium"
+        },
+        {
+          "type": "harness",
+          "harness": "auto"
+        }
+      ]
+    },
+    {
+      "id": "sets",
+      "kind": "asset_design",
+      "label": "Cenários (mapa do Unreal, luz, marcações) e objetos",
+      "scope": "project",
+      "dependsOn": [
+        "bible"
+      ],
+      "enabled": true,
+      "params": {},
+      "retry": {
+        "max": 2,
+        "backoffMs": 1500
+      },
+      "timeoutSec": 1800,
+      "bindings": [
+        {
+          "type": "harness",
+          "harness": "antigravity",
+          "model": "gemini-4-hydrogen-medium"
+        },
+        {
+          "type": "harness",
+          "harness": "auto"
+        }
+      ]
+    },
+    {
+      "id": "ue_cast",
+      "kind": "ue_assets",
+      "label": "Elenco 3D: MetaHumans da Biblioteca (cria/atualiza pelo MetaHuman Creator via Python) + mapas",
+      "scope": "project",
+      "dependsOn": [
+        "bible",
+        "sets"
+      ],
+      "enabled": true,
+      "params": {
+        "createMissing": true,
+        "saveToLibrary": true
+      },
+      "retry": {
+        "max": 1,
+        "backoffMs": 5000
+      },
+      "timeoutSec": 3600,
+      "bindings": [
+        {
+          "type": "unreal",
+          "tool": "ensure-cast"
+        }
+      ]
+    },
+    {
+      "id": "scene_plan",
+      "kind": "scene_plan",
+      "label": "Decupagem: cenas de 2 a 12 s com planos (shots)",
+      "scope": "project",
+      "dependsOn": [
+        "script",
+        "bible",
+        "sets"
+      ],
+      "enabled": true,
+      "params": {},
+      "retry": {
+        "max": 2,
+        "backoffMs": 1500
+      },
+      "timeoutSec": 1800,
+      "bindings": [
+        {
+          "type": "harness",
+          "harness": "antigravity",
+          "model": "gemini-4-hydrogen-medium"
+        },
+        {
+          "type": "harness",
+          "harness": "auto"
+        }
+      ]
+    },
+    {
+      "id": "voices",
+      "kind": "narration",
+      "label": "Falas (uma por plano): voz de referência da Biblioteca ou TTS",
+      "scope": "scene",
+      "dependsOn": [
+        "scene_plan"
+      ],
+      "enabled": true,
+      "params": {
+        "perLine": true,
+        "voiceRefs": true
+      },
+      "retry": {
+        "max": 2,
+        "backoffMs": 3000
+      },
+      "timeoutSec": 1200,
+      "bindings": [
+        {
+          "type": "comfyui",
+          "server": "local",
+          "workflow": "omnivoice-clone-tts.json"
+        },
+        {
+          "type": "wan2gp",
+          "template": "wan2gp-tts-chatterbox.json"
+        },
+        {
+          "type": "wan2gp",
+          "template": "wan2gp-tts.json"
+        }
+      ]
+    },
+    {
+      "id": "ue_spec",
+      "kind": "ue_spec",
+      "label": "Especificação da sequência (JSON): câmeras, marcas, olhar, ação do corpo, trajetórias",
+      "scope": "project",
+      "dependsOn": [
+        "scene_plan",
+        "ue_cast"
+      ],
+      "enabled": true,
+      "params": {
+        "schema": "ue-spec@1"
+      },
+      "retry": {
+        "max": 2,
+        "backoffMs": 1500
+      },
+      "timeoutSec": 1800,
+      "bindings": [
+        {
+          "type": "harness",
+          "harness": "antigravity",
+          "model": "gemini-4-hydrogen-medium"
+        },
+        {
+          "type": "harness",
+          "harness": "auto"
+        }
+      ]
+    },
+    {
+      "id": "ue_build",
+      "kind": "ue_sequence",
+      "label": "Level Sequence: atores nas marcas, CineCameras, Camera Cuts, áudio das falas",
+      "scope": "scene",
+      "dependsOn": [
+        "ue_spec",
+        "voices"
+      ],
+      "enabled": true,
+      "params": {
+        "fps": 24,
+        "resolution": [
+          1920,
+          1080
+        ]
+      },
+      "retry": {
+        "max": 1,
+        "backoffMs": 3000
+      },
+      "timeoutSec": 1800,
+      "bindings": [
+        {
+          "type": "unreal",
+          "tool": "build-sequence"
+        }
+      ]
+    },
+    {
+      "id": "ue_face",
+      "kind": "ue_animation",
+      "label": "Rosto: MetaHuman Animator pelo áudio (lip sync + emoção + piscadas)",
+      "scope": "scene",
+      "dependsOn": [
+        "ue_build"
+      ],
+      "enabled": true,
+      "params": {
+        "mode": "offline",
+        "emotion": "auto"
+      },
+      "retry": {
+        "max": 1,
+        "backoffMs": 3000
+      },
+      "timeoutSec": 2400,
+      "bindings": [
+        {
+          "type": "unreal",
+          "tool": "animate-face"
+        }
+      ]
+    },
+    {
+      "id": "ue_body",
+      "kind": "ue_animation",
+      "label": "Corpo: AnimGenOffline + Kimodo (texto, trajetória, poses-chave)",
+      "scope": "scene",
+      "dependsOn": [
+        "ue_build"
+      ],
+      "enabled": true,
+      "params": {
+        "generator": "kimodo",
+        "fallback": "anim-library"
+      },
+      "retry": {
+        "max": 1,
+        "backoffMs": 3000
+      },
+      "timeoutSec": 3600,
+      "bindings": [
+        {
+          "type": "unreal",
+          "tool": "animate-body"
+        },
+        {
+          "type": "unreal",
+          "tool": "animate-body-library"
+        }
+      ]
+    },
+    {
+      "id": "ue_render",
+      "kind": "video",
+      "label": "Render: Movie Render Queue (linha de comando) → clipe da cena",
+      "scope": "scene",
+      "dependsOn": [
+        "ue_face",
+        "ue_body"
+      ],
+      "enabled": true,
+      "params": {
+        "preset": "drama-hq",
+        "antiAliasingSamples": 8,
+        "motionBlur": true,
+        "format": "mp4"
+      },
+      "retry": {
+        "max": 1,
+        "backoffMs": 5000
+      },
+      "timeoutSec": 7200,
+      "bindings": [
+        {
+          "type": "unreal",
+          "tool": "render"
+        }
+      ]
+    },
+    {
+      "id": "subtitles",
+      "kind": "subtitles",
+      "label": "Legendas grandes da fala",
+      "scope": "project",
+      "dependsOn": [
+        "ue_render"
+      ],
+      "enabled": true,
+      "params": {},
+      "retry": {
+        "max": 1,
+        "backoffMs": 1000
+      },
+      "timeoutSec": 600,
+      "bindings": [
+        {
+          "type": "builtin",
+          "tool": "subtitles"
+        }
+      ]
+    },
+    {
+      "id": "music",
+      "kind": "music",
+      "label": "Trilha emocional discreta",
+      "scope": "project",
+      "dependsOn": [
+        "scene_plan"
+      ],
+      "enabled": true,
+      "params": {},
+      "retry": {
+        "max": 1,
+        "backoffMs": 3000
+      },
+      "timeoutSec": 1800,
+      "optional": true,
+      "bindings": [
+        {
+          "type": "wan2gp",
+          "template": "wan2gp-music-ace.json"
+        },
+        {
+          "type": "builtin",
+          "tool": "music-code"
+        }
+      ]
+    },
+    {
+      "id": "edit",
+      "kind": "edit",
+      "label": "Montagem (corte seco, -14 LUFS)",
+      "scope": "project",
+      "dependsOn": [
+        "ue_render",
+        "subtitles",
+        "music"
+      ],
+      "enabled": true,
+      "params": {},
+      "retry": {
+        "max": 1,
+        "backoffMs": 1000
+      },
+      "timeoutSec": 1800,
+      "bindings": [
+        {
+          "type": "builtin",
+          "tool": "assemble"
+        }
+      ]
+    },
+    {
+      "id": "review",
+      "kind": "review",
+      "label": "Revisão: câmera, eixo, olhar, lip sync, pés, interpenetração → ue_fixes",
+      "scope": "project",
+      "dependsOn": [
+        "edit"
+      ],
+      "enabled": true,
+      "params": {
+        "emitUeFixes": true,
+        "maxFixRounds": 2
+      },
+      "retry": {
+        "max": 1,
+        "backoffMs": 1500
+      },
+      "timeoutSec": 1800,
+      "bindings": [
+        {
+          "type": "harness",
+          "harness": "antigravity",
+          "model": "gemini-4-hydrogen-medium"
+        },
+        {
+          "type": "harness",
+          "harness": "auto"
+        }
+      ]
+    },
+    {
+      "id": "metadata",
+      "kind": "metadata",
+      "label": "Título, descrição e tags",
+      "scope": "project",
+      "dependsOn": [
+        "edit"
+      ],
+      "enabled": true,
+      "params": {},
+      "retry": {
+        "max": 1,
+        "backoffMs": 1500
+      },
+      "timeoutSec": 900,
+      "bindings": [
+        {
+          "type": "harness",
+          "harness": "antigravity",
+          "model": "gemini-4-hydrogen-low"
+        },
+        {
+          "type": "harness",
+          "harness": "auto"
+        }
+      ]
+    },
+    {
+      "id": "thumbnail",
+      "kind": "thumbnail",
+      "label": "Thumbnail (quadro real do render + texto)",
+      "scope": "project",
+      "dependsOn": [
+        "edit"
+      ],
+      "enabled": true,
+      "params": {},
+      "retry": {
+        "max": 1,
+        "backoffMs": 1500
+      },
+      "timeoutSec": 900,
+      "bindings": [
+        {
+          "type": "builtin",
+          "tool": "frame-thumbnail"
+        }
+      ]
+    }
+  ]
+}
