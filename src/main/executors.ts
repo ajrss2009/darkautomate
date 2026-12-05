@@ -2591,7 +2591,7 @@ const builtinExec = (o: ExecutorOptions): Executor => async (c) => {
     if ((c.project.subtitleStyle?.burn || c.project.subtitles === 'burn') && c.project.subtitles !== 'off' && c.project.subtitles !== 'srt' && fs.existsSync(srt)) {
       const tmp = path.join(c.outDir, 'final.subs.mp4'), ass = srt.replace(/\.srt$/i, '.ass');
       if (fs.existsSync(ass)) await ff.burnAss(c.settings.ffmpeg, final, ass, tmp, c.signal);
-      else await ff.burnSubtitles(c.settings.ffmpeg, final, srt, c.project.subtitleStyle, tmp, c.signal);
+      else await ff.burnSubtitles(c.settings.ffmpeg, final, srt, c.project.subtitleStyle ?? { burn: true, position: 'bottom', size: 46, color: '#ffffff', box: true }, tmp, c.signal);
       try { fs.renameSync(tmp, final); }
       catch { fs.copyFileSync(tmp, final); fs.rmSync(tmp, { force: true }); }
       c.log('legendas gravadas no vídeo');
