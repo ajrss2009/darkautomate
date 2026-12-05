@@ -148,6 +148,8 @@ export function buildRef2vPrompt(spec: H3SceneSpec): string {
   if (pics.some((p) => p.role === 'character')) head.push('Each character appears exactly once in the whole video and never more than once in the same frame: no duplicates, twins, clones, mirrored copies or extra people who were not described, and no photos, paintings or reflections showing the characters.');
   /* nomes das referências são rótulos internos: o modelo imprimia "JORNAL DO DIA SEGUINTE" como manchete */
   if (pics.some((p) => p.role !== 'character')) head.push('Picture names are internal labels only and never appear as printed or written text in the video.');
+  /* pseudo-texto em capas, papéis e placas ('Cadenoao') também reprova a cena */
+  head.push('No readable text, letters, numbers or pseudo-text anywhere in the image: blank covers, blank papers, blank signs and screens.');
   /* voz de referência (opcional): o timbre vem do áudio, a fala continua sendo a do roteiro */
   for (const v of spec.voices ?? []) head.push(`<Audio ${v.audio}> is only the voice-timbre reference for ${v.name}: copy the voice, never the words or the background sound of the audio.`);
   if (spec.identities?.length) head.push(sentence(`Identity stays exactly the same in every shot: ${spec.identities.map((x) => `${x.name} is ${flat(x.look)}`).join('; ')}`));
