@@ -172,6 +172,10 @@ Qualidade calibrada por três dramas verticais de referência, analisados segund
 - **Semente fixa** para todas as histórias (`defaults.storySeed`, padrão 1916624739); novas tomadas usam semente+1 e semente+2 quando a fala sai incompleta.
 - **Nichos e ângulos para dramas** na tela Novo projeto (`src/shared/drama-niches.ts`): rural/fé, thriller/máfia, lobisomem/vampiro, romance LGBTQ+, com 7 ângulos de hook e cliffhanger.
 - **MCP**: `filmforge_create_project` aceita `attachments` (páginas, quadros, folhas) e `libraryItems` (personagens com folha e aparência).
+- **Identidade protegida**: referência idêntica à de outro item da biblioteca é rejeitada (o Flow às vezes devolvia uma mídia antiga); personagem da bíblia com o mesmo nome de um item de outro projeto mas outra aparência (idade/rosto) vira item novo; o retrato do item ligado ao projeto vence item homônimo; idade lida da aparência ("22-year-old") entra no prompt.
+- **Referências no Z-Image**: prompt positivo de figura única, sem citar folha (evita mini-folhas com rostos extras); pasta de trabalho no temp do sistema (o OneDrive travava arquivos); Flow travado cai para a próxima opção em 7 min.
+- **Fala e prompt**: cena com fala densa demais (> 2,7 palavras/s) é alongada até 10 s; a frase anti-clone também proíbe fotos/quadros/reflexos dos personagens; nomes das referências nunca aparecem impressos no vídeo.
+- **Legendas**: projeto com `subtitles: "burn"` grava a legenda no vídeo; quebra de linha do .ass corrigida.
 
 ## Manual completo
 
