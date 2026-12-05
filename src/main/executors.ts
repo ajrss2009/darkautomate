@@ -2703,7 +2703,7 @@ const builtinExec = (o: ExecutorOptions): Executor => async (c) => {
     /* Masterização YouTube: -14 LUFS, true peak -1 dB. */
     try {
       const norm = path.join(c.outDir, 'final.norm.mp4');
-      await ff.run(c.settings.ffmpeg, ['-y', '-i', final, '-c:v', 'copy', '-af', `loudnorm=I=${Math.min(-8, Math.max(-30, Number((c.step.params as Record<string, unknown> | undefined)?.['lufs'] ?? -14) || -14))}:TP=-1.5:LRA=11,alimiter=limit=0.84:level=false,aresample=48000,atrim=duration=${timeline.total.toFixed(6)}`, '-ar', '48000', '-ac', '2', '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', norm], c.signal);
+      await ff.run(c.settings.ffmpeg, ['-y', '-i', final, '-c:v', 'copy', '-af', `loudnorm=I=${Math.min(-8, Math.max(-30, Number((c.step.params as Record<string, unknown> | undefined)?.['lufs'] ?? -14) || -14))}:TP=-1.5:LRA=11,alimiter=limit=0.88:level=false,aresample=48000,atrim=duration=${timeline.total.toFixed(6)}`, '-ar', '48000', '-ac', '2', '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', norm], c.signal);
       try { fs.renameSync(norm, final); }
       catch { fs.copyFileSync(norm, final); fs.rmSync(norm, { force: true }); }
       c.log('áudio masterizado para -14 LUFS (YouTube)');
