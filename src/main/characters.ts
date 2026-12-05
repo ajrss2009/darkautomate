@@ -349,7 +349,7 @@ export async function generateReferenceImage(s: Settings, executors: Partial<Rec
   const project = { id: `ref-${id}`, name: c.name, idea: prompt, videoType: 'custom', aspect: entityOf(c) === 'character' ? '9:16' : '16:9', targetDurationSec: 8, language: 'pt-BR', quality: 'standard', memories: [], scenes: [], attachments, createdAt: new Date().toISOString() } as unknown as Project;
   const scene = { id: 'r01', index: 1, title: c.name, narration: '', visualIntent: prompt, kind: 'image', durationSec: 4, status: {}, artifacts: {} } as Project['scenes'][number];
   project.scenes = [scene];
-  const step: RouteStep = { id: 'image', kind: 'image', label: 'referência única', scope: 'scene', dependsOn: [], enabled: true, params: {}, retry: { max: 1, backoffMs: 0 }, timeoutSec: 900, bindings: [binding] };
+  const step: RouteStep = { id: 'image', kind: 'image', label: 'referência única', scope: 'scene', dependsOn: [], enabled: true, params: {}, retry: { max: 1, backoffMs: 0 }, timeoutSec: 420, bindings: [binding] };
   const ac = new AbortController(); const timer = setTimeout(() => ac.abort(), 900_000);
   try {
     log(`referência de ${c.name}${sheet ? ' (a partir da folha)' : ''}…`);
