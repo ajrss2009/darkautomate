@@ -1,5 +1,6 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import * as os from 'node:os';
 import type { Attachment, Binding, CastMember, CharacterVariant, LibraryCharacter, LibraryEntity, Project, ProjectCharacter, RouteStep, Scene, Settings } from '../shared/types';
 import { normalizeRig, saveRigFile, stageRig, type Rig } from './rig';
 import type { Executor } from './engine';
@@ -292,7 +293,7 @@ export async function generateCharacterSheet(s: Settings, executors: Partial<Rec
   if (variantId && !variant) throw new Error('variação não encontrada');
   const exec = executors[binding.type];
   if (!exec || !['comfyui', 'wan2gp', 'api', 'flow'].includes(binding.type)) throw new Error('a folha é gerada com ComfyUI, Wan2GP, API de imagem ou Google Flow');
-  const dir = path.join(charDir(s, id), 'gen', String(Date.now()));
+  const dir = path.join(os.tmpdir(), 'filmforge-ref', `${id}-${Date.now()}`); /* fora do OneDrive: a sincronização travava arquivos (EPERM) */
   fs.mkdirSync(dir, { recursive: true });
   const prompt = sheetPrompt(c, '', variant);
   const project = { id: `char-${id}`, name: c.name, idea: prompt, videoType: 'custom', aspect: '16:9', targetDurationSec: 8, language: 'pt-BR', quality: 'standard', memories: [], scenes: [], createdAt: new Date().toISOString() } as unknown as Project;
@@ -334,7 +335,7 @@ export async function generateReferenceImage(s: Settings, executors: Partial<Rec
   const c = getCharacter(s, id);
   const exec = executors[binding.type];
   if (!exec || !['comfyui', 'wan2gp', 'api', 'flow'].includes(binding.type)) throw new Error('a referência é gerada com ComfyUI, Wan2GP, API de imagem ou Google Flow');
-  const dir = path.join(charDir(s, id), 'gen', String(Date.now()));
+  const dir = path.join(os.tmpdir(), 'filmforge-ref', `${id}-${Date.now()}`); /* fora do OneDrive: a sincronização travava arquivos (EPERM) */
   fs.mkdirSync(path.join(dir, 'assets', 'user'), { recursive: true });
   const sheet = entityOf(c) === 'character' ? charFile(s, c, c.sheet) : undefined;
   const prompt = referencePrompt(c, style, !!sheet);
