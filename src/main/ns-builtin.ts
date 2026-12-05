@@ -308,7 +308,7 @@ export const NS_ROUTES = [
         "timeoutSec": 2400,
         "id": "video",
         "kind": "video",
-        "label": "Clipe com fala — MiniMax H3 Taomate ref2v (ComfyUI)",
+        "label": "Clipe com fala — MiniMax H3 Taomate ref2v (ComfyUI); reservas: elenco, Wan2GP H3, API MiniMax H3, API muse.ai",
         "scope": "scene",
         "onlySceneKinds": [
           "video"
@@ -324,6 +324,20 @@ export const NS_ROUTES = [
             "type": "comfyui",
             "server": "local",
             "workflow": "minimax-h3-taomate-ref2va-elenco.json"
+          },
+          {
+            "type": "wan2gp",
+            "template": "wan2gp-h3-ref2va-hyperflow.json"
+          },
+          {
+            "type": "api",
+            "provider": "snapgen",
+            "model": "minimax-h3_standard"
+          },
+          {
+            "type": "api",
+            "provider": "snapgen",
+            "model": "muse-ai-video"
           }
         ]
       },
