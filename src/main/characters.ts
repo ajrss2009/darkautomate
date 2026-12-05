@@ -1,6 +1,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as os from 'node:os';
+import { createHash } from 'node:crypto';
 import type { Attachment, Binding, CastMember, CharacterVariant, LibraryCharacter, LibraryEntity, Project, ProjectCharacter, RouteStep, Scene, Settings } from '../shared/types';
 import { normalizeRig, saveRigFile, stageRig, type Rig } from './rig';
 import type { Executor } from './engine';
@@ -236,6 +237,33 @@ export function removeCharacterModel(s: Settings, id: string, name: string): Lib
 }
 
 export function deleteCharacter(s: Settings, id: string): void { fs.rmSync(charDir(s, id), { recursive: true, force: true }); }
+
+/**
+ * A referência que vai de fato para o vídeo (ex.: vista de frente recortada da folha do usuário) vira o RETRATO e a
+ * CAPA do item — é o que aparece para escolher na Biblioteca. O retrato anterior não é apagado: vai para as imagens
+ * extras do item. Mesma imagem de antes: nada muda.
+ */
+export function adoptReferencePortrait(s: Settings, id: string, file: string): LibraryCharacter | undefined {
+  if (!IMG.test(file) || !fs.existsSync(file)) return undefined;
+  const c = getCharacter(s, id);
+  const sha = (f: string) => createHash('sha1').update(fs.readFileSync(f)).digest('hex');
+  const cur = charFile(s, c, c.portrait);
+  const h = sha(file);
+  if (cur && fs.existsSync(cur) && sha(cur) === h) {
+    if (c.thumb !== c.portrait) { c.thumb = c.portrait; fs.writeFileSync(path.join(charDir(s, id), 'character.json'), JSON.stringify(c, null, 2)); }
+    return c;
+  }
+  if (cur && fs.existsSync(cur)) {
+    const keep = `extra-${Date.now()}${path.extname(cur).toLowerCase()}`;
+    fs.copyFileSync(cur, path.join(charDir(s, id), keep));
+    c.images = [...(c.images ?? []), keep].slice(-12);
+    fs.writeFileSync(path.join(charDir(s, id), 'character.json'), JSON.stringify(c, null, 2));
+  }
+  const out = addCharacterImage(s, id, file, 'portrait');
+  out.thumb = out.portrait;
+  fs.writeFileSync(path.join(charDir(s, id), 'character.json'), JSON.stringify(out, null, 2));
+  return out;
+}
 
 /** Copia um áudio de VOZ de referência (opcional) para a pasta do item e grava em voice.refAudio. */
 export function setCharacterVoiceRef(s: Settings, id: string, file: string, description?: string): LibraryCharacter {

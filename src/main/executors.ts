@@ -62,6 +62,9 @@ import { editParamsFromRef } from './references';
 import { buildRef2vPrompt } from './h3-ref2v';
 import { libraryRefsTool, projectSeed, ref2vPictures, speechScore, storyStyle, voiceRefFile } from './story-refs';
 import { singleViewOf } from './sheet-crop';
+import * as libChars from './characters';
+/* referências já salvas na Biblioteca nesta execução (cenas em paralelo não repetem a cópia) */
+const ADOPTED = new Set<string>();
 import { clipInsertAt, insertProductClip, productClipInfoFile } from './product-clip';
 import { IMAGE_EXT, takeMedia, bankCoverage, words as mediaWords } from './media-bank';
 import { llmJson } from './editor';
@@ -1025,6 +1028,14 @@ const comfyExec = (o: ExecutorOptions): Executor => async (c) => {
       for (const [fi, f0] of refs.files.slice(0, 9 - used).entries()) {
         /* personagem: de uma folha de várias vistas vai só a vista de frente (recorte, sem gerar imagem) — evita clones */
         const f = refs.pictures[fi]?.role === 'character' ? await singleViewOf(c.settings.ffmpeg, f0, path.join(c.projectDir, 'cache', 'ref-vista-unica'), c.log) : f0;
+        /* referência direta do usuário: a imagem que vai para o H3 fica salva na Biblioteca como retrato e capa do item */
+        if (refs.pictures[fi]?.role === 'character' && (c.step.params as Record<string, unknown> | undefined)?.['refsDirect']) {
+          const pc = (c.project.characters ?? []).find((x) => x.name.trim().toUpperCase() === refs.pictures[fi]!.name.trim().toUpperCase());
+          if (pc && !ADOPTED.has(`${pc.id}|${f}`)) {
+            ADOPTED.add(`${pc.id}|${f}`);
+            try { if (libChars.adoptReferencePortrait(c.settings, pc.id, f)) c.log(`biblioteca: referência de ${pc.name} salva como retrato e capa do item`); } catch (e) { c.log(`biblioteca: referência de ${pc.name} não foi salva (${(e as Error).message.slice(0, 80)})`); }
+          }
+        }
         const up = await client.upload(f);
         const nid = String(950 + k);
         g[nid] = { class_type: 'LoadImage', inputs: { image: up } };

@@ -7,6 +7,7 @@ import * as lib from './library';
 import * as ops from './ops';
 import * as attachments from './attachments';
 import * as chars from './characters';
+import { singleViewOf } from './sheet-crop';
 import { installPluginUrl, listPlugins, pluginPrompt } from './plugins';
 import { createProject, projectsDir } from './settings';
 import { detectHarnessAsync, listHarnessModels } from './harness';
@@ -287,7 +288,12 @@ export function createMcpServer(deps: McpDeps) {
         const found = chars.findByName(chars.listCharacters(s, entity), nm, entity);
         let it = found ?? chars.saveCharacter(s, { name: nm, look: String(args.look ?? nm), entity, kind: args.kind === 'cartoon' || args.kind === 'animal' ? args.kind : entity === 'character' ? 'pessoa' : 'outro', tags: ['mcp'] });
         if (found && typeof args.look === 'string' && args.look.trim()) it = chars.saveCharacter(s, { ...found, look: args.look.trim() });
-        if (typeof args.sheet === 'string' && fs.existsSync(args.sheet)) it = chars.addCharacterImage(s, it.id, args.sheet, 'sheet');
+        if (typeof args.sheet === 'string' && fs.existsSync(args.sheet)) {
+          it = chars.addCharacterImage(s, it.id, args.sheet, 'sheet');
+          /* capa para escolher na Biblioteca: a vista de frente recortada da folha (é a mesma que vai para o H3) */
+          const front = await singleViewOf(s.ffmpeg, args.sheet, path.join(chars.charDir(s, it.id), 'gen'));
+          if (front !== args.sheet) it = chars.adoptReferencePortrait(s, it.id, front) ?? it;
+        }
         if (typeof args.voiceRef === 'string' && args.voiceRef.trim()) {
           if (!fs.existsSync(args.voiceRef)) return text(`áudio não encontrado: ${args.voiceRef}`, true);
           it = chars.setCharacterVoiceRef(s, it.id, args.voiceRef, typeof args.voice === 'string' ? args.voice : undefined);
