@@ -1071,6 +1071,28 @@ const comfyExec = (o: ExecutorOptions): Executor => async (c) => {
     const rnode = Object.entries(graph as Record<string, { class_type?: string; inputs?: Record<string, unknown> }>).find(([, n]) => n?.class_type === 'MiniMaxH3ReferenceToVideo');
     if (rnode) {
       const refs = ref2vPictures(c.settings, c.project, c.projectDir, c.scene, { direct: !!(c.step.params as Record<string, unknown> | undefined)?.['refsDirect'] });
+      /* VÍDEO-PARA-VÍDEO (clonar vídeo com o H3): o trecho do original desta cena vira <Video 1> e o 1º quadro dele, com o personagem
+         novo (Qwen Image Swap no Wan2GP), vira o quadro de abertura */
+      const v2v = !!(c.step.params as Record<string, unknown> | undefined)?.['refVideo'];
+      let v2vClip = '';
+      if (v2v && c.sceneDir) {
+        const srcAtt = (c.project.attachments ?? []).find((a) => a.kind === 'video' && fs.existsSync(attachmentPath(c.projectDir, a)));
+        if (!srcAtt) throw new Error('vídeo-para-vídeo: anexe o vídeo de origem ao projeto');
+        const idx = c.project.scenes.findIndex((s) => s.id === c.scene!.id);
+        const start = c.project.scenes.slice(0, Math.max(0, idx)).reduce((t, s) => t + (Number(s.durationSec) || 0), 0);
+        const dur = Number(vars['seconds']) || Number(c.scene.durationSec) || 5;
+        const dir = path.join(c.sceneDir, 'v2v'); fs.mkdirSync(dir, { recursive: true });
+        v2vClip = path.join(dir, 'source.mp4');
+        await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-ss', start.toFixed(3), '-i', attachmentPath(c.projectDir, srcAtt), '-t', dur.toFixed(3), '-r', '24', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18', '-c:a', 'aac', v2vClip], c.signal);
+        const first = path.join(dir, 'first-frame.png');
+        await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-i', v2vClip, '-frames:v', '1', first], c.signal);
+        const castPic = refs.files[refs.pictures.findIndex((p) => p.role === 'character')];
+        const who = refs.identities[0] ? `${refs.identities[0].name}, ${refs.identities[0].look}` : undefined;
+        const edited = await qwenSwapFrame(c, o, first, castPic ? [castPic] : [], path.join(dir, 'first-frame-edit.png'), who);
+        refs.pictures.unshift({ role: 'first_frame', name: 'opening frame', retention: 'fully_preserved' });
+        refs.files.unshift(edited);
+        c.log(`vídeo-para-vídeo: trecho ${start.toFixed(1)}–${(start + dur).toFixed(1)} s do original como <Video 1>; 1º quadro editado como abertura`);
+      }
       const inputs = (rnode[1].inputs ??= {});
       const used = Object.keys(inputs).filter((k) => /^ref_images\.ref_image_\d+$/.test(k)).length;
       const g = graph as Record<string, unknown>;
@@ -1119,8 +1141,14 @@ const comfyExec = (o: ExecutorOptions): Executor => async (c) => {
       inputs['prompt'] = buildRef2vPrompt({
         durationSec: Number(vars['seconds']) || c.scene.durationSec || 8, shots: c.scene.shots, style: storyStyle(c.project),
         setting: c.scene.setting, wardrobe: refs.wardrobe, ages: refs.ages, soundscape: c.scene.soundscape, music: 'N/A',
-        language: c.project.language, pictures: refs.pictures.slice(0, k), voices, identities: refs.identities,
+        language: c.project.language, pictures: refs.pictures.slice(0, k), voices, identities: refs.identities, sourceVideo: !!v2vClip,
       });
+      if (v2vClip) {
+        const gv = graph as Record<string, unknown>;
+        gv['990'] = { class_type: 'VHS_LoadVideoPath', inputs: { video: v2vClip, force_rate: 24, custom_width: Number(vars['width']) || 0, custom_height: Number(vars['height']) || 0, frame_load_cap: 0, skip_first_frames: 0, select_every_nth: 1 } };
+        inputs['ref_videos.ref_video_1'] = ['990', 0];
+        inputs['ref_video_audios.ref_video_audio_1'] = ['990', 2];
+      }
       /* cena sem fala: a fala de uma versão anterior da cena não pode ficar (tocava e esticava a cena na montagem) */
       if (c.sceneDir && !c.scene.shots.some((x) => x.line?.trim()) && !c.scene.narration?.trim()) {
         for (const f of ['narration.wav', 'words.json', '.from-video']) { try { fs.rmSync(path.join(c.sceneDir, 'audio', f), { force: true }); } catch { /* ignora */ } }
@@ -2832,13 +2860,13 @@ const builtinExec = (o: ExecutorOptions): Executor => async (c) => {
 /* ───────── remake de vídeo curto com o Viggle (Wan2GP) ───────── */
 
 /** Quadro editado no Wan2GP: imagem 2 = personagem novo (anexo do usuário ou Z-Image pela descrição do roteiro); Qwen Viggle Image Swap troca no quadro. */
-async function qwenSwapFrame(c: ExecContext, o: ExecutorOptions, frame: string, refs: string[]): Promise<string> {
+async function qwenSwapFrame(c: ExecContext, o: ExecutorOptions, frame: string, refs: string[], destName = 'viggle-frame-edit.png', who?: string): Promise<string> {
   const cfg = c.settings.wan2gp!;
   const client = Wan2gpClient.get(cfg, path.join(o.toolsDir ?? path.resolve(__dirname, '../../tools'), 'wan2gp_bridge.py'));
   let script = '';
   try { script = fs.readFileSync(path.join(c.projectDir, 'script.md'), 'utf8'); } catch { /* sem roteiro */ }
   /* quem entra (descrição em inglês do roteiro: "<Subject 1> is …") e quem sai (o personagem substituído) */
-  const subject = /<Subject 1> is ([^\n]+)/i.exec(script)?.[1]?.trim() ?? c.project.idea;
+  const subject = who ?? /<Subject 1> is ([^\n]+)/i.exec(script)?.[1]?.trim() ?? c.project.idea;
   const replaced = /replaces? (the [^.\n]+)/i.exec(subject)?.[1] ?? 'the main character';
   let sheet = refs[0];
   if (!sheet) {
@@ -2863,7 +2891,8 @@ async function qwenSwapFrame(c: ExecContext, o: ExecutorOptions, frame: string, 
   }, c.signal, c.log);
   const out = r.files.find((x) => /\.(png|jpe?g|webp)$/i.test(x) && fs.existsSync(x));
   if (!out) throw new Error('o Qwen Image Swap não gerou o quadro');
-  const dest = path.join(c.outDir, 'viggle-frame-edit.png');
+  const dest = path.isAbsolute(destName) ? destName : path.join(c.outDir, destName);
+  fs.mkdirSync(path.dirname(dest), { recursive: true });
   await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-i', out, '-frames:v', '1', dest], c.signal);
   c.log('quadro editado pronto (Wan2GP Qwen Image Swap)');
   return dest;

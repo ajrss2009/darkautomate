@@ -117,6 +117,37 @@ export const NS_SKILLS = [
     ],
     "multiVoice": true
   }
+,
+  {
+    "id": "clonar-video-h3-v2v",
+    "name": "Clonar vídeo — MiniMax H3 vídeo-para-vídeo (troca de personagem)",
+    "description": "Troca o personagem principal de um vídeo mantendo câmera, cortes, movimento, tempo, cenário e som: cada trecho do original vai ao MiniMax H3 como vídeo de referência, com o 1º quadro já editado (Qwen) e o retrato do personagem novo.",
+    "global": "Esta skill troca **o personagem principal** de um vídeo anexado e mantém todo o resto.\n\n**Como o app faz** (rota `clonar-video-h3-v2v`)\n1. O vídeo de origem é o anexo de vídeo do projeto.\n2. O plano de cenas divide o trecho a clonar em cenas CONSECUTIVAS de 2 a 10 s, começando em 0 s; a soma das durações é o trecho clonado.\n3. Para cada cena o app recorta o mesmo trecho do original (início = soma das cenas anteriores) e envia ao MiniMax H3 Taomate ref2v como `<Video 1>` (imagem e som).\n4. O 1º quadro do trecho é editado no Wan2GP (Qwen Image Swap): o personagem novo entra no lugar do antigo, com a mesma pose e o mesmo enquadramento. Esse quadro é a abertura do clipe.\n5. O retrato do personagem novo (biblioteca) entra como referência de identidade.\n\n**Regras**\n- O personagem novo é desenhado no MESMO estilo de arte do original (animação 2D continua 2D; live-action continua live-action).\n- Nada de inventar ação, plano, corte ou fala: tudo vem do original.\n- Não copie marca, logo ou rosto de pessoa real sem autorização.",
+    "steps": {
+      "script": "Olhe os quadros e a transcrição do original. Grave `script.md` com:\n```\nSAI: <quem é o personagem principal do original, em INGLÊS: idade, cabelo, roupa com cores>\nENTRA: <o personagem novo pedido, em INGLÊS, no MESMO estilo de arte do original: idade, cabelo, roupa com cores>\nESTILO: <estilo de arte do original em INGLÊS (ex.: flat 2D cartoon animation, bold outlines, cel shading)>\nTRECHO: 0–<segundos> s\nMOMENTOS:\n  0,0–3,4 s | <o que acontece>\n```\n",
+      "bible": "`## Personagens fixos` — SÓ o personagem novo (ENTRA do roteiro), em INGLÊS, com o estilo de arte do original no começo da descrição (ex.: \"flat 2D cartoon girl, bold outlines…\"), idade aparente, rosto, cabelo, roupa com cores. Os outros personagens do original NÃO entram (eles vêm do vídeo). Dê um nome em MAIÚSCULAS.",
+      "scene_plan": "Cenas CONSECUTIVAS cobrindo o TRECHO do roteiro a partir de 0 s, cada uma com 2 a 10 s, cortando de preferência nos cortes do original; a soma de `durationSec` = duração do trecho. Em cada cena, `shots` descrevem em INGLÊS o que o original mostra naquele trecho (tempo, enquadramento, câmera, ação), com o NOME do personagem novo no lugar do antigo; outros personagens descritos como no original. Sem fala nova: `narration` vazia (o som vem do original). `music: \"N/A\"`.",
+      "video": "O app monta o prompt: `<Video 1>` é o trecho do original (manda em câmera, cortes, movimento, tempo, fundo e som); o quadro de abertura e o retrato mostram o personagem novo.",
+      "edit": "Monte na ordem, corte seco, com o som de cada clipe. Sem música, sem legenda.",
+      "metadata": "Título, descrição e tags do clone. Deixe claro que é uma recriação (conteúdo sintético).",
+      "thumbnail": "Quadro do clone com o personagem novo. Sem texto."
+    },
+    "appearance": "custom",
+    "routeId": "clonar-video-h3-v2v",
+    "aspect": "9:16",
+    "language": "pt-BR",
+    "presentation": "generated",
+    "reviewCriteria": "Mesma câmera, cortes, movimento e tempo do original; o personagem novo aparece no lugar do antigo em todos os planos, sempre igual; mesmo estilo de arte; som do original; sem clones nem texto novo.",
+    "outputStyle": "🧬 Clonagem com MiniMax H3 vídeo-para-vídeo · trecho do original como <Video 1>\n🖼 1º quadro editado (Qwen) + retrato do personagem novo",
+    "scriptEnding": "conclusion",
+    "durationSec": 15,
+    "mediaSources": [
+      "user_media"
+    ],
+    "mixSources": [
+      "ai"
+    ]
+  }
 ] as unknown as Skill[];
 export const NS_ROUTES = [
   {
@@ -1239,6 +1270,254 @@ export const NS_ROUTES = [
           },
           {
             "type": "flow"
+          }
+        ]
+      }
+    ]
+  }
+,
+  {
+    "id": "clonar-video-h3-v2v",
+    "name": "Clonar vídeo com MiniMax H3 vídeo-para-vídeo (troca de personagem)",
+    "description": "Cada cena recorta o trecho correspondente do vídeo original e o envia ao MiniMax H3 (ComfyUI Taomate ref2v) como <Video 1>; o 1º quadro do trecho, com o personagem novo (Qwen Image Swap no Wan2GP), entra como quadro de abertura e o retrato do personagem novo como referência. Câmera, cortes, movimento, tempo, cenário e som seguem o original.",
+    "videoTypes": [
+      "custom"
+    ],
+    "steps": [
+      {
+        "id": "script",
+        "kind": "script",
+        "label": "Pedido de troca (quem sai, quem entra)",
+        "scope": "project",
+        "dependsOn": [],
+        "enabled": true,
+        "params": {},
+        "retry": {
+          "max": 2,
+          "backoffMs": 1500
+        },
+        "timeoutSec": 2400,
+        "bindings": [
+          {
+            "type": "harness",
+            "harness": "antigravity",
+            "model": "gemini-4-hydrogen-medium"
+          },
+          {
+            "type": "harness",
+            "harness": "antigravity",
+            "model": "gemini-4-hydrogen-low"
+          },
+          {
+            "type": "harness",
+            "harness": "auto"
+          }
+        ]
+      },
+      {
+        "id": "bible",
+        "kind": "asset_design",
+        "label": "Personagem novo (mesmo estilo de arte)",
+        "scope": "project",
+        "dependsOn": [
+          "script"
+        ],
+        "enabled": true,
+        "params": {},
+        "retry": {
+          "max": 2,
+          "backoffMs": 1500
+        },
+        "timeoutSec": 2400,
+        "bindings": [
+          {
+            "type": "harness",
+            "harness": "antigravity",
+            "model": "gemini-4-hydrogen-medium"
+          },
+          {
+            "type": "harness",
+            "harness": "antigravity",
+            "model": "gemini-4-hydrogen-low"
+          },
+          {
+            "type": "harness",
+            "harness": "auto"
+          }
+        ]
+      },
+      {
+        "id": "refs",
+        "kind": "asset_design",
+        "label": "Retrato do personagem novo na biblioteca",
+        "scope": "project",
+        "dependsOn": [
+          "bible"
+        ],
+        "enabled": true,
+        "params": {
+          "imageBindings": [
+            {
+              "type": "comfyui",
+              "server": "local",
+              "workflow": "z-image-turbo-t2i.json"
+            },
+            {
+              "type": "flow"
+            }
+          ]
+        },
+        "retry": {
+          "max": 2,
+          "backoffMs": 1500
+        },
+        "timeoutSec": 2400,
+        "bindings": [
+          {
+            "type": "builtin",
+            "tool": "library-refs"
+          }
+        ]
+      },
+      {
+        "id": "scene_plan",
+        "kind": "scene_plan",
+        "label": "Trechos do original (≤10 s cada)",
+        "scope": "project",
+        "dependsOn": [
+          "script",
+          "bible"
+        ],
+        "enabled": true,
+        "params": {},
+        "retry": {
+          "max": 2,
+          "backoffMs": 1500
+        },
+        "timeoutSec": 2400,
+        "bindings": [
+          {
+            "type": "harness",
+            "harness": "antigravity",
+            "model": "gemini-4-hydrogen-medium"
+          },
+          {
+            "type": "harness",
+            "harness": "antigravity",
+            "model": "gemini-4-hydrogen-low"
+          },
+          {
+            "type": "harness",
+            "harness": "auto"
+          }
+        ]
+      },
+      {
+        "id": "video",
+        "kind": "video",
+        "label": "MiniMax H3 vídeo-para-vídeo",
+        "scope": "scene",
+        "dependsOn": [
+          "scene_plan",
+          "refs"
+        ],
+        "enabled": true,
+        "params": {
+          "maxClipSec": 10,
+          "refVideo": true
+        },
+        "retry": {
+          "max": 2,
+          "backoffMs": 1500
+        },
+        "timeoutSec": 2400,
+        "bindings": [
+          {
+            "type": "comfyui",
+            "server": "local",
+            "workflow": "minimax-h3-taomate-ref2v.json"
+          }
+        ],
+        "onlySceneKinds": [
+          "video"
+        ]
+      },
+      {
+        "id": "edit",
+        "kind": "edit",
+        "label": "Montagem (som do clipe)",
+        "scope": "project",
+        "dependsOn": [
+          "video"
+        ],
+        "enabled": true,
+        "params": {
+          "defaultTransition": "none",
+          "lufs": -14
+        },
+        "retry": {
+          "max": 2,
+          "backoffMs": 1500
+        },
+        "timeoutSec": 2400,
+        "bindings": [
+          {
+            "type": "builtin",
+            "tool": "assemble"
+          }
+        ]
+      },
+      {
+        "id": "metadata",
+        "kind": "metadata",
+        "label": "Título e descrição",
+        "scope": "project",
+        "dependsOn": [
+          "edit"
+        ],
+        "enabled": true,
+        "params": {},
+        "retry": {
+          "max": 2,
+          "backoffMs": 1500
+        },
+        "timeoutSec": 2400,
+        "bindings": [
+          {
+            "type": "harness",
+            "harness": "antigravity",
+            "model": "gemini-4-hydrogen-medium"
+          },
+          {
+            "type": "harness",
+            "harness": "antigravity",
+            "model": "gemini-4-hydrogen-low"
+          },
+          {
+            "type": "harness",
+            "harness": "auto"
+          }
+        ]
+      },
+      {
+        "id": "thumbnail",
+        "kind": "thumbnail",
+        "label": "Capa (quadro do clone)",
+        "scope": "project",
+        "dependsOn": [
+          "edit"
+        ],
+        "enabled": true,
+        "params": {},
+        "retry": {
+          "max": 2,
+          "backoffMs": 1500
+        },
+        "timeoutSec": 2400,
+        "bindings": [
+          {
+            "type": "builtin",
+            "tool": "frame-thumbnail"
           }
         ]
       }

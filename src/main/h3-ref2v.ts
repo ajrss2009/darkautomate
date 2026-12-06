@@ -65,6 +65,8 @@ export interface H3SceneSpec {
   ages?: Array<{ name: string; age: string }>;
   /** quem é cada personagem (espécie, rosto, pele/pelagem), da bíblia */
   identities?: Array<{ name: string; look: string }>;
+  /** vídeo-para-vídeo: <Video 1> é o trecho do vídeo original (câmera, movimento, cortes, tempo e som) */
+  sourceVideo?: boolean;
   /** referência de voz OPCIONAL: falante → número do <Audio N> (só quem tem áudio cadastrado) */
   voices?: Array<{ name: string; audio: number }>;
 }
@@ -145,6 +147,8 @@ export function buildRef2vPrompt(spec: H3SceneSpec): string {
   const pics = spec.pictures ?? [];
   const head: string[] = [];
   head.push(sentence(spec.style || 'Cinematic live-action, photorealistic, natural film grain'));
+  /* vídeo-para-vídeo: o trecho original manda em tudo, menos no personagem trocado */
+  if (spec.sourceVideo) head.push('<Video 1> is the source video: the result follows its exact camera, shots, cuts, motion, timing, poses, the other characters, background, art style and soundtrack, frame by frame; ONLY the main character changes into the new character shown in the pictures, everywhere it appears. The video starts exactly on the opening frame picture.');
   if (pics.length) head.push(sentence(`${pics.map(pictureClause).join('; ')}`));
   /* ref2video com retratos: sem esta regra o modelo repetia o personagem (clones) no mesmo quadro */
   if (pics.some((p) => p.role === 'character')) head.push('Each character appears exactly once in the whole video and never more than once in the same frame: no duplicates, twins, clones, mirrored copies or extra people who were not described, and no photos, paintings or reflections showing the characters.');
