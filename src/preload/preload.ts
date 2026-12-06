@@ -222,6 +222,7 @@ contextBridge.exposeInMainWorld('forge', {
   pluginAudioDemo: (recipe: string, seconds?: number) => call('plugin:audio-demo', recipe, seconds),
   batchCreate: (ideas: string[], base: unknown) => call('project:batch-create', ideas, base),
   saveRoute: (id: string, route: unknown) => call('project:save-route', id, route),
+  setCloneEngine: (id: string, engine: string) => call('project:set-clone-engine', id, engine),
   redoSteps: (id: string, stepIds: string[]) => call('project:redo-steps', id, stepIds),
   projectMedia: (id: string) => call('project:media', id),
   audioPeaks: (file: string) => call('peaks:get', file),

@@ -667,6 +667,8 @@ export interface Project {
   params?: RunParams;
   /** remix: o que muda em relação ao vídeo de referência (a forma — planos, durações, cortes, enquadramentos — sempre fica) */
   remixMode?: 'same' | 'new-lines' | 'new-story';
+  /** Clonar vídeo: motor escolhido no projeto (Viggle 2 = clona quadro a quadro; MiniMax H3 = recria com o vídeo como referência) */
+  cloneEngine?: 'viggle' | 'h3';
   /** Log das execuções (mais recente no fim), para consultar depois de reiniciar o app. */
   log?: string[];
   firstFrame?: string;                 // caminho do primeiro frame (jpg)

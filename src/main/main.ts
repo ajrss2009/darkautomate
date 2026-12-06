@@ -40,6 +40,7 @@ import { Wan2gpClient, wan2gpKind } from './wan2gp';
 import { ensureWanServer, setWanDirector, showrunnerUp, wanServer } from './showrunner';
 import { ensureFirstFrame, recordRun } from './production';
 import * as lib from './library';
+import * as cloneEng from './clone-engine';
 import { buildCatalog } from './catalog';
 import { detectHarnessAsync, listHarnessModels, runHarness } from './harness';
 import { spawn, spawnSync } from 'node:child_process';
@@ -2560,7 +2561,9 @@ function registerIpc() {
     }));
   });
   h('project:refresh', (id: string) => projectRow(id));
-  h('project:create', async (input: NewProjectInput & { remixMode?: Project['remixMode']; refScriptFile?: string; refVideoFile?: string; refScriptUse?: boolean; attachFiles?: string[]; thumbRef?: { file?: string; url?: string; note?: string } }) => {
+  h('project:create', async (input0: NewProjectInput & { remixMode?: Project['remixMode']; cloneEngine?: Project['cloneEngine']; refScriptFile?: string; refVideoFile?: string; refScriptUse?: boolean; attachFiles?: string[]; thumbRef?: { file?: string; url?: string; note?: string } }) => {
+    /* clonar vídeo: o motor escolhido (Viggle 2 / MiniMax H3) decide a skill e a rota */
+    const input = cloneEng.withCloneEngine(input0);
     assertSkillAndRoute(input);
     for (const f of [input.refScriptFile, input.refVideoFile]) if (f && !fs.existsSync(f)) throw new Error(`arquivo de referência não encontrado: ${f}`);
     const p = createProject(settings, input);
@@ -2979,6 +2982,15 @@ function registerIpc() {
   h('project:batch-create', (ideas: string[], base: Omit<NewProjectInput, 'name' | 'idea'>) =>
     ideas.map((x) => x.trim()).filter(Boolean).map((idea, i) =>
       createProject(settings, { ...base, name: idea.slice(0, 48) || `Vídeo ${i + 1}`, idea })));
+  /** Clonar vídeo: troca o motor do projeto (Viggle 2 ↔ MiniMax H3) — skill e rota do motor; cenas e anexos ficam. */
+  h('project:set-clone-engine', (id: string, engine: Project['cloneEngine']) => {
+    idle(id);
+    const p = ops.readProject(settings, id);
+    if (!engine || !cloneEng.CLONE_ENGINES[engine]) throw new Error('motor inválido (viggle | h3)');
+    cloneEng.setCloneEngine(settings, p, engine);
+    ops.saveProjectFile(settings, p);
+    return p;
+  });
   h('project:save-route', (id: string, route: Route) => {
     idle(id);
     const p = ops.readProject(settings, id);

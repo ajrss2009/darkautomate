@@ -4,6 +4,7 @@ import * as path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import type { Project, Settings } from '../shared/types';
 import * as lib from './library';
+import * as cloneEng from './clone-engine';
 import * as ops from './ops';
 import * as attachments from './attachments';
 import * as chars from './characters';
@@ -79,6 +80,7 @@ export const MCP_TOOLS: McpTool[] = [
       maxProductionMin: num('tempo máximo de execução em minutos (0 = sem limite)'),
       referenceVideo: str('vídeo de referência (remix/clone): caminho do arquivo; o app mede duração, quadros-chave, cortes e paleta'),
       remixMode: str('remix: same (mesma história e falas) | new-lines (mesma história, falas novas) | new-story (nova história, mesma forma)'),
+      cloneEngine: str('clonar vídeo: viggle (Viggle 2, clona quadro a quadro) | h3 (MiniMax H3 vídeo-para-vídeo) — escolhe a skill e a rota do clone'),
       attachments: arr('arquivos anexados ao projeto: {path, use: scene|reference|character|music, character?, note?} — páginas de HQ e quadros de storyboard usam "scene"', { type: 'object' }),
       libraryItems: arr('itens da biblioteca a criar/atualizar antes de rodar: {name, entity: character|location|prop, look, kind?, sheet? (folha de personagem do usuário), voiceRef? (áudio de voz de referência, opcional), voice? (descrição da voz)}', { type: 'object' }),
     }, ['name', 'idea']),
@@ -92,6 +94,11 @@ export const MCP_TOOLS: McpTool[] = [
       sceneIds: arr('executar só estas cenas', { type: 'string' }),
       fresh: bool('refazer sem cache (ex.: depois de trocar voz ou referência); o clipe anterior das cenas escolhidas é substituído'),
     }, ['projectId']),
+  },
+  {
+    name: 'filmforge_clone_engine',
+    description: 'Clonar vídeo: troca o motor do projeto entre Viggle 2 (viggle) e MiniMax H3 vídeo-para-vídeo (h3). Troca a skill e a rota; cenas e anexos ficam.',
+    inputSchema: obj({ projectId: str('id do projeto'), engine: str('viggle | h3') }, ['projectId', 'engine']),
   },
   {
     name: 'filmforge_library_item',
@@ -232,10 +239,12 @@ export function createMcpServer(deps: McpDeps) {
       }
       case 'filmforge_create_project': {
         const name = need('name'); const idea = need('idea');
-        const skillId = typeof args.skillId === 'string' && args.skillId ? args.skillId : 'video-livre';
+        const ce = cloneEng.parseCloneEngine(args.cloneEngine);
+        const ceSel = ce && (cloneEng.isCloneSkill(String(args.skillId ?? '')) || !args.skillId) ? cloneEng.CLONE_ENGINES[ce] : undefined;
+        const skillId = ceSel ? ceSel.skillId : typeof args.skillId === 'string' && args.skillId ? args.skillId : 'video-livre';
         const skill = lib.getSkill(s, skillId);
         if (!skill) throw new Error(`skill "${skillId}" não existe (use filmforge_skills)`);
-        const routeId = typeof args.routeId === 'string' && args.routeId ? args.routeId : (skill.routeId ?? 'video-livre');
+        const routeId = ceSel ? ceSel.routeId : typeof args.routeId === 'string' && args.routeId ? args.routeId : (skill.routeId ?? 'video-livre');
         const p = createProject(s, {
           name, idea, videoType: (skill.appearance ?? 'custom') as Project['videoType'], skillId, routeId,
           aspect: args.aspect as Project['aspect'] | undefined, targetDurationSec: typeof args.durationSec === 'number' ? args.durationSec : undefined,
@@ -301,6 +310,14 @@ export function createMcpServer(deps: McpDeps) {
         const resume = args.resume === true;
         const r = await deps.runProject(id, only, resume, args.fresh === true);
         return text(r.ok ? `execução de ${id} iniciada (acompanhe com filmforge_status)` : `não foi possível executar: ${r.error ?? 'erro'}`, !r.ok);
+      }
+      case 'filmforge_clone_engine': {
+        const p = project();
+        const e = cloneEng.parseCloneEngine(args.engine);
+        if (!e) throw new Error('engine: viggle | h3');
+        cloneEng.setCloneEngine(s, p, e);
+        ops.saveProjectFile(s, p);
+        return `motor do clone: ${cloneEng.CLONE_ENGINES[e].label} — skill ${p.skillId}, rota ${p.routeId}`;
       }
       case 'filmforge_library_item': {
         const nm = need('name');

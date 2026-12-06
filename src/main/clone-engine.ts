@@ -1,0 +1,38 @@
+import type { Project, Settings } from '../shared/types';
+import type { NewProjectInput } from './settings';
+import { getAnyRoute, getSkill } from './library';
+import { applyQuality } from './presets';
+
+/* Clonar vídeo: o motor é escolhido no projeto — cada motor tem a sua skill (prompts) e a sua rota (etapas). */
+export type CloneEngine = 'viggle' | 'h3';
+export const CLONE_ENGINES: Record<CloneEngine, { label: string; skillId: string; routeId: string }> = {
+  viggle: { label: 'Viggle 2 (mantém movimento, câmera e tempo quadro a quadro)', skillId: 'clonar-video-troca', routeId: 'clonar-video-troca' },
+  h3: { label: 'MiniMax H3 vídeo-para-vídeo (recria a cena com o vídeo como referência)', skillId: 'clonar-video-h3-v2v', routeId: 'clonar-video-h3-v2v' },
+};
+
+export const isCloneSkill = (id?: string): boolean => /^clonar-video/.test(id ?? '');
+export const cloneEngineOf = (p: Pick<Project, 'cloneEngine' | 'skillId' | 'routeId'>): CloneEngine | undefined =>
+  p.cloneEngine ?? (p.routeId === CLONE_ENGINES.h3.routeId ? 'h3' : isCloneSkill(p.skillId) ? 'viggle' : undefined);
+export const parseCloneEngine = (v: unknown): CloneEngine | undefined =>
+  v === 'viggle' || v === 'viggle2' || v === 'viggle-2' ? 'viggle' : v === 'h3' || v === 'minimax-h3' || v === 'minimax' ? 'h3' : undefined;
+
+/** Na criação: skill de clone + motor escolhido → skill e rota daquele motor. */
+export function withCloneEngine<T extends NewProjectInput & { cloneEngine?: unknown }>(input: T): T {
+  const e = parseCloneEngine(input.cloneEngine);
+  if (!e || !isCloneSkill(input.skillId)) return input;
+  return { ...input, skillId: CLONE_ENGINES[e].skillId, routeId: CLONE_ENGINES[e].routeId };
+}
+
+/** Num projeto existente: troca o motor (skill + rota da biblioteca, com a qualidade do projeto). As cenas e anexos ficam. */
+export function setCloneEngine(s: Settings, p: Project, engine: CloneEngine): Project {
+  const e = CLONE_ENGINES[engine];
+  const route = getAnyRoute(s, e.routeId);
+  const skill = getSkill(s, e.skillId);
+  if (!route || !skill) throw new Error(`motor de clone "${engine}": rota ou skill não encontrada`);
+  p.cloneEngine = engine;
+  p.skillId = skill.id;
+  p.skill = JSON.parse(JSON.stringify(skill));
+  p.routeId = route.id;
+  p.route = applyQuality(JSON.parse(JSON.stringify(route)), p.quality ?? 'standard');
+  return p;
+}
