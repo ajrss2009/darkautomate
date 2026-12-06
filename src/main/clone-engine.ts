@@ -11,6 +11,7 @@ export const CLONE_ENGINES: Record<CloneEngine, { label: string; skillId: string
   h3swap: { label: 'MiniMax H3 Character Swap (LoRA de troca: mantém a atuação, troca a pessoa)', skillId: 'clonar-video-h3-v2v', routeId: 'clonar-video-h3-swap' },
 };
 
+export const DEFAULT_CLONE_ENGINE: CloneEngine = 'h3swap';
 export const isCloneSkill = (id?: string): boolean => /^clonar-video/.test(id ?? '');
 export const cloneEngineOf = (p: Pick<Project, 'cloneEngine' | 'skillId' | 'routeId'>): CloneEngine | undefined =>
   p.cloneEngine ?? (p.routeId === CLONE_ENGINES.h3swap.routeId ? 'h3swap' : p.routeId === CLONE_ENGINES.h3.routeId ? 'h3' : isCloneSkill(p.skillId) ? 'viggle' : undefined);
@@ -19,8 +20,10 @@ export const parseCloneEngine = (v: unknown): CloneEngine | undefined =>
 
 /** Na criação: skill de clone + motor escolhido → skill e rota daquele motor. */
 export function withCloneEngine<T extends NewProjectInput & { cloneEngine?: unknown }>(input: T): T {
-  const e = parseCloneEngine(input.cloneEngine);
-  if (!e || !isCloneSkill(input.skillId)) return input;
+  if (!isCloneSkill(input.skillId)) return input;
+  /* padrão: MiniMax H3 Character Swap (troca de verdade, rápido); a rota escolhida à mão vence quando não veio motor */
+  const e = parseCloneEngine(input.cloneEngine) ?? (input.routeId && Object.values(CLONE_ENGINES).some((x) => x.routeId === input.routeId) && input.routeId !== CLONE_ENGINES.viggle.routeId ? undefined : DEFAULT_CLONE_ENGINE);
+  if (!e) return input;
   return { ...input, skillId: CLONE_ENGINES[e].skillId, routeId: CLONE_ENGINES[e].routeId };
 }
 

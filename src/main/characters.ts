@@ -373,6 +373,10 @@ export function referencePrompt(c: Pick<LibraryCharacter, 'name' | 'look' | 'kin
   if (isRealAnimal(c.look)) return `Full-body photograph of ${c.name}, a real animal: ${c.look}. One single ultra-realistic animal alone in the center of the frame, natural animal anatomy and posture ` +
     `(on its four paws or sitting like a real animal, never standing upright like a person, no human body or hands), whole body visible from ears to tail, ` +
     `plain empty light grey backdrop, soft even studio light, sharp focus, photorealistic fur and eyes.${style ? ` Style: ${style}.` : ''}${textOnly ? '' : ' No text, no labels, no watermark.'}`;
+  /* PERSONAGEM DESENHADO (2D, cartoon, anime, HQ): ilustração 2D chapada — "studio photograph, photorealistic" fazia um meio-termo 3D */
+  if (e === 'character' && (c.kind === 'cartoon' || isDrawnLook(c.look))) return `Flat 2D cartoon illustration of ${c.name} standing alone in the center of the frame: ${c.look}${c.age ? `, age ${c.age}` : ''}. ` +
+    `A single front-facing full-body figure from head to feet, hand-drawn 2D animation style with clean dark outlines, flat solid colors and simple cel shading, like a frame of a 2D animated series, plain empty light grey backdrop, neutral expression.` +
+    `${style ? ` Style: ${style}.` : ''}${textOnly ? '' : ' One single figure, not a 3D render, not a photograph. No text, no labels, no watermark.'}`;
   /* gerador só de texto (Z-Image etc.): negações ("no multiple views", "sheet") puxavam justamente uma folha com
      rostos extras no canto → frase positiva, sem citar folha */
   if (textOnly) return `Full-body studio photograph of ${c.name} standing alone in the center of the frame: ${c.look}${c.age ? `, age ${c.age}` : ''}. ` +
@@ -696,6 +700,11 @@ export function lookSpecies(t: string): string {
 }
 
 /** Tom do cabelo descrito (preto, loiro, castanho, ruivo, grisalho…), em grupos — undefined quando o texto não diz. */
+/** A aparência descreve um personagem DESENHADO (2D, cartoon, anime, HQ)? */
+export function isDrawnLook(t: string): boolean {
+  return /\b(2d|flat|cartoon|anime|manga|cel[- ]shad\w*|comic|hand[- ]drawn|animated|illustrat\w*|desenho|animação)\b/i.test(t) && !/\b3d\b|pixar|cgi/i.test(t);
+}
+
 function hairTone(t: string): string | undefined {
   const m = /\b([a-z-]+(?:\s+[a-z-]+){0,3})\s+hair\b/i.exec(t) ?? /\bcabelos?\s+([a-zà-ú\s-]{3,40})/i.exec(t);
   if (!m) return undefined;
@@ -720,7 +729,7 @@ export function lookConflict(a: string | undefined, b: string | undefined, entit
     const x1 = hairTone(a), y1 = hairTone(b);
     if (x1 && y1 && x1 !== y1) return true;
     /* estilo de arte: personagem desenhado (2D, cartoon, anime, HQ) × personagem fotográfico */
-    const drawn = (t: string) => /\b(2d|flat|cartoon|anime|manga|cel[- ]shad\w*|comic|hand[- ]drawn|animated|illustrat\w*|desenho|animação)\b/i.test(t);
+    const drawn = isDrawnLook;
     if (drawn(a) !== drawn(b)) return true;
   }
   const words = (t: string) => new Set(t.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').split(/[^a-z0-9]+/).filter((w) => w.length > 3));

@@ -116,11 +116,10 @@ export const NS_SKILLS = [
       "ai"
     ],
     "multiVoice": true
-  }
-,
+  },
   {
     "id": "clonar-video-h3-v2v",
-    "name": "Clonar vídeo — MiniMax H3 vídeo-para-vídeo (troca de personagem)",
+    "name": "Clonar vídeo — MiniMax H3 Character Swap (troca de personagem, padrão)",
     "description": "Troca o personagem principal de um vídeo mantendo câmera, cortes, movimento, tempo, cenário e som: cada trecho do original vai ao MiniMax H3 como vídeo de referência, com o 1º quadro já editado (Qwen) e o retrato do personagem novo.",
     "global": "Esta skill troca **o personagem principal** de um vídeo anexado e mantém todo o resto.\n\n**Como o app faz** (rota `clonar-video-h3-v2v`)\n1. O vídeo de origem é o anexo de vídeo do projeto.\n2. O plano de cenas divide o trecho a clonar em cenas CONSECUTIVAS de 2 a 10 s, começando em 0 s; a soma das durações é o trecho clonado.\n3. Para cada cena o app recorta o mesmo trecho do original (início = soma das cenas anteriores) e envia ao MiniMax H3 Taomate ref2v como `<Video 1>` (imagem e som).\n4. O 1º quadro do trecho é editado no Wan2GP (Qwen Image Swap): o personagem novo entra no lugar do antigo, com a mesma pose e o mesmo enquadramento. Esse quadro é a abertura do clipe.\n5. O retrato do personagem novo (biblioteca) entra como referência de identidade.\n\n**Regras**\n- O personagem novo é desenhado no MESMO estilo de arte do original (animação 2D continua 2D; live-action continua live-action).\n- Nada de inventar ação, plano, corte ou fala: tudo vem do original.\n- Não copie marca, logo ou rosto de pessoa real sem autorização.",
     "steps": {
@@ -133,7 +132,7 @@ export const NS_SKILLS = [
       "thumbnail": "Quadro do clone com o personagem novo. Sem texto."
     },
     "appearance": "custom",
-    "routeId": "clonar-video-h3-v2v",
+    "routeId": "clonar-video-h3-swap",
     "aspect": "9:16",
     "language": "pt-BR",
     "presentation": "generated",
@@ -1274,8 +1273,7 @@ export const NS_ROUTES = [
         ]
       }
     ]
-  }
-,
+  },
   {
     "id": "clonar-video-h3-v2v",
     "name": "Clonar vídeo com MiniMax H3 vídeo-para-vídeo (troca de personagem)",
@@ -1358,12 +1356,12 @@ export const NS_ROUTES = [
         "params": {
           "imageBindings": [
             {
+              "type": "flow"
+            },
+            {
               "type": "comfyui",
               "server": "local",
               "workflow": "z-image-turbo-t2i.json"
-            },
-            {
-              "type": "flow"
             }
           ]
         },
@@ -1522,8 +1520,7 @@ export const NS_ROUTES = [
         ]
       }
     ]
-  }
-,
+  },
   {
     "id": "clonar-video-h3-swap",
     "name": "Clonar vídeo com MiniMax H3 Character Swap (LoRA de troca de personagem)",
@@ -1606,12 +1603,12 @@ export const NS_ROUTES = [
         "params": {
           "imageBindings": [
             {
+              "type": "flow"
+            },
+            {
               "type": "comfyui",
               "server": "local",
               "workflow": "z-image-turbo-t2i.json"
-            },
-            {
-              "type": "flow"
             }
           ]
         },

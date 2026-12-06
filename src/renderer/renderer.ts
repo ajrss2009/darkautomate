@@ -1539,9 +1539,9 @@ async function renderNew() {
     h('option', { value: 'new-story' }, 'Remix: nova história, mesma forma (molde)')) as HTMLSelectElement;
   /* clonar vídeo: motor escolhido no projeto */
   const cloneEngineSel = h('select', { id: 'np-clone-engine', title: 'Só para a skill Clonar vídeo' },
-    h('option', { value: 'viggle' }, 'Clonar: Viggle 2 (quadro a quadro)'),
-    h('option', { value: 'h3' }, 'Clonar: MiniMax H3 vídeo-para-vídeo'),
-    h('option', { value: 'h3swap' }, 'Clonar: MiniMax H3 Character Swap')) as HTMLSelectElement;
+    h('option', { value: 'h3swap' }, 'Clonar: MiniMax H3 Character Swap (padrão)'),
+    h('option', { value: 'viggle' }, 'Clonar: Viggle 2 (quadro a quadro, lento)'),
+    h('option', { value: 'h3' }, 'Clonar: MiniMax H3 vídeo-para-vídeo')) as HTMLSelectElement;
   const pickVideo = h('button', { id: 'np-ref-video', onclick: () => void guard(async () => {
     const f = await forge.openFile({ title: 'Vídeo de referência', filters: [{ name: 'Vídeo', extensions: ['mp4', 'mov', 'mkv', 'webm', 'avi', 'm4v', 'gif'] }] });
     if (f) { refVideo = f; paintRefs(); }
