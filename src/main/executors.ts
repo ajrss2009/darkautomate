@@ -2862,7 +2862,7 @@ const builtinExec = (o: ExecutorOptions): Executor => async (c) => {
 /* ───────── remake de vídeo curto com o Viggle (Wan2GP) ───────── */
 
 /** Quadro editado no Wan2GP: imagem 2 = personagem novo (anexo do usuário ou Z-Image pela descrição do roteiro); Qwen Viggle Image Swap troca no quadro. */
-async function qwenSwapFrame(c: ExecContext, o: ExecutorOptions, frame: string, refs: string[], destName = 'viggle-frame-edit.png', who?: string): Promise<string> {
+async function qwenSwapFrame(c: ExecContext, o: ExecutorOptions, frame: string, refs: string[], destName = 'viggle-frame-edit.png', who?: string, noCaptions = false): Promise<string> {
   const cfg = c.settings.wan2gp!;
   const client = Wan2gpClient.get(cfg, path.join(o.toolsDir ?? path.resolve(__dirname, '../../tools'), 'wan2gp_bridge.py'));
   let script = '';
@@ -2888,7 +2888,7 @@ async function qwenSwapFrame(c: ExecContext, o: ExecutorOptions, frame: string, 
   const sz = fitArea(dims[0] || 1080, dims[1] || 1920, 1, 16);
   c.log(`Wan2GP Qwen Image Swap: trocando ${replaced} no quadro (o modelo é baixado no 1º uso)…`);
   const r = await client.generate('qwen_image_21_viggle_image_swap_7B', {
-    prompt: `Replace ${replaced} in image 1 with the character from image 2. Keep everything else exactly as in image 1: the pose, expression, framing, background, other characters, art style and lighting.`,
+    prompt: `Replace ${replaced} in image 1 with the character from image 2, with the same facial expression and gaze as ${replaced}. Keep everything else exactly as in image 1: the pose, framing, background, other characters, art style and lighting.${noCaptions ? ' Remove the caption/subtitle words written over image 1 and paint the image behind them; no text anywhere.' : ''}`,
     image_refs: [frame, sheet], video_prompt_type: 'KI', resolution: `${sz.width}x${sz.height}`, num_inference_steps: 6, guidance_scale: 1, seed: 1916624739,
   }, c.signal, c.log);
   const out = r.files.find((x) => /\.(png|jpe?g|webp)$/i.test(x) && fs.existsSync(x));
@@ -2908,7 +2908,10 @@ async function viggleRemake(c: ExecContext, o: ExecutorOptions): Promise<ExecRes
   if (!inp.video) throw new Error('anexe o vídeo curto que será refeito (anexo de vídeo no projeto)');
   const mode = viggleMode(c.project.idea, String(prm['mode'] ?? ''));
   const src = await prepareViggleSource(c.settings.ffmpeg, c.settings.ffprobe, attachmentPath(c.projectDir, inp.video), c.outDir,
-    clamp(Number(prm['maxSec'] ?? 15), 3, 30), Number(prm['frameAt'] ?? 0.5), c.signal);
+    clamp(Number(prm['maxSec'] ?? Math.min(15, Number(c.project.targetDurationSec) || 15)), 3, 30), Number(prm['frameAt'] ?? 0.5), c.signal);
+  /* uma janela do Viggle vai até 294 quadros (12,25 s a 24 fps): acima disso o modelo corta */
+  if (src.seconds > 12.25) c.log(`⚠ Viggle: ${src.seconds.toFixed(1)} s passa da janela de 12,25 s do modelo — o resultado sai com ~12 s (use até 12 s ou divida o vídeo)`);
+  const noCaptions = prm['removeCaptions'] !== false;
   c.log(`Viggle ${mode === 'swap' ? 'troca de personagem' : 'troca de objeto/cenário'}: vídeo de ${src.seconds.toFixed(1)} s`);
   /* quadro editado: o anexado pelo usuário ou o quadro original editado no Flow com as fotos de referência */
   let edited = '';
@@ -2917,7 +2920,7 @@ async function viggleRemake(c: ExecContext, o: ExecutorOptions): Promise<ExecRes
      Qwen Image 2.1 Viggle Image Swap — sem depender do Flow (que não anexa o quadro na conversa do agente) */
   const editors = Array.isArray(prm['frameEditors']) ? (prm['frameEditors'] as string[]) : ['wan2gp-qwen-swap', 'flow'];
   if (!edited && mode === 'swap' && editors[0] === 'wan2gp-qwen-swap') {
-    try { edited = await qwenSwapFrame(c, o, src.frame, inp.refs.map((x) => attachmentPath(c.projectDir, x)).filter((x) => fs.existsSync(x))); }
+    try { edited = await qwenSwapFrame(c, o, src.frame, inp.refs.map((x) => attachmentPath(c.projectDir, x)).filter((x) => fs.existsSync(x)), 'viggle-frame-edit.png', undefined, noCaptions); }
     catch (e) { if (c.signal.aborted) throw e; c.log(`quadro editado no Wan2GP falhou (${(e as Error).message.slice(0, 160)})${editors.includes('flow') ? ' — tentando o Flow' : ''}`); }
   }
   if (!edited && !editors.includes('flow')) throw new Error('não foi possível editar o quadro (Wan2GP) e o Flow está desligado nesta rota');
@@ -2937,14 +2940,17 @@ async function viggleRemake(c: ExecContext, o: ExecutorOptions): Promise<ExecRes
   /* prompt nas 6 seções do Viggle: o que a etapa de roteiro escreveu (script.md) ou um básico a partir do pedido */
   let script: string | undefined;
   try { script = fs.readFileSync(path.join(c.projectDir, 'script.md'), 'utf8'); } catch { /* sem roteiro */ }
-  const prompt = viggleprompt(script, c.project.idea, mode, src.seconds);
+  const frameAt = Math.min(Number(prm['frameAt'] ?? 0.5), Math.max(0, src.seconds - 0.2));
+  const prompt = viggleprompt(script, c.project.idea, mode, src.seconds, { frameAtSec: frameAt, noCaptions });
   /* resolução na proporção do vídeo de origem (~0,6 MP, múltiplo de 32) */
   const dims = await ff.run(c.settings.ffprobe, ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', src.video], c.signal).then((r) => r.stdout.trim().split(',').map(Number)).catch(() => [1280, 720]);
   const size = fitArea(dims[0] || 1280, dims[1] || 720, 0.6, 32);
   const chosen = mode === 'swap' ? cfg.special?.swap : cfg.special?.swapEdit;
   const base = chosen && /^viggle_(remake|animate)/.test(chosen) ? chosen : VIGGLE_MODEL[mode];
   if (chosen && chosen !== base) c.log(`modelo de troca escolhido (${chosen}) usa outro formato de entrada — usando ${base}`);
-  const settings: Record<string, unknown> = { prompt, video_guide: src.video, image_refs: [edited], video_prompt_type: 'IVU', multi_prompts_gen_type: 'FG', video_length: `${Math.max(1, Math.round(src.seconds))}s`,
+  /* troca de personagem: o quadro pintado é FIXADO no instante de onde saiu (FIVU) — sem isso o personagem original pode voltar */
+  const pin = mode === 'swap' && prm['pinFrame'] !== false;
+  const settings: Record<string, unknown> = { prompt, video_guide: src.video, image_refs: [edited], video_prompt_type: pin ? 'FIVU' : 'IVU', ...(pin ? { frames_positions: String(Math.round(frameAt * 24) + 1) } : {}), multi_prompts_gen_type: 'FG', video_length: `${Math.max(1, Math.round(src.seconds))}s`,
     resolution: `${size.width}x${size.height}`, seed: parseInt(crypto.createHash('md5').update(c.project.id).digest('hex').slice(0, 8), 16) % 2147483647 };
   const fam = h3Family(base);
   const ch = applyH3Choice(base, settings, fam ? cfg.h3?.[fam] : undefined);

@@ -32,18 +32,25 @@ export function viggleMode(idea: string, forced?: string): ViggleMode {
 }
 
 /** O prompt do script.md tem as 6 seções? Senão monta um básico a partir do pedido (o Viggle exige as seções). */
-export function viggleprompt(script: string | undefined, idea: string, mode: ViggleMode, seconds: number): string {
+export function viggleprompt(script: string | undefined, idea: string, mode: ViggleMode, seconds: number, opts: { frameAtSec?: number; noCaptions?: boolean } = {}): string {
   const txt = (script ?? '').replace(/\r\n/g, '\n');
   const start = txt.indexOf('subject_definitions:');
-  if (start >= 0 && VIGGLE_SECTIONS.every((s) => txt.includes(s + ':'))) return txt.slice(start).replace(/```/g, '').trim();
+  const noText = opts.noCaptions ? ' The target video has no caption or subtitle text: the words written over the image in <Video 1> appear in no frame.' : '';
+  if (start >= 0 && VIGGLE_SECTIONS.every((s) => txt.includes(s + ':'))) {
+    let t = txt.slice(start).replace(/```/g, '').trim();
+    /* legenda do original: a frase vai no fim da descrição detalhada */
+    if (noText && !/no caption/i.test(t)) t = t.replace(/\n\s*overall_soundscape:/, `${noText}\n\noverall_soundscape:`);
+    return t;
+  }
+  const at = fmt(Math.max(0, opts.frameAtSec ?? 0));
   const what = mode === 'swap' ? '[video editing + character replacement]' : '[video editing + object and scene change]';
   return [
-    'subject_definitions:', '<Video 1> is the source video.', '<Picture 1> is a frame of the target video, exactly as the target video shows it at that moment.',
+    'subject_definitions:', '<Video 1> is the source video.', mode === 'swap' ? `<Picture 1> is a frame of the target video, from [Shot 1] at ${at}.` : '<Picture 1> is a frame of the target video, exactly as the target video shows it at that moment.',
     mode === 'swap' ? `<Subject 1> is the new character shown in <Picture 1>. ${idea}` : `The change shown in <Picture 1>: ${idea}`, '',
     'summary:', `${what} ${idea}. The shot, camera, motion, timing and soundtrack of <Video 1> are kept.`, '',
     'retention_analysis:', '<Video 1> (source video editing): fully_preserved - the camera, the motion, the timing and the soundtrack.',
-    '<Picture 1> (target keyframe): fully_preserved - the target video passes through this exact frame.', '',
-    'detailed_description:', `[Shot 1] From 00:00.000 to ${fmt(seconds)} the video plays as <Video 1>, with the look of <Picture 1>. ${idea}`, '',
+    mode === 'swap' ? '<Picture 1> (appears in [Shot 1]): reference - a frame of the target video. The people in it, their faces and clothing, and the background, framing and lighting are taken from <Picture 1>.' : '<Picture 1> (target keyframe): fully_preserved - the target video passes through this exact frame.', '',
+    'detailed_description:', `[Shot 1] From 00:00.000 to ${fmt(seconds)} the video plays as <Video 1>, with the look of <Picture 1>. ${idea}${mode === 'swap' ? ' Her facial expressions, gestures and everything that happens to her (objects on her face or body, being pushed, falling) follow the performance of the replaced person in <Video 1> at every moment; <Picture 1> only sets her look.' : ''}${noText}`, '',
     'overall_soundscape:', 'The same sound as <Video 1>.', '', 'non_diegetic_music:', 'N/A',
   ].join('\n');
 }
