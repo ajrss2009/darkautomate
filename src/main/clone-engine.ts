@@ -4,17 +4,18 @@ import { getAnyRoute, getSkill } from './library';
 import { applyQuality } from './presets';
 
 /* Clonar vídeo: o motor é escolhido no projeto — cada motor tem a sua skill (prompts) e a sua rota (etapas). */
-export type CloneEngine = 'viggle' | 'h3';
+export type CloneEngine = 'viggle' | 'h3' | 'h3swap';
 export const CLONE_ENGINES: Record<CloneEngine, { label: string; skillId: string; routeId: string }> = {
   viggle: { label: 'Viggle 2 (mantém movimento, câmera e tempo quadro a quadro)', skillId: 'clonar-video-troca', routeId: 'clonar-video-troca' },
   h3: { label: 'MiniMax H3 vídeo-para-vídeo (recria a cena com o vídeo como referência)', skillId: 'clonar-video-h3-v2v', routeId: 'clonar-video-h3-v2v' },
+  h3swap: { label: 'MiniMax H3 Character Swap (LoRA de troca: mantém a atuação, troca a pessoa)', skillId: 'clonar-video-h3-v2v', routeId: 'clonar-video-h3-swap' },
 };
 
 export const isCloneSkill = (id?: string): boolean => /^clonar-video/.test(id ?? '');
 export const cloneEngineOf = (p: Pick<Project, 'cloneEngine' | 'skillId' | 'routeId'>): CloneEngine | undefined =>
-  p.cloneEngine ?? (p.routeId === CLONE_ENGINES.h3.routeId ? 'h3' : isCloneSkill(p.skillId) ? 'viggle' : undefined);
+  p.cloneEngine ?? (p.routeId === CLONE_ENGINES.h3swap.routeId ? 'h3swap' : p.routeId === CLONE_ENGINES.h3.routeId ? 'h3' : isCloneSkill(p.skillId) ? 'viggle' : undefined);
 export const parseCloneEngine = (v: unknown): CloneEngine | undefined =>
-  v === 'viggle' || v === 'viggle2' || v === 'viggle-2' ? 'viggle' : v === 'h3' || v === 'minimax-h3' || v === 'minimax' ? 'h3' : undefined;
+  v === 'viggle' || v === 'viggle2' || v === 'viggle-2' ? 'viggle' : v === 'h3' || v === 'minimax-h3' || v === 'minimax' ? 'h3' : v === 'h3swap' || v === 'swap' || v === 'character-swap' || v === 'h3-swap' ? 'h3swap' : undefined;
 
 /** Na criação: skill de clone + motor escolhido → skill e rota daquele motor. */
 export function withCloneEngine<T extends NewProjectInput & { cloneEngine?: unknown }>(input: T): T {

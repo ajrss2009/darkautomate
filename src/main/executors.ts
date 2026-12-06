@@ -1071,6 +1071,13 @@ const comfyExec = (o: ExecutorOptions): Executor => async (c) => {
     const rnode = Object.entries(graph as Record<string, { class_type?: string; inputs?: Record<string, unknown> }>).find(([, n]) => n?.class_type === 'MiniMaxH3ReferenceToVideo');
     if (rnode) {
       const refs = ref2vPictures(c.settings, c.project, c.projectDir, c.scene, { direct: !!(c.step.params as Record<string, unknown> | undefined)?.['refsDirect'] });
+      /* CHARACTER SWAP (LoRA h3_character_swap): só o retrato do personagem novo entra, como <Picture 1> */
+      const charSwap = !!(c.step.params as Record<string, unknown> | undefined)?.['charSwap'];
+      if (charSwap) {
+        const ci = refs.pictures.findIndex((p) => p.role === 'character');
+        if (ci < 0) throw new Error('character swap: falta o retrato do personagem novo (etapa de referências)');
+        refs.pictures = [refs.pictures[ci]!]; refs.files = [refs.files[ci]!];
+      }
       /* VÍDEO-PARA-VÍDEO (clonar vídeo com o H3): o trecho do original desta cena vira <Video 1> e o 1º quadro dele, com o personagem
          novo (Qwen Image Swap no Wan2GP), vira o quadro de abertura */
       const v2v = !!(c.step.params as Record<string, unknown> | undefined)?.['refVideo'];
@@ -1087,11 +1094,13 @@ const comfyExec = (o: ExecutorOptions): Executor => async (c) => {
         await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-ss', start.toFixed(3), '-i', attachmentPath(c.projectDir, srcAtt), '-t', dur.toFixed(3), '-r', '24', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18', '-c:a', 'aac', v2vClip], c.signal);
         const first = path.join(dir, 'first-frame.png');
         await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-i', v2vClip, '-frames:v', '1', first], c.signal);
+        if (!charSwap) {
         const castPic = refs.files[refs.pictures.findIndex((p) => p.role === 'character')];
         const who = refs.identities[0] ? `${refs.identities[0].name}, ${refs.identities[0].look}` : undefined;
         const edited = await qwenSwapFrame(c, o, first, castPic ? [castPic] : [], path.join(dir, 'first-frame-edit.png'), who);
         refs.pictures.unshift({ role: 'first_frame', name: 'opening frame', retention: 'fully_preserved' });
         refs.files.unshift(edited);
+        }
         c.log(`vídeo-para-vídeo: trecho ${start.toFixed(1)}–${(start + dur).toFixed(1)} s do original como <Video 1>; 1º quadro editado como abertura`);
       }
       const inputs = (rnode[1].inputs ??= {});
@@ -1145,6 +1154,18 @@ const comfyExec = (o: ExecutorOptions): Executor => async (c) => {
         setting: c.scene.setting, wardrobe: refs.wardrobe, ages: refs.ages, soundscape: c.scene.soundscape, music: 'N/A',
         language: c.project.language, pictures: refs.pictures.slice(0, k), voices, identities: refs.identities, sourceVideo: !!v2vClip,
       });
+      if (charSwap) {
+        let sai = '';
+        try { sai = /^SAI:\s*(.+)$/m.exec(fs.readFileSync(path.join(c.projectDir, 'script.md'), 'utf8'))?.[1]?.trim() ?? ''; } catch { /* sem roteiro */ }
+        const idn = refs.identities[0];
+        inputs['prompt'] = [
+          `Replace ${sai ? `the person in <Video 1> who is ${sai}` : 'the main character in <Video 1>'} with ${idn ? `${idn.name}, the character in <Picture 1>: ${idn.look}` : 'the character in <Picture 1>'}.`,
+          "Keep the reference character's face, hair and clothing in every frame.",
+          "Follow the source performance's pose, gaze, expression and movement, and the camera, cuts and timing of <Video 1>.",
+          'Preserve the scene, the other people and the sound of <Video 1>. No caption or subtitle text anywhere.',
+        ].join(' ');
+        c.log('MiniMax H3 Character Swap: <Video 1> = trecho do original, <Picture 1> = personagem novo (LoRA v1.5)');
+      }
       if (v2vClip) {
         const gv = graph as Record<string, unknown>;
         gv['990'] = { class_type: 'VHS_LoadVideoPath', inputs: { video: v2vClip, force_rate: 24, custom_width: Number(vars['width']) || 0, custom_height: Number(vars['height']) || 0, frame_load_cap: 0, skip_first_frames: 0, select_every_nth: 1 } };

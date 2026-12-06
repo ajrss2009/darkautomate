@@ -1523,4 +1523,253 @@ export const NS_ROUTES = [
       }
     ]
   }
+,
+  {
+    "id": "clonar-video-h3-swap",
+    "name": "Clonar vídeo com MiniMax H3 Character Swap (LoRA de troca de personagem)",
+    "description": "Cada trecho do original (até 8 s) vai ao MiniMax H3 Ref2VA com o LoRA h3_character_swap v1.5 e o turbo de 8 passos: <Video 1> = atuação (pose, olhar, expressão, movimento, câmera e som), <Picture 1> = retrato do personagem novo. Sem quadro editado.",
+    "videoTypes": [
+      "custom"
+    ],
+    "steps": [
+      {
+        "id": "script",
+        "kind": "script",
+        "label": "Pedido de troca (quem sai, quem entra)",
+        "scope": "project",
+        "dependsOn": [],
+        "enabled": true,
+        "params": {},
+        "retry": {
+          "max": 2,
+          "backoffMs": 1500
+        },
+        "timeoutSec": 2400,
+        "bindings": [
+          {
+            "type": "harness",
+            "harness": "antigravity",
+            "model": "gemini-4-hydrogen-medium"
+          },
+          {
+            "type": "harness",
+            "harness": "antigravity",
+            "model": "gemini-4-hydrogen-low"
+          },
+          {
+            "type": "harness",
+            "harness": "auto"
+          }
+        ]
+      },
+      {
+        "id": "bible",
+        "kind": "asset_design",
+        "label": "Personagem novo (mesmo estilo de arte)",
+        "scope": "project",
+        "dependsOn": [
+          "script"
+        ],
+        "enabled": true,
+        "params": {},
+        "retry": {
+          "max": 2,
+          "backoffMs": 1500
+        },
+        "timeoutSec": 2400,
+        "bindings": [
+          {
+            "type": "harness",
+            "harness": "antigravity",
+            "model": "gemini-4-hydrogen-medium"
+          },
+          {
+            "type": "harness",
+            "harness": "antigravity",
+            "model": "gemini-4-hydrogen-low"
+          },
+          {
+            "type": "harness",
+            "harness": "auto"
+          }
+        ]
+      },
+      {
+        "id": "refs",
+        "kind": "asset_design",
+        "label": "Retrato do personagem novo na biblioteca",
+        "scope": "project",
+        "dependsOn": [
+          "bible"
+        ],
+        "enabled": true,
+        "params": {
+          "imageBindings": [
+            {
+              "type": "comfyui",
+              "server": "local",
+              "workflow": "z-image-turbo-t2i.json"
+            },
+            {
+              "type": "flow"
+            }
+          ]
+        },
+        "retry": {
+          "max": 2,
+          "backoffMs": 1500
+        },
+        "timeoutSec": 2400,
+        "bindings": [
+          {
+            "type": "builtin",
+            "tool": "library-refs"
+          }
+        ]
+      },
+      {
+        "id": "scene_plan",
+        "kind": "scene_plan",
+        "label": "Trechos do original (≤10 s cada)",
+        "scope": "project",
+        "dependsOn": [
+          "script",
+          "bible"
+        ],
+        "enabled": true,
+        "params": {},
+        "retry": {
+          "max": 2,
+          "backoffMs": 1500
+        },
+        "timeoutSec": 2400,
+        "bindings": [
+          {
+            "type": "harness",
+            "harness": "antigravity",
+            "model": "gemini-4-hydrogen-medium"
+          },
+          {
+            "type": "harness",
+            "harness": "antigravity",
+            "model": "gemini-4-hydrogen-low"
+          },
+          {
+            "type": "harness",
+            "harness": "auto"
+          }
+        ]
+      },
+      {
+        "id": "video",
+        "kind": "video",
+        "label": "MiniMax H3 Character Swap",
+        "scope": "scene",
+        "dependsOn": [
+          "scene_plan",
+          "refs"
+        ],
+        "enabled": true,
+        "params": {
+          "maxClipSec": 8,
+          "refVideo": true,
+          "charSwap": true
+        },
+        "retry": {
+          "max": 2,
+          "backoffMs": 1500
+        },
+        "timeoutSec": 2400,
+        "bindings": [
+          {
+            "type": "comfyui",
+            "server": "local",
+            "workflow": "minimax-h3-character-swap.json"
+          }
+        ],
+        "onlySceneKinds": [
+          "video"
+        ]
+      },
+      {
+        "id": "edit",
+        "kind": "edit",
+        "label": "Montagem (som do clipe)",
+        "scope": "project",
+        "dependsOn": [
+          "video"
+        ],
+        "enabled": true,
+        "params": {
+          "defaultTransition": "none",
+          "lufs": -14
+        },
+        "retry": {
+          "max": 2,
+          "backoffMs": 1500
+        },
+        "timeoutSec": 2400,
+        "bindings": [
+          {
+            "type": "builtin",
+            "tool": "assemble"
+          }
+        ]
+      },
+      {
+        "id": "metadata",
+        "kind": "metadata",
+        "label": "Título e descrição",
+        "scope": "project",
+        "dependsOn": [
+          "edit"
+        ],
+        "enabled": true,
+        "params": {},
+        "retry": {
+          "max": 2,
+          "backoffMs": 1500
+        },
+        "timeoutSec": 2400,
+        "bindings": [
+          {
+            "type": "harness",
+            "harness": "antigravity",
+            "model": "gemini-4-hydrogen-medium"
+          },
+          {
+            "type": "harness",
+            "harness": "antigravity",
+            "model": "gemini-4-hydrogen-low"
+          },
+          {
+            "type": "harness",
+            "harness": "auto"
+          }
+        ]
+      },
+      {
+        "id": "thumbnail",
+        "kind": "thumbnail",
+        "label": "Capa (quadro do clone)",
+        "scope": "project",
+        "dependsOn": [
+          "edit"
+        ],
+        "enabled": true,
+        "params": {},
+        "retry": {
+          "max": 2,
+          "backoffMs": 1500
+        },
+        "timeoutSec": 2400,
+        "bindings": [
+          {
+            "type": "builtin",
+            "tool": "frame-thumbnail"
+          }
+        ]
+      }
+    ]
+  }
 ] as unknown as Route[];

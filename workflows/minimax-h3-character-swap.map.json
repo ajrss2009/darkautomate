@@ -1,0 +1,10 @@
+{
+  "_doc": "MiniMax H3 Character Swap (akatz-ai h3_character_swap_v1.5, força 1.0) sobre o Ref2VA int8 + turbo fl2v 8 passos (1.0), er_sde/normal, 8 passos, CFG 1. O vídeo original entra como <Video 1> (imagem e som) e a folha/retrato do personagem novo como <Picture 1>: troca a pessoa e mantém pose, olhar, expressão e movimento. Clipes curtos (≤8 s) a 24 fps.",
+  "megapixels": 1.048576,
+  "multiple": 32,
+  "outputNode": "5",
+  "vars": {},
+  "ref2vFull": true,
+  "label": "ComfyUI · MiniMax H3 Character Swap (LoRA v1.5 + turbo 8 passos)",
+  "capability": "video"
+}
