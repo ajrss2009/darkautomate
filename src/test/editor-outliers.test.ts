@@ -8,12 +8,12 @@ import { findSocial } from '../main/social-search';
 async function main() {
   /* ───────── painéis ajustáveis do editor ───────── */
   const box = { width: 1400, height: 800 };
-  assert.deepEqual(clampEdLayout(900, 500, box), { left: 900, top: 500 });
+  assert.deepEqual(clampEdLayout(900, 500, box), { left: 900, top: 440 }, 'a área de cima cede espaço para a timeline inteira');
   assert.deepEqual(clampEdLayout(100, 50, box), { left: 260, top: 200 }, 'mínimos: prévia 260 px, área de cima 200 px');
-  assert.deepEqual(clampEdLayout(1390, 790, box), { left: 1100, top: 660 }, 'máximos: o painel lateral (300 px) e a timeline (140 px) não somem');
+  assert.deepEqual(clampEdLayout(1390, 790, box), { left: 1100, top: 440 }, 'máximos: o painel lateral (300 px) e a timeline inteira (360 px) não somem');
   assert.deepEqual(clampEdLayout(0, 0, box), { left: undefined, top: undefined }, 'sem medida = padrão do CSS');
   assert.deepEqual(clampEdLayout(900, 500, { width: 500, height: 300 }), { left: undefined, top: undefined }, 'janela pequena demais: padrão');
-  assert.deepEqual(bigPreview(box), { left: 980, top: 570 }, 'prévia grande ≈ 70% e timeline enxuta');
+  assert.deepEqual(bigPreview(box), { left: 980, top: 440 }, 'prévia grande ≈ 70% e timeline com todas as faixas');
 
   /* ───────── Outliers: canais pequenos com views muito acima do tamanho ───────── */
   const v = (id: string, views: number, subs?: number, extra: Partial<FinderVideo> = {}) => ({ id, title: id, url: '', thumb: '', channel: `c-${id}`, views, subs, searchLang: 'pt', ...extra });

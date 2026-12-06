@@ -1042,7 +1042,9 @@ main.ed .ed-top > .inspector, main.ed .ed-top > div:last-child { min-width:0; }
 .ed-split-v:hover, .ed-split-v.on, .ed-split-h:hover, .ed-split-h.on { background:color-mix(in srgb, var(--acc) 22%, transparent); }
 .ed-split-v:hover::after, .ed-split-v.on::after, .ed-split-h:hover::after, .ed-split-h.on::after { background:var(--acc); }
 main.ed.ed-sized .ed-top { flex:none; height:var(--ed-top-h); }
-main.ed.ed-sized .tl { flex:1 1 auto; max-height:none; min-height:80px; }
+main.ed.ed-sized .tl { flex:1 1 auto; max-height:none; min-height:262px; }
+main.ed.ed-sized .tl-scroll { max-height:none; }
+main.ed .tl { min-height:262px; }
 body.ed-dragging, body.ed-dragging * { user-select:none !important; }
 .ed-layout-btns { display:inline-flex; gap:6px; margin-right:10px; }
 
@@ -1177,8 +1179,8 @@ body.ed-dragging, body.ed-dragging * { user-select:none !important; }
 .np-guided-prev .skillmedia { object-fit: contain; background:#000; }
 .np-prev-note { font-size:10px; letter-spacing:.04em; text-transform:uppercase; color:var(--mut); }
 /* faixa oculta: barra para devolver o controle (o olho da faixa some junto) */
-.tl { max-height: 276px; }
-.tl-scroll { max-height: 250px; }
+.tl { max-height: 290px; }
+.tl-scroll { max-height: 264px; }
 .tl-restore { grid-column: 1 / -1; display:flex; align-items:center; gap:8px; padding:5px 8px; background:rgba(124,92,255,.14); border-bottom:1px solid var(--line); font-size:11px; color:var(--mut); }
 .pj-flash { box-shadow: 0 0 0 2px var(--acc); transition: box-shadow .2s; }
 

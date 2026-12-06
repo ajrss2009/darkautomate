@@ -4750,7 +4750,7 @@ function edLayout(root: HTMLElement): void {
   sv.addEventListener('dblclick', () => { lsSet(ED_LEFT, undefined); apply(); });
   sh.addEventListener('dblclick', () => { lsSet(ED_TOP, undefined); apply(); });
   /* atalhos: prévia grande (≈ 70% da largura e a timeline enxuta) e layout padrão */
-  const big = h('button', { class: 'small', 'data-act': 'ed-big', title: 'Prévia grande: painel lateral estreito e timeline enxuta', onclick: () => {
+  const big = h('button', { class: 'small', 'data-act': 'ed-big', title: 'Prévia grande: painel lateral estreito; a timeline continua com todas as faixas', onclick: () => {
     const v = bigPreview({ width: top.getBoundingClientRect().width, height: root.getBoundingClientRect().height });
     lsSet(ED_LEFT, v.left); lsSet(ED_TOP, v.top); apply();
   } }, '⛶ Prévia grande');

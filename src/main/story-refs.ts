@@ -149,6 +149,42 @@ function projectEntityImage(p: Project, projectDir: string, name: string, entity
   return ['.png', '.jpg', '.jpeg', '.webp'].map((e) => path.join(projectDir, 'assets', 'user', folder, `${pc.id}${e}`)).find((f) => fs.existsSync(f));
 }
 
+/** Largura × altura de PNG/JPEG/WebP lendo só o cabeçalho (undefined se não reconhecer). */
+export function imageDims(file: string): { w: number; h: number } | undefined {
+  try {
+    const fd = fs.openSync(file, 'r'); const b = Buffer.alloc(256 * 1024); const n = fs.readSync(fd, b, 0, b.length, 0); fs.closeSync(fd);
+    if (b.readUInt32BE(0) === 0x89504e47) return { w: b.readUInt32BE(16), h: b.readUInt32BE(20) };
+    if (b.toString('ascii', 0, 4) === 'RIFF' && b.toString('ascii', 8, 12) === 'WEBP') {
+      const t = b.toString('ascii', 12, 16);
+      if (t === 'VP8X') return { w: 1 + b.readUIntLE(24, 3), h: 1 + b.readUIntLE(27, 3) };
+      if (t === 'VP8 ') return { w: b.readUInt16LE(26) & 0x3fff, h: b.readUInt16LE(28) & 0x3fff };
+      if (t === 'VP8L') { const v = b.readUInt32LE(21); return { w: (v & 0x3fff) + 1, h: ((v >> 14) & 0x3fff) + 1 }; }
+    }
+    if (b[0] === 0xff && b[1] === 0xd8) {
+      let i = 2;
+      while (i + 9 < n) {
+        if (b[i] !== 0xff) { i++; continue; }
+        const m = b[i + 1]!; const len = b.readUInt16BE(i + 2);
+        if (m >= 0xc0 && m <= 0xcf && m !== 0xc4 && m !== 0xc8 && m !== 0xcc) return { w: b.readUInt16BE(i + 7), h: b.readUInt16BE(i + 5) };
+        i += 2 + len;
+      }
+    }
+  } catch { /* sem dimensões */ }
+  return undefined;
+}
+
+/**
+ * A imagem é uma PÁGINA (várias vinhetas) e não um quadro único? Página de HQ como referência do H3 gerava clones
+ * (cada personagem aparece várias vezes na página), flocos brancos (balões) e texto/balões no vídeo.
+ * Quadro único = proporção perto da do vídeo (±18%).
+ */
+export function isComicPage(p: Pick<Project, 'aspect'>, file: string): boolean {
+  const d = imageDims(file); if (!d || !d.w || !d.h) return true;
+  const [aw, ah] = String(p.aspect ?? '16:9').split(':').map(Number) as [number, number];
+  const want = aw && ah ? aw / ah : 16 / 9; const got = d.w / d.h;
+  return Math.abs(got - want) / want > 0.18;
+}
+
 /** Painel de composição: arquivo anexado citado na cena (página da HQ / quadro do storyboard). */
 function panelFile(p: Project, projectDir: string, scene: Pick<Scene, 'panel' | 'userMedia'> & { id?: string }): string | undefined {
   const want = (scene.panel ?? scene.userMedia ?? '').trim();
@@ -265,6 +301,8 @@ export function ref2vPictures(s: Settings, p: Project, projectDir: string, scene
   let pf = panelFile(p, projectDir, scene);
   /* quadro do ORIGINAL com pessoas + elenco de OUTRA espécie (gatos…): o H3 copiava mão/corpo humano e colava a cabeça do bicho — sem ele */
   if (pf && /[\\/]targets[\\/]p\d+\.jpg$/i.test(pf) && cast.some((ch) => isRealAnimal(ch.look) || lookSpecies(ch.look) !== 'human')) pf = undefined;
+  /* página inteira da HQ (várias vinhetas, balões): só guia o roteiro/plano — no vídeo virava clones, flocos e balões */
+  if (pf && !/[\\/]targets[\\/]p\d+\.jpg$/i.test(pf) && isComicPage(p, pf)) pf = undefined;
   if (pf && files.length < 9) { pictures.push({ role: 'panel', name: scene.panelNote ?? 'panel', retention: 'partially_preserved', ...(/[\\/]targets[\\/]p\d+\.jpg$/i.test(pf) ? { note: 'original-frame' } : {}) }); files.push(pf); }
   const wardrobe = cast.map((ch) => {
     const w = ch.look.split(/,\s*|;\s*/).filter((x) => WARDROBE.test(x)).map((x) => x.trim().replace(/\.$/, '').replace(/^(?:is\s+)?(?:wearing|wears|dressed in)\s+/i, ''));
