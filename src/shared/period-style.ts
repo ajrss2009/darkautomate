@@ -3,7 +3,8 @@
  *  - imagem (retratos e cenários no Z-Image Turbo): LoRA de época (ex.: 50sPanavisionZ — cabelo, maquiagem, cor Technicolor);
  *  - vídeo (MiniMax H3): LoRA de textura de cinema.
  * project.period: id do estilo, 'none' (desligado) ou ausente/'auto' (detecta pela ideia e pelo "setting" das cenas).
- * Testado em 06/12/2026: 50sPanavisionZ a 0,8 dá o visual de época e respeita a roupa pedida; a 1,2 troca a roupa.
+ * Testado em 06/12/2026 (Z-Image): 50sPanavisionZ a 0,8 dá cabelo/maquiagem de época mas TROCA a roupa (camisola → vestido de cinto),
+ * o que quebra o figurino; Technicolor style v1.1 (Civitai "1950s Technicolor zit") a 1,0 mantém roupa e rosto, efeito sutil → padrão.
  * CinematicMH3 a 0,5 no H3 Taomate: textura um pouco mais de filme, mas não tira pontos de luz e trouxe uma placa com texto → 0,4.
  */
 import type { Project } from './types';
@@ -16,7 +17,7 @@ export const PERIOD_STYLES: PeriodStyle[] = [
     id: 'anos50', label: 'Anos 50 — Technicolor',
     match: /\b19[45]\d\s*s?\b|\bfifties\b|anos\s*50|d[eé]cada\s+de\s+(?:19)?50|technicolor|panavision/i,
     prompt: '1950s period drama, vintage Technicolor film look, rich saturated warm colors, 1950s hairstyles, makeup, clothing and props',
-    imageLora: { file: '50sPanavisionZ.safetensors', strength: 0.8 },
+    imageLora: { file: 'Technicolor style v1.1.safetensors', strength: 1.0 },
     videoLora: { file: 'CinematicMH3-V01.safetensors', strength: 0.4 },
   },
   {
