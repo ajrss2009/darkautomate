@@ -1067,6 +1067,11 @@ const comfyExec = (o: ExecutorOptions): Executor => async (c) => {
   /* MiniMax H3 ref2v Full-Reference: os PLANOS da cena (escritos pelo harness) viram o prompt de uma linha e as
      referências (elenco em quadro, cenário, objetos, painel de composição) entram como <Picture N> */
   let ref2vDone = false;
+  /* clone com vídeo de referência: sem planos escritos, a descrição da cena vira um plano único */
+  if (c.step.kind === 'video' && c.scene && !c.scene.shots?.length && side.ref2vFull && (c.step.params as Record<string, unknown> | undefined)?.['refVideo']) {
+    c.scene.shots = [{ t: 0, action: (c.scene.visualIntent || c.scene.title || '').trim() }];
+    c.log('clone: a cena não tinha planos (shots) — a descrição da cena vira um plano único');
+  }
   if (c.step.kind === 'video' && c.scene?.shots?.length && side.ref2vFull) {
     const rnode = Object.entries(graph as Record<string, { class_type?: string; inputs?: Record<string, unknown> }>).find(([, n]) => n?.class_type === 'MiniMaxH3ReferenceToVideo');
     if (rnode) {
