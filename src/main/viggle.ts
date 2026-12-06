@@ -50,7 +50,7 @@ export function viggleprompt(script: string | undefined, idea: string, mode: Vig
     'summary:', `${what} ${idea}. The shot, camera, motion, timing and soundtrack of <Video 1> are kept.`, '',
     'retention_analysis:', '<Video 1> (source video editing): fully_preserved - the camera, the motion, the timing and the soundtrack.',
     mode === 'swap' ? '<Picture 1> (appears in [Shot 1]): reference - a frame of the target video. The people in it, their faces and clothing, and the background, framing and lighting are taken from <Picture 1>.' : '<Picture 1> (target keyframe): fully_preserved - the target video passes through this exact frame.', '',
-    'detailed_description:', `[Shot 1] From 00:00.000 to ${fmt(seconds)} the video plays as <Video 1>, with the look of <Picture 1>. ${idea}${mode === 'swap' ? ' Her facial expressions, gestures and everything that happens to her (objects on her face or body, being pushed, falling) follow the performance of the replaced person in <Video 1> at every moment; <Picture 1> only sets her look.' : ''}${noText}`, '',
+    'detailed_description:', `[Shot 1] From 00:00.000 to ${fmt(seconds)} the video plays as <Video 1>, with the look of <Picture 1>. ${idea}${mode === 'swap' ? ' The facial expressions, gestures and everything that happens to <Subject 1> (objects on the face or body, being pushed, falling) follow the performance of the replaced person in <Video 1> at every moment; <Picture 1> only sets the look of <Subject 1>.' : ''}${noText}`, '',
     'overall_soundscape:', 'The same sound as <Video 1>.', '', 'non_diegetic_music:', 'N/A',
   ].join('\n');
 }
