@@ -695,6 +695,19 @@ export function lookSpecies(t: string): string {
   return (/anthropomorphic|humanoid|bipedal/.test(s) ? 'anthro-' : '') + hit[0];
 }
 
+/** Tom do cabelo descrito (preto, loiro, castanho, ruivo, grisalho…), em grupos — undefined quando o texto não diz. */
+function hairTone(t: string): string | undefined {
+  const m = /([a-z-]+(?:s+[a-z-]+){0,3})s+hair/i.exec(t) ?? /cabelos?s+([a-zà-ús-]{3,40})/i.exec(t);
+  if (!m) return undefined;
+  const s = m[1]!.toLowerCase();
+  const tones: Array<[string, RegExp]> = [
+    ['blonde', /blond|golden|platinum|loir/], ['red', /red|ginger|auburn|copper|ruiv/], ['white', /white|grey|gray|silver|grisalh|branc/],
+    ['brown', /brown|chestnut|brunette|castanh/], ['black', /black|jet|dark|pret|escur/], ['pink', /pink|rosa/], ['blue', /blue|azul/],
+  ];
+  for (const [k, re] of tones) if (re.test(s)) return k;
+  return undefined;
+}
+
 export function lookConflict(a: string | undefined, b: string | undefined, entity: LibraryEntity = 'character'): boolean {
   if (!a?.trim() || !b?.trim()) return false;
   /* espécie diferente (mulher × gata; gato antropomórfico × gato de verdade) = outro personagem */
@@ -702,6 +715,14 @@ export function lookConflict(a: string | undefined, b: string | undefined, entit
   const age = (t: string) => { const m = /\b(\d{1,3})[- ]year[- ]old\b|\b(\d{1,3}) (?:anos|years old)\b/i.exec(t); return m ? Number(m[1] ?? m[2]) : undefined; };
   const x = age(a), y = age(b);
   if (x !== undefined && y !== undefined && Math.abs(x - y) > 8) return true;
+  if (entity === 'character') {
+    /* cabelo de outra cor (preto × loiro…) = outro personagem: a "Clara" loira de outro projeto não pode virar a CLARA de cabelo preto */
+    const x1 = hairTone(a), y1 = hairTone(b);
+    if (x1 && y1 && x1 !== y1) return true;
+    /* estilo de arte: personagem desenhado (2D, cartoon, anime, HQ) × personagem fotográfico */
+    const drawn = (t: string) => /(2d|flat|cartoon|anime|manga|cel[- ]shadw*|comic|hand[- ]drawn|animated|illustratw*|desenho|animação)/i.test(t);
+    if (drawn(a) !== drawn(b)) return true;
+  }
   const words = (t: string) => new Set(t.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').split(/[^a-z0-9]+/).filter((w) => w.length > 3));
   const A = words(a), B = words(b);
   if (A.size < 4 || B.size < 4) return false;
