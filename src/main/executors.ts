@@ -2831,6 +2831,44 @@ const builtinExec = (o: ExecutorOptions): Executor => async (c) => {
 
 /* ───────── remake de vídeo curto com o Viggle (Wan2GP) ───────── */
 
+/** Quadro editado no Wan2GP: imagem 2 = personagem novo (anexo do usuário ou Z-Image pela descrição do roteiro); Qwen Viggle Image Swap troca no quadro. */
+async function qwenSwapFrame(c: ExecContext, o: ExecutorOptions, frame: string, refs: string[]): Promise<string> {
+  const cfg = c.settings.wan2gp!;
+  const client = Wan2gpClient.get(cfg, path.join(o.toolsDir ?? path.resolve(__dirname, '../../tools'), 'wan2gp_bridge.py'));
+  let script = '';
+  try { script = fs.readFileSync(path.join(c.projectDir, 'script.md'), 'utf8'); } catch { /* sem roteiro */ }
+  /* quem entra (descrição em inglês do roteiro: "<Subject 1> is …") e quem sai (o personagem substituído) */
+  const subject = /<Subject 1> is ([^\n]+)/i.exec(script)?.[1]?.trim() ?? c.project.idea;
+  const replaced = /replaces? (the [^.\n]+)/i.exec(subject)?.[1] ?? 'the main character';
+  let sheet = refs[0];
+  if (!sheet) {
+    c.log('Wan2GP Z-Image: gerando o personagem novo (imagem de referência)…');
+    const r = await client.generate('z_image', {
+      prompt: `Character reference: ${subject.replace(/\.?\s*(She|He|It) replaces?[^.]*\.?/i, '')} One single character, full body, front view, standing, neutral pose, plain light grey background, same art style as the source video, no text.`,
+      resolution: '768x1344', num_inference_steps: 8, guidance_scale: 0, seed: 1916624739,
+    }, c.signal, c.log);
+    const img = r.files.find((x) => /\.(png|jpe?g|webp)$/i.test(x) && fs.existsSync(x));
+    if (!img) throw new Error('o Z-Image não gerou o personagem');
+    sheet = path.join(c.outDir, 'clone-personagem.png');
+    fs.copyFileSync(img, sheet);
+    c.log(`personagem novo pronto: ${path.basename(sheet)}`);
+  }
+  /* resolução do quadro (~1 MP, múltiplo de 16) */
+  const dims = await ff.run(c.settings.ffprobe, ['-v', 'error', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', frame], c.signal).then((r) => r.stdout.trim().split(',').map(Number)).catch(() => [1080, 1920]);
+  const sz = fitArea(dims[0] || 1080, dims[1] || 1920, 1, 16);
+  c.log(`Wan2GP Qwen Image Swap: trocando ${replaced} no quadro (o modelo é baixado no 1º uso)…`);
+  const r = await client.generate('qwen_image_21_viggle_image_swap_7B', {
+    prompt: `Replace ${replaced} in image 1 with the character from image 2. Keep everything else exactly as in image 1: the pose, expression, framing, background, other characters, art style and lighting.`,
+    image_refs: [frame, sheet], video_prompt_type: 'KI', resolution: `${sz.width}x${sz.height}`, num_inference_steps: 6, guidance_scale: 1, seed: 1916624739,
+  }, c.signal, c.log);
+  const out = r.files.find((x) => /\.(png|jpe?g|webp)$/i.test(x) && fs.existsSync(x));
+  if (!out) throw new Error('o Qwen Image Swap não gerou o quadro');
+  const dest = path.join(c.outDir, 'viggle-frame-edit.png');
+  await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-i', out, '-frames:v', '1', dest], c.signal);
+  c.log('quadro editado pronto (Wan2GP Qwen Image Swap)');
+  return dest;
+}
+
 async function viggleRemake(c: ExecContext, o: ExecutorOptions): Promise<ExecResult> {
   const prm = (c.step.params ?? {}) as Record<string, unknown>;
   const cfg = c.settings.wan2gp;
@@ -2842,9 +2880,17 @@ async function viggleRemake(c: ExecContext, o: ExecutorOptions): Promise<ExecRes
     clamp(Number(prm['maxSec'] ?? 15), 3, 30), Number(prm['frameAt'] ?? 0.5), c.signal);
   c.log(`Viggle ${mode === 'swap' ? 'troca de personagem' : 'troca de objeto/cenário'}: vídeo de ${src.seconds.toFixed(1)} s`);
   /* quadro editado: o anexado pelo usuário ou o quadro original editado no Flow com as fotos de referência */
-  let edited: string;
+  let edited = '';
   if (inp.editedFrame) { edited = attachmentPath(c.projectDir, inp.editedFrame); c.log(`quadro editado anexado: ${inp.editedFrame.file}`); }
-  else {
+  /* LOCAL (Wan2GP), padrão: personagem novo (foto anexada ou gerado no Z-Image pela descrição do roteiro) e troca no quadro com o
+     Qwen Image 2.1 Viggle Image Swap — sem depender do Flow (que não anexa o quadro na conversa do agente) */
+  const editors = Array.isArray(prm['frameEditors']) ? (prm['frameEditors'] as string[]) : ['wan2gp-qwen-swap', 'flow'];
+  if (!edited && mode === 'swap' && editors[0] === 'wan2gp-qwen-swap') {
+    try { edited = await qwenSwapFrame(c, o, src.frame, inp.refs.map((x) => attachmentPath(c.projectDir, x)).filter((x) => fs.existsSync(x))); }
+    catch (e) { if (c.signal.aborted) throw e; c.log(`quadro editado no Wan2GP falhou (${(e as Error).message.slice(0, 160)})${editors.includes('flow') ? ' — tentando o Flow' : ''}`); }
+  }
+  if (!edited && !editors.includes('flow')) throw new Error('não foi possível editar o quadro (Wan2GP) e o Flow está desligado nesta rota');
+  if (!edited) {
     const acc = flowAccount(c.settings, c.project.flowAccount);
     const port = await ensureFlowBrowser(c.settings, acc.id, c.log);
     const refs = [{ name: 'imagem 1 — quadro original do vídeo (edite ESTA imagem)', file: src.frame },
