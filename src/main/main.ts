@@ -3025,6 +3025,37 @@ function registerIpc() {
     return r.canceled ? [] : r.filePaths;
   };
   h('attach:pick', (mode: 'files' | 'folder') => pickAttach(mode));
+  /** Prompts enviados aos modelos de imagem/vídeo desta cena (o mais novo primeiro). */
+  h('scene:prompts', (id: string, sceneId: string) => {
+    const sd = path.join(projectDirOf(settings, id), 'scenes', sceneId);
+    const out: Array<{ step: string; engine: string; at: string; text: string }> = [];
+    const d = path.join(sd, 'prompts');
+    if (fs.existsSync(d)) for (const f of fs.readdirSync(d).filter((x) => x.endsWith('.txt'))) {
+      const raw = fs.readFileSync(path.join(d, f), 'utf8'); const m = /^# (\S+) · (.*?) · (\S+)\n/.exec(raw);
+      out.push({ step: f.replace(/\.txt$/, ''), engine: m?.[2] ?? '', at: m?.[3] ?? fs.statSync(path.join(d, f)).mtime.toISOString(), text: m ? raw.slice(m[0].length).trim() : raw.trim() });
+    }
+    const h3 = path.join(sd, 'clips', 'h3-prompt.txt');
+    if (fs.existsSync(h3) && !out.some((x) => x.text === fs.readFileSync(h3, 'utf8').trim())) out.push({ step: 'video', engine: 'MiniMax H3 (clips/h3-prompt.txt)', at: fs.statSync(h3).mtime.toISOString(), text: fs.readFileSync(h3, 'utf8').trim() });
+    return out.sort((a, b) => b.at.localeCompare(a.at));
+  });
+  /** Põe um arquivo do usuário (vídeo ou imagem) como visual da cena: anexa ao projeto e marca a cena (userMedia). */
+  h('scene:use-file', async (id: string, sceneId: string, file?: string) => {
+    let src = file?.trim();
+    if (!src) {
+      const r = await dialog.showOpenDialog(win!, { title: 'Vídeo ou imagem para esta cena', properties: ['openFile'], filters: [{ name: 'Vídeo ou imagem', extensions: ['mp4', 'mov', 'webm', 'mkv', 'm4v', 'png', 'jpg', 'jpeg', 'webp'] }] });
+      if (r.canceled || !r.filePaths[0]) return null;
+      src = r.filePaths[0];
+    }
+    const dir = projectDirOf(settings, id);
+    let used = '';
+    withProject(id, (p) => {
+      const added = attachments.addAttachments(p, dir, [src!]);
+      used = added[0]?.file ?? path.basename(src!);
+      const sc = p.scenes.find((s) => s.id === sceneId); if (!sc) throw new Error('cena não encontrada');
+      sc.userMedia = used;
+    });
+    return { file: used, kind: /\.(png|jpe?g|webp)$/i.test(used) ? 'image' : 'video' };
+  });
   const withProject = (id: string, fn: (p: Project) => void) => { idle(id); const p = ops.readProject(settings, id); fn(p); ops.saveProjectFile(settings, p, { scenes: p.scenes.length > 0 }); return p; };
   h('project:attach', async (id: string, o: { mode?: 'files' | 'folder'; paths?: string[] }) => {
     const paths = o.paths?.length ? o.paths : o.mode ? await pickAttach(o.mode) : [];

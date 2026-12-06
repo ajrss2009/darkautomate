@@ -47,6 +47,7 @@ function costBadge(p: Pick<ProjectRow, 'cost'>): HTMLElement | null {
   return h('span', { class: 'cost-badge', title: tip }, h('b', {}, '$'), ` ${c.currency === 'USD' ? '' : c.currency + ' '}${fmt(c.perVideo)}`);
 }
 interface Forge {
+  scenePrompts(id: string, sceneId: string): Promise<unknown>; sceneUseFile(id: string, sceneId: string, file?: string): Promise<unknown>;
   projectConfigList(): Promise<unknown>; projectConfigSave(id: string, o?: unknown): Promise<unknown>; projectConfigImportFile(): Promise<unknown>;
   projectConfigApply(id: string, cfgId: string, password?: string): Promise<unknown>; projectConfigDelete(id: string): Promise<unknown>;
   meta(): Promise<{ videoTypes: Array<{ id: string; label: string; defaultAspect: string; defaultDurationSec: number; sceneKind?: SceneKind }>; routes: Route[]; skills: Skill[]; agents: Agent[]; thumbnails: ThumbnailTemplate[]; voices: Array<{ name: string; path: string }>; profiles?: ExecutorProfile[]; sfxLibrary?: SfxItem[] }>;
@@ -1163,6 +1164,7 @@ async function renderNew() {
   const previews = (await guard(() => forge.skillPreviews())) ?? {};
   const name = h('input', { placeholder: 'Nome do vídeo', id: 'np-name' });
   const idea = h('textarea', { placeholder: 'Ideia, roteiro ou tema', id: 'np-idea' });
+  const promptList = h('textarea', { id: 'np-prompt-list', rows: '4', placeholder: 'Opcional (histórias e clipes musicais): um prompt por linha — cada um guia uma cena, na ordem; o roteiro escreve falas, planos e figurinos a partir dele.' }) as HTMLTextAreaElement;
   const autoUp = h('input', { type: 'checkbox', id: 'np-autoupload' }) as HTMLInputElement;
   const agySel = agyAccountSelect('np-agy');
   const flowSel = agyAccountSelect('np-flow', '', undefined, 'flow');
@@ -1903,6 +1905,9 @@ async function renderNew() {
   const build = () => {
     /* roteiro importado "como está": a ideia pode ficar vazia (o roteiro já diz do que trata o vídeo) */
     if (scriptUse.checked && refScript && !idea.value.trim()) idea.value = `Vídeo a partir do roteiro importado (${basename(refScript)})`;
+    /* LISTA DE PROMPTS: guia o roteiro (uma cena por prompt, na ordem) */
+    { const list = promptList.value.split(/\r?\n/).map((x) => x.replace(/^\s*(?:\d+[.)-]|[-*•])\s*/, '').trim()).filter(Boolean);
+      if (list.length && !/LISTA DE PROMPTS/.test(idea.value)) idea.value = `${idea.value.trim() ? `${idea.value.trim()}\n\n` : ''}LISTA DE PROMPTS (guia do roteiro: uma cena por prompt, nesta ordem; escreva falas, planos e figurinos a partir de cada um, sem pular nem juntar):\n${list.map((x, i) => `${i + 1}. ${x}`).join('\n')}`; }
     if (!name.value.trim() || !idea.value.trim()) throw new Error('Informe nome e ideia/prompt.');
     if (!skill.value) throw new Error('Escolha uma skill (tipo de vídeo).');
     if (!route.value) throw new Error('Escolha uma rota.');
@@ -2125,6 +2130,7 @@ async function renderNew() {
       castBox,
       h('h3', {}, 'Estilo e referências (opcionais)'),
       h('div', { class: 'row' }, h('label', { class: 'grow' }, 'Estilo de roteiro', scriptStyle), h('label', { class: 'grow' }, 'Estilo de vídeo', videoStyle)),
+      h('label', { class: 'grow', title: 'Histórias e clipes musicais: cada linha guia uma cena, na ordem' }, '📝 Lista de prompts (guia o roteiro)', promptList),
       (musicBox.replaceChildren(
         h('div', { class: 'row' }, h('label', { class: 'grow' }, 'Estilo musical (clipe musical / lyric video)', musicStyle)),
         h('div', { class: 'row' }, h('label', {}, 'Música', musicMode), h('label', {}, 'Visualizador', waveform), h('label', {}, 'Cor', waveColor), h('label', { class: 'check' }, perTrackLoop, ' Um loop por música')),
@@ -3387,6 +3393,17 @@ function timeline(p: Project): HTMLElement {
           h('option', { value: 'musica', selected: sc.audioOverride?.contract === 'musica' }, 'Só música (sem voz)'),
           h('option', { value: 'silencio', selected: sc.audioOverride?.contract === 'silencio' }, 'Silenciar voz')
         )),
+      h('button', { onclick: () => void guard(async () => { m.remove(); selected = [sc.id]; anchor = sc.id; inspTab = 'scene';
+        const r = await forge.sceneUseFile(p.id, sc.id) as { file: string; kind: string } | null; if (!r) { renderEditor(true); return; }
+        const steps = sceneSteps(p); const st = (r.kind === 'image' ? steps.find((s) => s.kind === 'image') : undefined) ?? steps.find((s) => s.kind === 'video') ?? steps.find((s) => s.kind === 'image');
+        busy = `Colocando ${r.file} na cena…`; renderEditor(true);
+        try { current = st ? (await forge.regenerate(p.id, { sceneIds: [sc.id], stepIds: [st.id], reroll: false, finalize: false })).project : await forge.getProject(p.id); media = await forge.projectMedia(p.id); }
+        finally { busy = ''; renderEditor(true); } }) }, pickVisual(sc) ? '📁 Trocar por um arquivo…' : '📁 Usar um arquivo nesta cena…'),
+      h('button', { onclick: () => void guard(async () => { m.remove(); selected = [sc.id]; anchor = sc.id;
+        const ids = sceneSteps(p).filter((s) => ['image', 'video', 'narration', 'tts', 'sfx'].includes(s.kind)).map((s) => s.id);
+        busy = `Gerando a cena ${sc.index}…`; renderEditor(true);
+        try { current = (await forge.regenerate(p.id, { sceneIds: [sc.id], stepIds: ids, reroll: !!pickVisual(sc), finalize: false })).project; media = await forge.projectMedia(p.id); }
+        finally { busy = ''; renderEditor(true); } }) }, pickVisual(sc) ? '↻ Gerar de novo esta cena' : '▶ Gerar esta cena'),
       h('button', { onclick: () => { m.remove(); saveTrack('video', { hidden: true }); } }, '◉ Ocultar a faixa de vídeo'));
     m.style.position = 'fixed'; m.style.left = `${ev.clientX}px`; m.style.top = `${ev.clientY}px`; m.style.zIndex = '9999';
     document.body.append(m);
@@ -4556,9 +4573,49 @@ function inspector(p: Project): HTMLElement {
   } else {
     fields = h('div', { class: 'card muted' }, sel.length === 0 ? 'Clique numa cena da timeline. Ctrl/⌘ ou Shift para selecionar várias.' : `${sel.length} cenas selecionadas — use o prompt, os efeitos, a regeneração ou as ações em lote.`);
   }
+  /* PROMPTS USADOS (imagem/vídeo) da cena selecionada: lidos de scenes/<id>/prompts */
+  const promptsCard = sel.length === 1 ? (() => {
+    const sc = sel[0]!;
+    const box = h('div', { class: 'scene-prompts' }, h('div', { class: 'muted' }, 'Carregando…'));
+    void (async () => {
+      const list = await forge.scenePrompts(p.id, sc.id) as Array<{ step: string; engine: string; at: string; text: string }>;
+      box.replaceChildren(...(list.length ? list.map((x) => {
+        const ta = h('textarea', { rows: '6', readonly: 'true', class: 'prompt-used' }) as HTMLTextAreaElement; ta.value = x.text;
+        return h('div', { class: 'prompt-item' },
+          h('div', { class: 'row' }, h('strong', {}, x.step === 'video' ? '🎬 Vídeo' : x.step === 'image' ? '🖼 Imagem' : x.step), h('span', { class: 'muted grow' }, `${x.engine} · ${new Date(x.at).toLocaleString()}`),
+            h('button', { class: 'small', onclick: () => { void navigator.clipboard.writeText(x.text); toast('Prompt copiado'); } }, '⧉ Copiar')),
+          ta);
+      }) : [h('div', { class: 'muted' }, 'Nenhum prompt salvo ainda — ele é gravado quando a cena é gerada num modelo de imagem ou vídeo.')]));
+    })();
+    return h('div', { class: 'card', id: 'scene-prompts-card' }, h('strong', {}, '🧾 Prompts usados nesta cena'), box);
+  })() : null;
+  /* CLIPE NÃO GERADO (ou para trocar): pôr um arquivo seu ou gerar só esta cena */
+  const clipCard = sel.length === 1 ? (() => {
+    const sc = sel[0]!;
+    const has = !!pickVisual(sc);
+    const vstep = sceneSteps(p).find((s) => s.kind === 'video') ?? sceneSteps(p).find((s) => s.kind === 'image');
+    const useFile = h('button', { id: 'scene-use-file', onclick: () => void guard(async () => {
+      const r = await forge.sceneUseFile(p.id, sc.id) as { file: string; kind: string } | null; if (!r) return;
+      busy = `Colocando ${r.file} na cena…`; renderEditor(true);
+      try {
+        const step = (r.kind === 'image' ? sceneSteps(p).find((s) => s.kind === 'image') : undefined) ?? vstep;
+        current = step ? (await forge.regenerate(p.id, { sceneIds: [sc.id], stepIds: [step.id], reroll: false, finalize: false })).project : await forge.getProject(p.id);
+        media = await forge.projectMedia(p.id); toast(`Cena ${sc.index}: ${r.file}`);
+      } finally { busy = ''; renderEditor(true); }
+    }) }, has ? '📁 Trocar por um arquivo…' : '📁 Usar um arquivo…');
+    const gen = vstep ? h('button', { class: 'primary', id: 'scene-gen-one', onclick: () => void guard(async () => {
+      busy = `Gerando a cena ${sc.index}…`; renderEditor(true);
+      try { current = (await forge.regenerate(p.id, { sceneIds: [sc.id], stepIds: sceneSteps(p).filter((s) => ['image', 'video', 'narration', 'tts', 'sfx'].includes(s.kind)).map((s) => s.id), reroll: has, finalize: false })).project; media = await forge.projectMedia(p.id); toast(`Cena ${sc.index} gerada`); }
+      finally { busy = ''; renderEditor(true); }
+    }) }, has ? '↻ Gerar de novo esta cena' : '▶ Gerar esta cena') : null;
+    const clear = sc.userMedia ? h('button', { class: 'small', onclick: () => void guard(async () => { current = (await forge.updateScene(p.id, sc.id, { userMedia: '' }, false)).project; toast('Arquivo tirado da cena — gere de novo para voltar ao modelo'); renderEditor(true); }) }, '✕ Tirar o arquivo') : null;
+    return h('div', { class: 'card', id: 'scene-clip-card' },
+      h('div', { class: 'row' }, h('strong', {}, has ? '🎞 Clipe da cena' : '⚠ Clipe ainda não gerado'), sc.userMedia ? h('span', { class: 'tag' }, `arquivo: ${sc.userMedia}`) : null),
+      h('div', { class: 'row' }, useFile, gen, clear));
+  })() : null;
   const regenCard = h('div', { class: 'card' }, h('div', { class: 'row' }, h('strong', {}, 'Regenerar etapa'), h('label', { class: 'inline' }, reroll, 'nova variação (seed)')), regenButtons, batchOps);
   return inspectorTabs({
-    scene: () => [fields, regenCard],
+    scene: () => [clipCard, fields, promptsCard, regenCard],
     ai: () => [aiRow],
     fx: () => [effectsCard(p, sel), finalFxCard(p)],
     anim: () => [animCard(p, sel)],

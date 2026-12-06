@@ -233,6 +233,8 @@ contextBridge.exposeInMainWorld('forge', {
   musicCode: (id: string, mood: string, variant?: number) => call('project:music-code', id, mood, variant ?? 0),
   applyMusic: (id: string) => call('project:apply-music', id),
   attachPick: (mode: 'files' | 'folder') => call('attach:pick', mode),
+  scenePrompts: (id: string, sceneId: string) => call('scene:prompts', id, sceneId),
+  sceneUseFile: (id: string, sceneId: string, file?: string) => call('scene:use-file', id, sceneId, file),
   /** caminho real de um arquivo arrastado para a janela (arrastar e soltar no Novo projeto) */
   pathForFile: (file: File) => { try { return webUtils.getPathForFile(file); } catch { return ''; } },
   attach: (id: string, o: unknown) => call('project:attach', id, o),

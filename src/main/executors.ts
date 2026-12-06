@@ -1231,6 +1231,7 @@ const comfyExec = (o: ExecutorOptions): Executor => async (c) => {
     const idx = c.scene!.speaker ? castNames.findIndex((n) => n.toLowerCase() === c.scene!.speaker!.toLowerCase()) + 1 : 0;
     if (node) { node.inputs!['prompt'] = addH3Speech(String(node.inputs!['prompt']), sceneSpeech(c.project, c.scene!, idx || undefined), videoVoice ? (dubAudio ? h3DubRef(idx || undefined, c.scene!.speaker) : h3AudioRef(idx || undefined, c.scene!.speaker ?? 'the narrator')) : undefined); c.log(`MiniMax H3: fala no vídeo${c.scene!.emotion ? ` (emoção: ${c.scene!.emotion})` : ''}`); }
   }
+  saveScenePrompt(c, graphPrompts(graph as Record<string, { class_type?: string; inputs?: Record<string, unknown> }>), `ComfyUI ${b.workflow ?? ''}`);
   const pid = await client.submit(graph);
   c.log(`ComfyUI prompt_id=${pid}`);
   const entry = await client.waitFor(pid, c.signal, (pct) => c.log(`ComfyUI ${pct}%`));
@@ -1498,6 +1499,7 @@ const wan2gpExec = (o: ExecutorOptions): Executor => async (c) => {
   const h3Pick = fam ? cfg.h3?.[fam] : undefined;
   const h3 = h3Pick && (h3Pick.model || h3Pick.lora) ? applyH3Choice(tpl.model_type, settings, h3Pick) : (tpl as { keepModel?: boolean }).keepModel ? { modelType: tpl.model_type, settings } as ReturnType<typeof applyH3Choice> : applyHyperflowDefault(tpl.model_type, settings);
   if (h3.note) c.log(h3.note);
+  saveScenePrompt(c, String((h3.settings as Record<string, unknown>)['prompt'] ?? ''), `Wan2GP ${h3.modelType}`);
   const res = await client.generate(h3.modelType, h3.settings, c.signal, c.log);
   if (res.unknownKeys.length) c.log(`Wan2GP: chaves desconhecidas para ${tpl.model_type} (confira com "Listar modelos"): ${res.unknownKeys.join(', ')}`);
   const wantExt = c.step.kind === 'image' || c.step.kind === 'thumbnail' ? /\.(png|jpe?g|webp)$/i : c.step.kind === 'video' ? /\.(mp4|mov|webm|mkv)$/i : /\.(mp3|wav|flac|ogg|m4a)$/i;
@@ -1798,6 +1800,7 @@ const flowExecFor = (_o: ExecutorOptions) => async (c: ExecContext, accountId?: 
     /* cena: texto na imagem sai errado e cobre a composição; a thumbnail é a exceção (o texto é pedido) */
     /* só em pedido de IMAGEM: no de vídeo a palavra "imagem" fazia o agente do Flow devolver imagem */
     const noText = k === 'thumbnail' || media !== 'image' ? '' : ' Sem nenhuma letra, palavra, rótulo, legenda, número ou marca d\'água na imagem (no text, no letters, no labels, no captions).';
+    saveScenePrompt(c, prompt + onlyHer + noText, `Google Flow (${media})`);
     const gen = (extra = '') => flowGenerate({ port, flowUrl: c.settings.automations?.flowUrl?.trim() || DEFAULT_FLOW_URL, prompt: prompt + onlyHer + extra + noText, media, dest, timeoutSec: Math.max(60, c.step.timeoutSec - 30), downloadsDir: accountPaths(c.settings, acc.id).downloads, refs: refs.length ? refs : undefined,
       aspect: k === 'thumbnail' ? THUMB_ASPECT : c.project.aspect, seconds: c.scene?.durationSec, model: b.model, projectUrl: flowProjectOf(c.settings, acc.id), onProject: (u) => setFlowProject(c.settings, acc.id, u),
       signal: c.signal, log: c.log, debugDir: path.join(c.sceneDir ?? c.outDir, 'flow-debug') });
@@ -3696,6 +3699,27 @@ async function visualThumb(c: ExecContext, o: ExecutorOptions, ex: Executor): Pr
  * Arquivos anexados pelo usuário vencem a geração: imagem/vídeo marcado na cena (userMedia) vira o quadro/clipe,
  * e o áudio marcado como trilha vira a trilha. Imagem do usuário + etapa de vídeo: o vídeo IA anima a imagem dele.
  */
+/** Grava o prompt ENVIADO ao modelo de imagem/vídeo desta cena (scenes/<id>/prompts/<etapa>.txt) — o editor mostra e copia. */
+export function saveScenePrompt(c: Pick<ExecContext, 'scene' | 'sceneDir' | 'step'>, text: string, engine: string): void {
+  if (!c.scene || !c.sceneDir || !text?.trim() || !['image', 'video', 'stock_media'].includes(c.step.kind)) return;
+  try {
+    const d = path.join(c.sceneDir, 'prompts'); fs.mkdirSync(d, { recursive: true });
+    fs.writeFileSync(path.join(d, `${c.step.id}.txt`), `# ${c.step.kind} · ${engine} · ${new Date().toISOString()}\n${text.trim()}\n`);
+  } catch { /* só registro */ }
+}
+/** Textos de prompt de um grafo do ComfyUI (nós MiniMax H3, CLIPTextEncode, textos multilinha). */
+function graphPrompts(graph: Record<string, { class_type?: string; inputs?: Record<string, unknown> }>): string {
+  const out: string[] = [];
+  for (const n of Object.values(graph)) {
+    const ct = n?.class_type ?? '';
+    for (const k of ['prompt', 'text', 'value', 'positive_prompt']) {
+      const v = n?.inputs?.[k];
+      if (typeof v === 'string' && v.trim().length > 20 && /MiniMax|TextEncode|String|Prompt|Text/i.test(ct)) out.push(v.trim());
+    }
+  }
+  return [...new Set(out)].join('\n\n');
+}
+
 function userFiles(c: ExecContext): Promise<ExecResult> | undefined {
   const k = c.step.kind;
   if (k === 'music' && !(c.step.bindings ?? []).some((b) => b.type === 'builtin' && (b.tool === 'lyric-song' || b.tool === 'clip-musical'))) {
