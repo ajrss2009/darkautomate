@@ -2908,7 +2908,7 @@ async function viggleRemake(c: ExecContext, o: ExecutorOptions): Promise<ExecRes
   if (!inp.video) throw new Error('anexe o vídeo curto que será refeito (anexo de vídeo no projeto)');
   const mode = viggleMode(c.project.idea, String(prm['mode'] ?? ''));
   const src = await prepareViggleSource(c.settings.ffmpeg, c.settings.ffprobe, attachmentPath(c.projectDir, inp.video), c.outDir,
-    clamp(Number(prm['maxSec'] ?? Math.min(15, Number(c.project.targetDurationSec) || 15)), 3, 30), Number(prm['frameAt'] ?? 0.5), c.signal);
+    clamp(Math.min(Number(prm['maxSec'] ?? 15) || 15, Number(c.project.targetDurationSec) || 15), 3, 30), Number(prm['frameAt'] ?? 0.5), c.signal);
   /* uma janela do Viggle vai até 294 quadros (12,25 s a 24 fps): acima disso o modelo corta */
   if (src.seconds > 12.25) c.log(`⚠ Viggle: ${src.seconds.toFixed(1)} s passa da janela de 12,25 s do modelo — o resultado sai com ~12 s (use até 12 s ou divida o vídeo)`);
   const noCaptions = prm['removeCaptions'] !== false;
