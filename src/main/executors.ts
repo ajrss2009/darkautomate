@@ -2944,7 +2944,7 @@ async function viggleRemake(c: ExecContext, o: ExecutorOptions): Promise<ExecRes
   const chosen = mode === 'swap' ? cfg.special?.swap : cfg.special?.swapEdit;
   const base = chosen && /^viggle_(remake|animate)/.test(chosen) ? chosen : VIGGLE_MODEL[mode];
   if (chosen && chosen !== base) c.log(`modelo de troca escolhido (${chosen}) usa outro formato de entrada — usando ${base}`);
-  const settings: Record<string, unknown> = { prompt, video_guide: src.video, image_refs: [edited], video_prompt_type: 'IVU', video_length: `${Math.max(1, Math.round(src.seconds))}s`,
+  const settings: Record<string, unknown> = { prompt, video_guide: src.video, image_refs: [edited], video_prompt_type: 'IVU', multi_prompts_gen_type: 'FG', video_length: `${Math.max(1, Math.round(src.seconds))}s`,
     resolution: `${size.width}x${size.height}`, seed: parseInt(crypto.createHash('md5').update(c.project.id).digest('hex').slice(0, 8), 16) % 2147483647 };
   const fam = h3Family(base);
   const ch = applyH3Choice(base, settings, fam ? cfg.h3?.[fam] : undefined);
