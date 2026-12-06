@@ -61,7 +61,7 @@ import { thumbStyleImage } from './thumb-ref';
 import { editParamsFromRef, ensureCutTimes } from './references';
 import { REMIX_SINGLE_PASS_MAX, remixBlocks, remixTargets, remixWords, targetFrames, targetsText } from './remix-long';
 import { buildRef2vPrompt } from './h3-ref2v';
-import { libraryRefsTool, projectSeed, ref2vPictures, speechScore, storyStyle, voiceRefFile } from './story-refs';
+import { cloneCharacterRef, libraryRefsTool, projectSeed, ref2vPictures, speechScore, storyStyle, voiceRefFile } from './story-refs';
 import { singleViewOf } from './sheet-crop';
 import * as libChars from './characters';
 /* referências já salvas na Biblioteca nesta execução (cenas em paralelo não repetem a cópia) */
@@ -1079,9 +1079,18 @@ const comfyExec = (o: ExecutorOptions): Executor => async (c) => {
       /* CHARACTER SWAP (LoRA h3_character_swap): só o retrato do personagem novo entra, como <Picture 1> */
       const charSwap = !!(c.step.params as Record<string, unknown> | undefined)?.['charSwap'];
       if (charSwap) {
-        const ci = refs.pictures.findIndex((p) => p.role === 'character');
-        if (ci < 0) throw new Error('character swap: falta o retrato do personagem novo (etapa de referências)');
-        refs.pictures = [refs.pictures[ci]!]; refs.files = [refs.files[ci]!];
+        /* quem entra: imagem enviada pelo usuário > item da biblioteca/projeto > retrato gerado */
+        const who = cloneCharacterRef(c.settings, c.project, c.projectDir);
+        if (who) {
+          refs.pictures = [{ role: 'character', name: who.name, retention: 'fully_preserved', note: 'face, head, skin or fur, body and outfit; this single figure appears only once in the video, never duplicated' }];
+          refs.files = [who.file];
+          refs.identities = who.look ? [{ name: who.name, look: who.look.split(/,\s*|;\s*/).slice(0, 6).join(', ') }] : [];
+          c.log(`Character Swap: personagem novo = ${who.name} — ${who.from}`);
+        } else {
+          const ci = refs.pictures.findIndex((p) => p.role === 'character');
+          if (ci < 0) throw new Error('character swap: anexe a imagem do personagem (anexo "personagem"), escolha um item da biblioteca ou deixe a etapa de referências gerar o retrato');
+          refs.pictures = [refs.pictures[ci]!]; refs.files = [refs.files[ci]!];
+        }
       }
       /* VÍDEO-PARA-VÍDEO (clonar vídeo com o H3): o trecho do original desta cena vira <Video 1> e o 1º quadro dele, com o personagem
          novo (Qwen Image Swap no Wan2GP), vira o quadro de abertura */

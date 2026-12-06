@@ -211,6 +211,25 @@ export function speechScore(heard: string, expected: string): { score: number; w
   return { score, why };
 }
 
+/**
+ * Clone (troca de personagem): QUEM ENTRA no vídeo, em ordem de prioridade —
+ * 1) imagem anexada pelo usuário como personagem; 2) personagem do projeto (escolhido da biblioteca ou criado pela bíblia),
+ * pelo retrato do projeto/biblioteca ou pela folha. undefined = nenhum.
+ */
+export function cloneCharacterRef(s: Settings, p: Project, projectDir: string): { file: string; name: string; look: string; from: string } | undefined {
+  const pcs = (p.characters ?? []).filter((c) => (c.entity ?? 'character') === 'character');
+  const ua = (p.attachments ?? []).find((a) => a.use === 'character' && a.kind === 'image' && !/[\\/]/.test(a.file) && !/\(biblioteca\)/i.test(a.note ?? '') && fs.existsSync(attachmentPath(projectDir, a)));
+  if (ua) {
+    const pc = ua.character ? pcs.find((c) => norm(c.name) === norm(ua.character!)) : pcs[0];
+    return { file: attachmentPath(projectDir, ua), name: ua.character || pc?.name || 'the new character', look: pc?.look ?? ua.note ?? '', from: `imagem enviada (${ua.file})` };
+  }
+  for (const pc of pcs) {
+    const f = [portraitFile(projectDir, pc.name)].find((x) => fs.existsSync(x)) ?? libPortrait(s, pc.name, p) ?? characterPhoto(p, projectDir, pc.name) ?? libImage(s, pc.name, 'character');
+    if (f && fs.existsSync(f)) return { file: f, name: pc.name, look: pc.look, from: `biblioteca/projeto (${pc.name})` };
+  }
+  return undefined;
+}
+
 export interface Ref2vRefs { pictures: RefPicture[]; files: string[]; wardrobe: string; ages: Array<{ name: string; age: string }>; identities: Array<{ name: string; look: string }> }
 
 /** Referências de UMA cena, na ordem: personagens em quadro, cenário, objetos e o painel de composição (máx. 9). */
