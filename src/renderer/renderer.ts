@@ -4728,7 +4728,9 @@ function edLayout(root: HTMLElement): void {
   if (!top || !bar) return;
   const apply = () => {
     const box = root.getBoundingClientRect();
-    const v = clampEdLayout(lsNum(ED_LEFT), lsNum(ED_TOP), { width: top.getBoundingClientRect().width || box.width, height: box.height });
+    /* altura útil = do topo da área de cima até o fim (o aviso da rota e outras faixas acima não contam) */
+    const above = Math.max(0, top.getBoundingClientRect().top - box.top);
+    const v = clampEdLayout(lsNum(ED_LEFT), lsNum(ED_TOP), { width: top.getBoundingClientRect().width || box.width, height: box.height - above });
     if (v.left) root.style.setProperty('--ed-left', `${v.left}px`); else root.style.removeProperty('--ed-left');
     if (v.top) { root.style.setProperty('--ed-top-h', `${v.top}px`); root.classList.add('ed-sized'); } else { root.style.removeProperty('--ed-top-h'); root.classList.remove('ed-sized'); }
   };
@@ -4751,7 +4753,7 @@ function edLayout(root: HTMLElement): void {
   sh.addEventListener('dblclick', () => { lsSet(ED_TOP, undefined); apply(); });
   /* atalhos: prévia grande (≈ 70% da largura e a timeline enxuta) e layout padrão */
   const big = h('button', { class: 'small', 'data-act': 'ed-big', title: 'Prévia grande: painel lateral estreito; a timeline continua com todas as faixas', onclick: () => {
-    const v = bigPreview({ width: top.getBoundingClientRect().width, height: root.getBoundingClientRect().height });
+    const v = bigPreview({ width: top.getBoundingClientRect().width, height: root.getBoundingClientRect().bottom - top.getBoundingClientRect().top });
     lsSet(ED_LEFT, v.left); lsSet(ED_TOP, v.top); apply();
   } }, '⛶ Prévia grande');
   const std = h('button', { class: 'small', 'data-act': 'ed-std', title: 'Volta as larguras e alturas ao padrão', onclick: () => { lsSet(ED_LEFT, undefined); lsSet(ED_TOP, undefined); apply(); } }, '▣ Layout padrão');
