@@ -1422,3 +1422,12 @@ body.ed-dragging, body.ed-dragging * { user-select:none !important; }
 .script-preview{max-height:34vh;overflow:auto;display:grid;gap:6px;margin:8px 0;padding-right:4px}
 .script-scene{border:1px solid rgba(127,127,127,.28);border-radius:8px;padding:8px 10px;background:rgba(127,127,127,.06)}
 .script-scene>.row{margin-bottom:3px}
+
+/* ── janela sem barra de rolagem externa: o app cabe na tela; quem rola é o conteúdo de cada painel ── */
+body { grid-template-rows:34px minmax(0,1fr); overflow:hidden; }
+main, aside { min-height:0; min-width:0; }
+aside { overflow:auto; }
+/* editor: tudo se ajusta à altura da janela — a timeline também encolhe (faixas rolam, régua fixa) */
+main.ed .tl { flex-shrink:1; min-height:96px; grid-template-rows:minmax(0,1fr); }
+main.ed .tl:has(> .tl-restore) { grid-template-rows:auto minmax(0,1fr); }
+main.ed .tl-scroll, main.ed .tl-heads { min-height:0; }
