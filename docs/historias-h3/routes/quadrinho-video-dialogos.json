@@ -216,7 +216,7 @@
       "dependsOn": [
         "video"
       ],
-      "enabled": true,
+      "enabled": false,
       "params": {},
       "retry": {
         "max": 1,
@@ -225,7 +225,7 @@
       "timeoutSec": 600,
       "id": "subtitles",
       "kind": "subtitles",
-      "label": "Legendas grandes da fala",
+      "label": "Legendas (desligadas: quadrinho para vídeo sem legenda)",
       "scope": "project",
       "optional": true,
       "onFail": "skip",
@@ -249,7 +249,7 @@
       "timeoutSec": 1800,
       "id": "music",
       "kind": "music",
-      "label": "Trilha emocional discreta (abaixo da voz)",
+      "label": "Trilha emocional discreta (2% do volume, bem abaixo das falas)",
       "scope": "project",
       "optional": true,
       "onFail": "skip",
@@ -272,11 +272,12 @@
     {
       "dependsOn": [
         "video",
-        "subtitles",
         "music"
       ],
       "enabled": true,
-      "params": {},
+      "params": {
+        "musicVolume": 0.02
+      },
       "retry": {
         "max": 2,
         "backoffMs": 1500

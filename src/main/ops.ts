@@ -162,7 +162,9 @@ export function readProject(s: Settings, id: string): Project {
      Vale só para quem nunca escolheu um volume próprio — rotas de música (ex.: lyric video a 100%) ficam como estão. */
   if (p.musicVolume === undefined) {
     const routeMusic = (p.route?.steps ?? []).map((st) => Number(st.params?.['musicVolume'])).filter((v) => Number.isFinite(v) && v > 0);
-    if (!routeMusic.length || Math.max(...routeMusic) <= 0.2) p.musicVolume = 0.05;
+    /* a rota que define um volume baixo (ex.: quadrinhos a 2%) vence o padrão de 5% */
+    if (!routeMusic.length) p.musicVolume = 0.05;
+    else if (Math.max(...routeMusic) <= 0.2) p.musicVolume = Math.max(...routeMusic);
   }
   if (p.sfxVolume === undefined) p.sfxVolume = 0.05;
   return p;
