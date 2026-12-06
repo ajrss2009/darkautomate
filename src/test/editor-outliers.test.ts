@@ -8,11 +8,12 @@ import { findSocial } from '../main/social-search';
 async function main() {
   /* ───────── painéis ajustáveis do editor ───────── */
   const box = { width: 1400, height: 800 };
-  assert.deepEqual(clampEdLayout(900, 500, box), { left: 900, top: 500 }, 'o player cresce livremente (a timeline rola)');
+  assert.deepEqual(clampEdLayout(900, 500, box), { left: 900, top: 440 }, 'a área de cima cede espaço para a timeline inteira');
   assert.deepEqual(clampEdLayout(100, 50, box), { left: 260, top: 160 }, 'mínimos: prévia 260 px, área de cima 160 px');
-  assert.deepEqual(clampEdLayout(1390, 790, box), { left: 1100, top: 600 }, 'máximos: o painel lateral (300 px) e a timeline mínima (200 px) não somem');
+  assert.deepEqual(clampEdLayout(1390, 790, box), { left: 1100, top: 440 }, 'máximos: o painel lateral (300 px) e a timeline inteira não somem');
   assert.deepEqual(clampEdLayout(0, 0, box), { left: undefined, top: undefined }, 'sem medida = padrão do CSS');
   assert.deepEqual(clampEdLayout(900, 500, { width: 500, height: 300 }), { left: undefined, top: undefined }, 'janela pequena demais: padrão');
+  assert.deepEqual(clampEdLayout(900, 700, box, 250), { left: 900, top: 550 }, 'reserva medida: player vai até a timeline justa');
   assert.deepEqual(bigPreview(box), { left: 980, top: 440 }, 'prévia grande ≈ 70% e timeline com todas as faixas');
 
   /* ───────── Outliers: canais pequenos com views muito acima do tamanho ───────── */

@@ -1427,7 +1427,10 @@ body.ed-dragging, body.ed-dragging * { user-select:none !important; }
 body { grid-template-rows:34px minmax(0,1fr); overflow:hidden; }
 main, aside { min-height:0; min-width:0; }
 aside { overflow:auto; }
-/* editor: tudo se ajusta à altura da janela — a timeline também encolhe (faixas rolam, régua fixa) */
-main.ed .tl { flex-shrink:1; min-height:96px; grid-template-rows:minmax(0,1fr); }
-main.ed .tl:has(> .tl-restore) { grid-template-rows:auto minmax(0,1fr); }
-main.ed .tl-scroll, main.ed .tl-heads { min-height:0; }
+/* editor: timeline SEM rolagem vertical — sempre com todas as faixas; o player cresce até ela ficar justa
+   e, com o player menor, a timeline ocupa o resto da tela (como Premiere/DaVinci) */
+main.ed .tl, main.ed.ed-sized .tl { flex:0 0 auto; min-height:0; max-height:none; grid-template-rows:auto; }
+main.ed.ed-sized .tl { flex:1 0 auto; grid-template-rows:minmax(0,1fr); }
+main.ed .tl:has(> .tl-restore), main.ed.ed-sized .tl:has(> .tl-restore) { grid-template-rows:auto minmax(0,1fr); }
+main.ed .tl-scroll, main.ed .tl-heads, main.ed.ed-sized .tl-scroll { max-height:none; min-height:0; }
+main.ed .tl-scroll { overflow-x:auto; overflow-y:hidden; }
