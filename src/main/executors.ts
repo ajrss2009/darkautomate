@@ -1161,8 +1161,11 @@ const comfyExec = (o: ExecutorOptions): Executor => async (c) => {
         inputs['prompt'] = [
           `Replace ${sai ? `the person in <Video 1> who is ${sai}` : 'the main character in <Video 1>'} with ${idn ? `${idn.name}, the character in <Picture 1>: ${idn.look}` : 'the character in <Picture 1>'}.`,
           "Keep the reference character's face, hair and clothing in every frame.",
-          "Follow the source performance's pose, gaze, expression and movement, and the camera, cuts and timing of <Video 1>.",
-          'Preserve the scene, the other people and the sound of <Video 1>. No caption or subtitle text anywhere.',
+          "Follow the source performance's pose, gaze, facial expression and movement at every moment, and the camera, cuts and timing of <Video 1>.",
+          /* linha do tempo do original (escrita pelo plano de cenas olhando os quadros): o que acontece e a EXPRESSÃO em cada momento */
+          ...c.scene.shots.filter((s) => s.action?.trim()).map((s) => `At ${(Number(s.t) || 0).toFixed(1)} s${s.framing ? `, ${s.framing}` : ''}: ${s.action!.trim().replace(/\.?$/, '.')}`),
+          'Only this one person changes: every other person in <Video 1> keeps their own face, body, clothing and actions.',
+          'Preserve the scene and the sound of <Video 1>. No caption or subtitle text anywhere.',
         ].join(' ');
         c.log('MiniMax H3 Character Swap: <Video 1> = trecho do original, <Picture 1> = personagem novo (LoRA v1.5)');
       }
