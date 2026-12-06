@@ -20,6 +20,7 @@ import { publishEverywhere } from './channel-publish';
 import { runShowrunner, showrunnerKind } from './showrunner';
 import * as prov from './providers';
 import * as ff from './ffmpeg';
+import { clipDefectScore, judgeClip } from './vision';
 import { spawn } from 'node:child_process';
 import { decodeMono, hexColor, isAppVisualizer, visualizerBox, writeVisualizer } from './visualizer';
 import { applyH3Choice, applyHyperflowDefault, h3Family } from './h3accel';
@@ -61,7 +62,7 @@ import { thumbStyleImage } from './thumb-ref';
 import { editParamsFromRef, ensureCutTimes } from './references';
 import { REMIX_SINGLE_PASS_MAX, remixBlocks, remixTargets, remixWords, targetFrames, targetsText } from './remix-long';
 import { buildRef2vPrompt } from './h3-ref2v';
-import { cloneCharacterRef, libraryRefsTool, projectSeed, ref2vPictures, speechScore, storyStyle, voiceRefFile } from './story-refs';
+import { castInShots, cloneCharacterRef, libraryRefsTool, projectSeed, ref2vPictures, speechScore, storyStyle, voiceRefFile } from './story-refs';
 import { singleViewOf } from './sheet-crop';
 import * as libChars from './characters';
 /* referências já salvas na Biblioteca nesta execução (cenas em paralelo não repetem a cópia) */
@@ -1265,6 +1266,61 @@ const comfyExec = (o: ExecutorOptions): Executor => async (c) => {
       }
     }
     if (best.score < 0.8) c.log(`⚠ MiniMax H3: cena ${c.scene.id} ficou com a fala imperfeita (${best.why}) — confira na revisão`);
+  }
+  /* REVISÃO VISUAL (o app revisa cada cena): flocos/pontos de luz e clones → nova tomada com outra semente (até 2), fica a melhor */
+  const vqaParams = c.step.params as Record<string, unknown> | undefined;
+  if (ref2vDone && c.scene && c.sceneDir && !vqaParams?.['refVideo'] && c.settings.defaults?.visualQa !== false && !c.signal.aborted) {
+    const tools = o.toolsDir ?? path.resolve(__dirname, '../../tools');
+    const qaDir = path.join(c.sceneDir, '.qa'); fs.mkdirSync(qaDir, { recursive: true });
+    const cast = castInShots(c.projectDir, c.scene).map((x) => x.name);
+    const ollama = c.settings.providers.find((p) => /ollama/i.test(p.id))?.baseUrl?.replace(/\/v1\/?$/, '');
+    const review = async (clip: string, tag: string) => {
+      const dur = await ff.duration(c.settings.ffprobe, clip).catch(() => 0);
+      if (!(dur > 0)) return undefined;
+      const sheet = path.join(qaDir, `${tag}-folha.jpg`);
+      await ff.run(c.settings.ffmpeg, ['-y', '-i', clip, '-vf', `fps=6/${dur.toFixed(2)},scale=512:-2,tile=3x2`, '-frames:v', '1', sheet], c.signal);
+      const frames: string[] = [];
+      for (const [i, at] of [0.3, 0.55, 0.85].entries()) {
+        const f = path.join(qaDir, `${tag}-q${i + 1}.jpg`);
+        await ff.run(c.settings.ffmpeg, ['-y', '-ss', (dur * at).toFixed(2), '-i', clip, '-frames:v', '1', '-vf', 'scale=1024:-2', f], c.signal);
+        frames.push(f);
+      }
+      return judgeClip(sheet, frames, cast, ollama, c.log);
+    };
+    let qa = await review(finalDest, 't1');
+    if (qa) c.log(`Revisão visual ${c.scene.id}: ${qa.why}${qa.people.length ? ` (pessoas por quadro: ${qa.people.join('/')})` : ''}`);
+    const speechNow = () => { try { const t = String(JSON.parse(fs.readFileSync(wordsPath(c.sceneDir!), 'utf8')).text ?? ''); return c.scene!.narration?.trim() ? speechScore(t, c.scene!.narration).score : 1; } catch { return 1; } };
+    const takeFiles = [finalDest, path.join(c.sceneDir, 'audio', 'narration.wav'), wordsPath(c.sceneDir)];
+    const bak = (f: string) => path.join(qaDir, `best-${path.basename(f)}`);
+    const seedNodes = Object.values(graph as Record<string, { inputs?: Record<string, unknown> }>).filter((n) => typeof n?.inputs?.['noise_seed'] === 'number' || typeof n?.inputs?.['seed'] === 'number');
+    const seed0 = Number(vars['seed']) || 1;
+    for (let take = 2; take <= 3 && qa && clipDefectScore(qa) > 0 && !c.signal.aborted; take++) {
+      const seed = (seed0 + 100 + take) % 2147483647;
+      c.log(`Revisão visual: cena ${c.scene.id} reprovada (${qa.why}) — nova tomada ${take}/3 (semente ${seed})`);
+      const speech0 = speechNow();
+      for (const f of takeFiles) { try { if (fs.existsSync(f)) fs.copyFileSync(f, bak(f)); else fs.rmSync(bak(f), { force: true }); } catch { /* opcional */ } }
+      const restore = () => { for (const f of takeFiles) { try { if (fs.existsSync(bak(f))) fs.copyFileSync(bak(f), f); } catch { /* opcional */ } } };
+      try {
+        for (const n of seedNodes) { if (typeof n.inputs!['noise_seed'] === 'number') n.inputs!['noise_seed'] = seed; if (typeof n.inputs!['seed'] === 'number') n.inputs!['seed'] = seed; }
+        const pid2 = await client.submit(graph);
+        const e2 = await client.waitFor(pid2, c.signal, (pct) => c.log(`ComfyUI ${pct}%`));
+        const o2 = collectOutputs(e2, outputNode).find((f) => f.kind !== 'audio');
+        if (!o2) throw new Error('sem arquivo de vídeo');
+        await client.download(o2, finalDest);
+        if (c.scene.narration?.trim()) await keepVideoSpeech(c, finalDest, tools);
+        const qa2 = await review(finalDest, `t${take}`);
+        const better = qa2 && clipDefectScore(qa2) < clipDefectScore(qa) && speechNow() >= Math.min(0.8, speech0) - 0.05;
+        if (better) { c.log(`Revisão visual: tomada ${take} melhor (${qa2!.why})`); qa = qa2; }
+        else { restore(); c.log(`Revisão visual: tomada ${take} não ficou melhor (${qa2?.why ?? 'sem revisão'}) — mantida a anterior`); }
+      } catch (e) {
+        restore();
+        if (c.signal.aborted) throw e;
+        c.log(`Revisão visual: nova tomada falhou (${(e as Error).message.slice(0, 120)}) — mantida a anterior`);
+      }
+    }
+    if (qa) fs.writeFileSync(path.join(qaDir, 'revisao-visual.json'), JSON.stringify({ ...qa, at: new Date().toISOString() }, null, 2));
+    if (qa && clipDefectScore(qa) > 0) c.log(`⚠ Revisão visual: cena ${c.scene.id} continua com defeito (${qa.why}) — confira no editor`);
+    else if (qa?.text) c.log(`Revisão visual: cena ${c.scene.id} tem texto/balões — confira no editor`);
   }
   if (c.step.kind === 'sfx') return { files: [await sceneSfxWav(c, finalDest)] };
   /* marca que este clipe veio de um workflow com primeiro E último frame:
