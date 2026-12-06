@@ -159,8 +159,7 @@ export function buildRef2vPrompt(spec: H3SceneSpec): string {
   if (pics.some((p) => p.role !== 'character')) head.push('Picture names are internal labels only and never appear as printed or written text in the video.');
   /* pseudo-texto em capas, papéis e placas ('Cadenoao') também reprova a cena */
   head.push('No readable text, letters, numbers or pseudo-text anywhere in the image: blank covers, blank papers, blank signs and screens.');
-  /* flocos/confete brancos espalhados pelo quadro (herança de balões e papel da página da HQ) */
-  head.push('Clean clear air and clean surfaces: no floating particles, flakes, snow, dust, confetti, paper scraps, sparkles, glowing dots, bokeh light spots, light orbs, lens flares, speech balloons or comic panel borders; the only lights are the practical lamps and windows of the set.');
+  /* NÃO citar flocos/neve/partículas/luzes: com CFG 1 o H3 não tem prompt negativo e a frase 'no flakes, snow…' DESENHAVA os flocos (teste s01 06/12) */
   /* voz de referência (opcional): o timbre vem do áudio, a fala continua sendo a do roteiro */
   for (const v of spec.voices ?? []) head.push(`<Audio ${v.audio}> is only the voice-timbre reference for ${v.name}: copy the voice, never the words or the background sound of the audio.`);
   /* elenco de animais com roupa (padrão do remix "com gatos"): nada de pele, mão ou rosto humano — ninguém volta a ser gente */
