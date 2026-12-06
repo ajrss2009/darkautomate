@@ -661,6 +661,9 @@ export async function runRoute(opts: RunOptions): Promise<{ ok: boolean; error?:
         shots,
         location: str(sx.location, 80),
         props: Array.isArray(sx.props) ? (sx.props as unknown[]).map(String).map((x) => x.trim()).filter(Boolean).slice(0, 4) : undefined,
+        wardrobe: sx.wardrobe && typeof sx.wardrobe === 'object' && !Array.isArray(sx.wardrobe)
+          ? Object.fromEntries(Object.entries(sx.wardrobe as Record<string, unknown>).filter(([k, v]) => k.trim() && typeof v === 'string' && v.trim()).slice(0, 6).map(([k, v]) => [k.trim(), String(v).trim().slice(0, 240)]))
+          : undefined,
         panel: str(sx.panel, 200),
         panelNote: str(sx.panelNote, 120),
         setting: str(sx.setting, 400),

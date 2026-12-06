@@ -21,6 +21,7 @@ import { runShowrunner, showrunnerKind } from './showrunner';
 import * as prov from './providers';
 import * as ff from './ffmpeg';
 import { clipDefectScore, judgeClip } from './vision';
+import { graphFamily, injectModelLora, projectPeriod } from '../shared/period-style';
 import { spawn } from 'node:child_process';
 import { decodeMono, hexColor, isAppVisualizer, visualizerBox, writeVisualizer } from './visualizer';
 import { applyH3Choice, applyHyperflowDefault, h3Family } from './h3accel';
@@ -1057,6 +1058,18 @@ const comfyExec = (o: ExecutorOptions): Executor => async (c) => {
     (missing.some((k) => k === 'init_image' || k === 'first_frame' || k === 'last_frame') ? ' (este workflow precisa da imagem da cena: etapa "image" antes)' : '') +
     (missing.includes('ref_audio') ? ' (defina refAudio no .map.json)' : ''));
   const graph = applyVariables(wf, vars, mapping);
+  /* ESTILO DE ÉPOCA: LoRA de imagem no Z-Image (retratos, cenários) e de vídeo no MiniMax H3 (não no clone/troca de personagem) */
+  {
+    const per = projectPeriod(c.project);
+    const fam = per ? graphFamily(graph as Record<string, { class_type?: string; inputs?: Record<string, unknown> }>) : undefined;
+    const lora = fam === 'zimage' ? per?.imageLora : fam === 'h3' && !/clone|swap/i.test(`${c.project.skillId ?? ''} ${b.workflow ?? ''}`) ? per?.videoLora : undefined;
+    if (per && lora) {
+      let have = true;
+      try { const info = await client.objectInfo() as Record<string, { input?: { required?: { lora_name?: unknown[] } } }>; const names = info['LoraLoaderModelOnly']?.input?.required?.lora_name?.[0]; have = !Array.isArray(names) || names.includes(lora.file); } catch { /* sem lista: tenta */ }
+      if (!have) c.log(`estilo de época: LoRA ${lora.file} não está no ComfyUI (models/loras) — segue sem ela`);
+      else if (injectModelLora(graph as Record<string, { class_type?: string; inputs?: Record<string, unknown> }>, lora)) c.log(`estilo de época (${per.label}): LoRA ${lora.file} ${lora.strength}`);
+    }
+  }
   /* prompt num nó separado (ex.: "Prompt"/PrimitiveStringMultiline do workflow do usuário): o texto vai para dentro do nó
      MiniMax, para a fala e as referências poderem ser inseridas — o resto do workflow fica idêntico */
   for (const n of Object.values(graph as Record<string, { class_type?: string; inputs?: Record<string, unknown> }>)) {

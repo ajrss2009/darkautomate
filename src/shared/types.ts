@@ -163,6 +163,8 @@ export interface Scene {
   location?: string;
   /** objetos da bíblia que aparecem na cena (as folhas viram referência) */
   props?: string[];
+  /** FIGURINO de cada personagem nesta cena (nome → roupa completa com cores, em inglês): muda quando a história muda; um retrato por figurino */
+  wardrobe?: Record<string, string>;
   /** página/quadro de HQ ou storyboard que guia a composição (arquivo anexado) e qual painel */
   panel?: string;
   panelNote?: string;
@@ -544,6 +546,8 @@ export interface Project {
   skillId?: string;                    // skill escolhida (= tipo de vídeo)
   scriptStyle?: string;                // estilo de roteiro (opcional, definido pelo usuário)
   videoStyle?: string;                 // estilo de vídeo (opcional, definido pelo usuário)
+  /** estilo de ÉPOCA (texto + LoRAs de imagem e vídeo): id de period-style.ts, 'none' ou ausente/'auto' (detecta pela história) */
+  period?: string;
   musicStyle?: string;
   musicMode?: 'instrumental' | 'song';
   /** trilha sonora sintetizada por código (sem IA, offline, na duração exata do vídeo) em qualquer rota */

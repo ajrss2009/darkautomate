@@ -11,6 +11,7 @@ import { DRAMA_ANGLES, DRAMA_NICHES, DRAMA_SATURATED, dramaIdea } from '../share
 import { THUMB_DESIGN_TEMPLATES } from '../shared/thumbdesign';
 import { routeIcon, skillIcon, withIcon } from '../shared/list-icons';
 import { bigPreview, clampEdLayout, TL_K_MIN } from '../shared/ed-layout';
+import { PERIOD_STYLES, projectPeriod } from '../shared/period-style';
 import { PRESETS, paletteBox, type Pal } from './palette-editor';
 import { renderVideosPage, type VideosCtx } from './videos-page';
 import { renderChannelsPage, type ChannelsCtx } from './channels-page';
@@ -4126,6 +4127,24 @@ function freeEngineSelect(id: string, value: string): HTMLSelectElement {
   return sel;
 }
 
+/** Estilo de época (texto + LoRAs de imagem e vídeo) e figurinos do roteiro. */
+function periodCard(p: Project): HTMLElement {
+  const sel = h('select', { id: 'pj-period' },
+    h('option', { value: '' }, 'Automático (pela história)'), h('option', { value: 'none' }, 'Nenhum'),
+    ...PERIOD_STYLES.map((x) => h('option', { value: x.id }, x.label))) as HTMLSelectElement;
+  sel.value = p.period && p.period !== 'auto' ? p.period : '';
+  sel.addEventListener('change', () => void guard(async () => { current = await forge.updateProject(p.id, { period: sel.value || 'auto' } as never); toast('Estilo de época salvo — vale para os próximos retratos e clipes'); renderEditor(true); }));
+  const now = projectPeriod(p);
+  const loras = now ? [now.imageLora ? `imagem: ${now.imageLora.file} (${now.imageLora.strength})` : '', now.videoLora ? `vídeo: ${now.videoLora.file} (${now.videoLora.strength})` : ''].filter(Boolean).join(' · ') : '';
+  const outfits = new Map<string, Set<string>>();
+  for (const s of p.scenes) for (const [n, o] of Object.entries(s.wardrobe ?? {})) { const k = n.trim(); if (!outfits.has(k)) outfits.set(k, new Set()); outfits.get(k)!.add(o.trim().toLowerCase()); }
+  return h('div', { class: 'card', id: 'pj-period-card' },
+    h('div', { class: 'row' }, h('strong', {}, '🎞 Época e figurino'),
+      h('label', { title: 'Estilo de época: texto de estilo + LoRA no Z-Image (retratos) e no MiniMax H3 (vídeo)' }, 'Estilo de época', sel)),
+    h('div', { class: 'muted' }, now ? `${now.label}${(!p.period || p.period === 'auto') ? ' (detectado)' : ''} — ${loras || 'só texto'}` : 'Sem estilo de época'),
+    h('div', { class: 'muted' }, outfits.size ? `Figurinos no roteiro: ${[...outfits].map(([n, s]) => `${n} ${s.size}`).join(' · ')} — um retrato por figurino na etapa de referências` : 'Figurinos: o plano de cenas marca a roupa de cada personagem por cena (projetos novos ou replanejados)'));
+}
+
 /** Produção do projeto: tempo máximo e cenas simultâneas. */function productionCard(p: Project): HTMLElement {
   const flowAcc = agyAccountSelect('pj-flow', p.flowAccount ?? '', (v) => void guard(async () => { current = await forge.updateProject(p.id, { flowAccount: v }); toast(v ? 'Este projeto usa outra conta do Flow' : 'Flow: conta da etapa da rota'); }), 'flow');
   const agy = agyAccountSelect('pj-agy', p.agyAccount ?? '', (v) => void guard(async () => { current = await forge.updateProject(p.id, { agyAccount: v }); toast(v ? 'Este projeto usa outra conta do Antigravity' : 'Antigravity: conta padrão de Automações'); }));
@@ -4547,7 +4566,7 @@ function inspector(p: Project): HTMLElement {
     subs: () => [subtitlesCard(p)],
     wm: () => [watermarkCard(p)],
     export: () => [exportCard(p)],
-    project: () => [productionCard(p), (p.skill?.multiVoice || p.cast?.length || p.scenes.some((s) => s.speaker)) ? castCard(p) : null, voiceCard(p), attachmentsCard(p), pluginsCard(p)],
+    project: () => [productionCard(p), periodCard(p), (p.skill?.multiVoice || p.cast?.length || p.scenes.some((s) => s.speaker)) ? castCard(p) : null, voiceCard(p), attachmentsCard(p), pluginsCard(p)],
   });
 }
 
@@ -4733,7 +4752,7 @@ function edLayout(root: HTMLElement): void {
     const tools = root.querySelector<HTMLElement>('.tl-tools'), sh0 = root.querySelector<HTMLElement>('.ed-split-h');
     if (!tl || !inner || !sc) return undefined;
     const k = Number(root.style.getPropertyValue('--lk')) || 1;
-    const lanesNow = [...inner.querySelectorAll<HTMLElement>(':scope > .track')].reduce((s, t) => s + t.offsetHeight, 0);
+    const lanesNow = Array.from(inner.querySelectorAll<HTMLElement>(':scope > .track')).reduce((s, t) => s + t.offsetHeight, 0);
     const hbar = Math.max(0, sc.offsetHeight - sc.clientHeight) || 12;
     const tlH = inner.offsetHeight - lanesNow + hbar + 2 + (tl.querySelector<HTMLElement>('.tl-restore')?.offsetHeight ?? 0);
     const pad = parseFloat(getComputedStyle(root).paddingBottom) || 0;

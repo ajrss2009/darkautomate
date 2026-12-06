@@ -17,13 +17,20 @@ import { characterSheet } from './prompts';
 import { attachmentPath, characterPhoto } from './attachments';
 import { portraitFile } from './cast';
 import type { RefPicture } from './h3-ref2v';
+import { projectPeriod } from '../shared/period-style';
+import * as os from 'node:os';
 
 const IMG = /\.(png|jpe?g|webp)$/i;
 const norm = (t: string) => t.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 const WARDROBE = /dress|suit|shirt|coat|blouse|skirt|hat|cap|tie|jacket|vest|jeans|apron|gown|sweater|uniform|trousers|pants|cardigan|robe|tuxedo|fur|scarf|glove|boots|shoes|blazer|armor|armour|bandana|goggles|helmet|cape|belt|necklace|earring|choker|pearl/i;
 
 /** Estilo visual do projeto em inglês (abre o [Shot 1] e as referências). */
-export function storyStyle(p: Pick<Project, 'videoStyle' | 'skill' | 'idea'>): string {
+export function storyStyle(p: Pick<Project, 'videoStyle' | 'skill' | 'idea'> & Partial<Pick<Project, 'period' | 'scenes'>>): string {
+  const per = projectPeriod(p);
+  const base = storyStyleBase(p);
+  return per ? `${base}, ${per.prompt}` : base;
+}
+function storyStyleBase(p: Pick<Project, 'videoStyle' | 'skill' | 'idea'>): string {
   const s = `${p.videoStyle ?? ''} ${p.skill?.id ?? ''}`.toLowerCase();
   if (/anime|cartoon|2d/.test(s)) return 'Cinematic 2D-animated style, clean line art, consistent character design';
   if (/3d|cg/.test(s)) return 'Cinematic 3D CG animation style, soft global illumination';
@@ -52,8 +59,11 @@ export async function libraryRefsTool(c: ExecContext, executors: Partial<Record<
   const prm = (c.step.params ?? {}) as Record<string, unknown>;
   const chain: Binding[] = Array.isArray(prm['imageBindings']) && (prm['imageBindings'] as unknown[]).length
     ? prm['imageBindings'] as Binding[]
-    : [{ type: 'flow' } as Binding, { type: 'comfyui', server: 'local', workflow: 'z-image-turbo-t2i.json' } as Binding];
+    : projectPeriod(c.project)?.imageLora
+      ? [{ type: 'comfyui', server: 'local', workflow: 'z-image-turbo-t2i.json' } as Binding, { type: 'flow' } as Binding]
+      : [{ type: 'flow' } as Binding, { type: 'comfyui', server: 'local', workflow: 'z-image-turbo-t2i.json' } as Binding];
   const style = storyStyle(c.project);
+  { const per = projectPeriod(c.project); if (per) c.log(`estilo de época: ${per.label}${per.imageLora ? ` — retratos no Z-Image com a LoRA ${per.imageLora.file}` : ''}${per.videoLora ? `; vídeo com a LoRA ${per.videoLora.file}` : ''}`); }
   const ids = (c.project.characters ?? []).map((x) => x.id);
   if (!ids.length) { c.log('referências: a bíblia não tem itens ligados à biblioteca — nada a gerar'); return { files: [] }; }
   const files: string[] = [];
@@ -104,6 +114,7 @@ export async function libraryRefsTool(c: ExecContext, executors: Partial<Record<
     } catch { /* item removido */ }
   }
   c.log(`referências: ${made} nova(s), ${files.length} no total (personagens, cenários e objetos)`);
+  files.push(...await outfitRefs(c, executors, chain, style));
   return { files };
 }
 
@@ -283,6 +294,14 @@ export function ref2vPictures(s: Settings, p: Project, projectDir: string, scene
       files.push(f);
       continue;
     }
+    /* figurino da cena: retrato da MESMA pessoa com a roupa desta cena (gerado na etapa de referências) */
+    const outfit = sceneOutfit(scene, ch.name);
+    const of = outfit ? outfitFile(projectDir, ch.name, outfit) : undefined;
+    if (of && fs.existsSync(of)) {
+      pictures.push({ role: 'character', name: ch.name, retention: 'fully_preserved', note: 'face, head, body and the outfit of this scene; this single figure appears only once in the video, never duplicated' });
+      files.push(of);
+      continue;
+    }
     /* retrato ÚNICO primeiro (gerado pela etapa de referências); a foto anexada pode ser uma folha de várias vistas (clones) */
     const f = [portraitFile(projectDir, ch.name)].find((x) => fs.existsSync(x)) ?? libPortrait(s, ch.name, p) ?? characterPhoto(p, projectDir, ch.name) ?? libImage(s, ch.name, 'character');
     if (!f || !fs.existsSync(f)) continue;
@@ -305,6 +324,8 @@ export function ref2vPictures(s: Settings, p: Project, projectDir: string, scene
   if (pf && !/[\\/]targets[\\/]p\d+\.jpg$/i.test(pf) && isComicPage(p, pf)) pf = undefined;
   if (pf && files.length < 9) { pictures.push({ role: 'panel', name: scene.panelNote ?? 'panel', retention: 'partially_preserved', ...(/[\\/]targets[\\/]p\d+\.jpg$/i.test(pf) ? { note: 'original-frame' } : {}) }); files.push(pf); }
   const wardrobe = cast.map((ch) => {
+    const sw = sceneOutfit(scene, ch.name);
+    if (sw) return `${ch.name} wears ${sw.replace(/\.$/, '')}`;
     const w = ch.look.split(/,\s*|;\s*/).filter((x) => WARDROBE.test(x)).map((x) => x.trim().replace(/\.$/, '').replace(/^(?:is\s+)?(?:wearing|wears|dressed in)\s+/i, ''));
     return w.length ? `${ch.name} wears ${w.join(', ')}` : '';
   }).filter(Boolean).join('; ');
@@ -332,4 +353,98 @@ export function voiceRefFile(s: Settings, p: Project, name: string, projectDir?:
     if (d) return d;
   } catch { /* item removido */ }
   return ok(pc?.voice?.refAudio);
+}
+
+/* ───────── guarda-roupa: um retrato por figurino ───────── */
+/** Figurino da cena para o personagem (chave do plano pelo nome completo ou primeiro nome, sem acento). */
+export function sceneOutfit(scene: Pick<Scene, 'wardrobe'>, name: string): string | undefined {
+  const w = scene.wardrobe; if (!w) return undefined;
+  const first = norm(name).split(' ')[0] ?? '';
+  const hit = Object.entries(w).find(([k]) => norm(k) === norm(name)) ?? Object.entries(w).find(([k]) => { const nk = norm(k); return !!first && (nk === first || nk.split(' ')[0] === first); });
+  const v = hit?.[1]?.trim();
+  return v ? v : undefined;
+}
+const outfitKey = (outfit: string) => createHash('sha1').update(norm(outfit)).digest('hex').slice(0, 10);
+/** Retrato do personagem com o figurino (assets/characters/<nome>--<hash do figurino>.png). */
+export function outfitFile(projectDir: string, name: string, outfit: string): string {
+  return portraitFile(projectDir, name).replace(/\.png$/i, `--${outfitKey(outfit)}.png`);
+}
+
+/** Todos os figurinos do projeto: personagem → figurinos distintos (na ordem em que aparecem). */
+export function projectOutfits(p: Pick<Project, 'scenes' | 'characters'>): Map<string, string[]> {
+  const out = new Map<string, string[]>();
+  const names = (p.characters ?? []).filter((c) => (c.entity ?? 'character') === 'character').map((c) => c.name);
+  for (const s of p.scenes ?? []) for (const n of names) {
+    const o = sceneOutfit(s, n); if (!o) continue;
+    const list = out.get(n) ?? []; if (!list.some((x) => norm(x) === norm(o))) list.push(o); out.set(n, list);
+  }
+  return out;
+}
+
+/**
+ * Etapa de referências: retrato de cada FIGURINO do roteiro (a mesma pessoa com outra roupa). O Flow recebe o retrato
+ * base como identidade (rosto igual); sem Flow, o Z-Image desenha pelo texto (com a LoRA de época, se houver).
+ */
+async function outfitRefs(c: ExecContext, executors: Partial<Record<Binding['type'], Executor>>, chain: Binding[], style: string): Promise<string[]> {
+  const all = projectOutfits(c.project); const files: string[] = [];
+  if (!all.size) return files;
+  let made = 0;
+  for (const [name, outfits] of all) {
+    const pc = (c.project.characters ?? []).find((x) => norm(x.name) === norm(name)); if (!pc) continue;
+    const base = [portraitFile(c.projectDir, name)].find((x) => fs.existsSync(x)) ?? libPortrait(c.settings, name, c.project);
+    const identity = pc.look.split(/,\s*|;\s*/).filter((x) => x.trim() && (!WARDROBE.test(x) || /\bfur\b/i.test(x))).join(', ').replace(/\.$/, '');
+    for (const outfit of outfits.slice(0, 6)) {
+      if (c.signal.aborted) return files;
+      const dst = outfitFile(c.projectDir, name, outfit);
+      if (fs.existsSync(dst)) { files.push(dst); continue; }
+      /* com retrato base: Flow primeiro (mantém o rosto); sem base, a ordem normal */
+      const order = base ? [...chain.filter((b) => b.type === 'flow'), ...chain.filter((b) => b.type !== 'flow')] : chain;
+      let ok = false;
+      for (const b of order) {
+        const exec = executors[b.type]; if (!exec) continue;
+        const withRef = b.type === 'flow' && !!base;
+        const prompt = withRef
+          ? `The SAME person as in the attached reference picture (${name}: identical face, hair, skin, age and body), now wearing ${outfit}. One single full-body figure, front view, standing, neutral expression, plain light grey studio background, soft even light, sharp focus, photorealistic. Only the clothing changes. Style: ${style}.`
+          : `Full-body studio photograph of ${name} standing alone in the center of the frame: ${identity}, wearing ${outfit}${pc.look && /\b\d{1,3}[- ]year[- ]old\b/i.test(pc.look) ? '' : ''}. A single front-facing full-body figure filling the frame from head to feet, neutral expression, plain empty light grey backdrop around the figure, soft even studio light, sharp focus, photorealistic, cinematic. Style: ${style}.`;
+        try {
+          const img = await genOutfitImage(c, exec, b, prompt, name, withRef ? base : undefined);
+          fs.mkdirSync(path.dirname(dst), { recursive: true }); fs.copyFileSync(img, dst);
+          files.push(dst); made++; ok = true;
+          c.log(`figurino de ${name} pronto (${b.type === 'comfyui' ? (b as { workflow?: string }).workflow : b.type}${withRef ? ', mesmo rosto do retrato' : ''}): ${outfit.slice(0, 80)}`);
+          break;
+        } catch (e) {
+          if (c.signal.aborted) throw e;
+          c.log(`figurino de ${name} com ${b.type} falhou (${(e as Error).message.slice(0, 140)}) — tentando a próxima opção`);
+        }
+      }
+      if (!ok) c.log(`⚠ figurino de ${name} sem retrato (${outfit.slice(0, 60)}) — a cena usa o retrato padrão com a roupa descrita no texto`);
+    }
+  }
+  if (made) c.log(`guarda-roupa: ${made} retrato(s) de figurino novo(s) (${[...all].map(([n, o]) => `${n}: ${o.length}`).join(', ')})`);
+  return files;
+}
+
+/** Gera UMA imagem com um executor de imagem num projeto temporário (fora do OneDrive). */
+async function genOutfitImage(c: ExecContext, exec: Executor, binding: Binding, prompt: string, name: string, ref?: string): Promise<string> {
+  const dir = path.join(os.tmpdir(), 'filmforge-ref', `outfit-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`);
+  fs.mkdirSync(path.join(dir, 'assets', 'user'), { recursive: true });
+  const attachments: NonNullable<Project['attachments']> = [];
+  if (ref) {
+    const rel = `base${path.extname(ref).toLowerCase() || '.png'}`;
+    fs.copyFileSync(ref, path.join(dir, 'assets', 'user', rel));
+    attachments.push({ file: rel, kind: 'image', use: 'character', character: name, note: `retrato de ${name} (só identidade)` });
+    fs.writeFileSync(path.join(dir, 'assets', 'assets.md'), `## Personagens fixos\n- **${name}**: same person as the reference picture\n`);
+  }
+  const project = { id: `outfit-${c.project.id}`, name, idea: prompt, period: c.project.period, videoType: 'custom', aspect: '9:16', targetDurationSec: 8, language: 'pt-BR', quality: 'standard', memories: [], scenes: [], attachments, createdAt: new Date().toISOString() } as unknown as Project;
+  const scene = { id: 'r01', index: 1, title: name, narration: '', visualIntent: prompt, kind: 'image', durationSec: 4, status: {}, artifacts: {} } as unknown as Scene;
+  project.scenes = [scene];
+  const step = { id: 'image', kind: 'image', label: 'figurino', scope: 'scene', dependsOn: [], enabled: true, params: {}, retry: { max: 1, backoffMs: 0 }, timeoutSec: 420, bindings: [binding] } as unknown as ExecContext['step'];
+  try {
+    const r = await exec({ ...c, project, projectDir: dir, step, binding, scene, sceneDir: dir, outDir: dir } as ExecContext);
+    const img = r.files.find((f) => IMG.test(f) && fs.existsSync(f));
+    if (!img) throw new Error('o executor não devolveu imagem');
+    const keep = path.join(os.tmpdir(), 'filmforge-ref', `outfit-${Date.now()}${path.extname(img)}`);
+    fs.copyFileSync(img, keep);
+    return keep;
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 }

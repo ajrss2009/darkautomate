@@ -1178,6 +1178,7 @@ async function autoFixAfterReview(id: string): Promise<void> {
       const shots = normalizeShots(np['shots']); if (shots?.length) s.shots = shots;
       for (const k of ['setting', 'soundscape'] as const) if (typeof np[k] === 'string' && (np[k] as string).trim()) s[k] = (np[k] as string).trim();
       if (Array.isArray(np['props'])) s.props = (np['props'] as unknown[]).map(String).slice(0, 4);
+      if (np['wardrobe'] && typeof np['wardrobe'] === 'object' && !Array.isArray(np['wardrobe'])) s.wardrobe = Object.fromEntries(Object.entries(np['wardrobe'] as Record<string, unknown>).filter(([, v]) => typeof v === 'string' && v.trim()).map(([k, v]) => [k, String(v).trim()]));
       s.status = {}; s.artifacts = {};
     }
     ops.saveProjectFile(settings, p);
