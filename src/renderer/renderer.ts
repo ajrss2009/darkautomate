@@ -10,7 +10,7 @@ import { promptComposer } from './prompt-composer';
 import { DRAMA_ANGLES, DRAMA_NICHES, DRAMA_SATURATED, dramaIdea } from '../shared/drama-niches';
 import { THUMB_DESIGN_TEMPLATES } from '../shared/thumbdesign';
 import { routeIcon, skillIcon, withIcon } from '../shared/list-icons';
-import { bigPreview, clampEdLayout } from '../shared/ed-layout';
+import { bigPreview, clampEdLayout, TL_K_MIN } from '../shared/ed-layout';
 import { PRESETS, paletteBox, type Pal } from './palette-editor';
 import { renderVideosPage, type VideosCtx } from './videos-page';
 import { renderChannelsPage, type ChannelsCtx } from './channels-page';
@@ -4727,22 +4727,33 @@ function edLayout(root: HTMLElement): void {
   const top = root.querySelector<HTMLElement>('.ed-top'), bar = root.querySelector<HTMLElement>('.tl-bar');
   if (!top || !bar) return;
   /* altura que a timeline precisa para mostrar TODAS as faixas sem rolagem vertical (+ barra, ferramentas, divisor, margem) */
-  const tlReserve = () => {
+  /* fixed = barra + ferramentas + divisor + régua + bordas; lanes = altura natural das faixas (escala 1) */
+  const tlSizes = () => {
     const tl = root.querySelector<HTMLElement>('.tl'), inner = root.querySelector<HTMLElement>('.tl-inner'), sc = root.querySelector<HTMLElement>('.tl-scroll');
     const tools = root.querySelector<HTMLElement>('.tl-tools'), sh0 = root.querySelector<HTMLElement>('.ed-split-h');
     if (!tl || !inner || !sc) return undefined;
+    const k = Number(root.style.getPropertyValue('--lk')) || 1;
+    const lanesNow = [...inner.querySelectorAll<HTMLElement>(':scope > .track')].reduce((s, t) => s + t.offsetHeight, 0);
     const hbar = Math.max(0, sc.offsetHeight - sc.clientHeight) || 12;
-    const tlH = inner.offsetHeight + hbar + 2 + (tl.querySelector<HTMLElement>('.tl-restore')?.offsetHeight ?? 0);
+    const tlH = inner.offsetHeight - lanesNow + hbar + 2 + (tl.querySelector<HTMLElement>('.tl-restore')?.offsetHeight ?? 0);
     const pad = parseFloat(getComputedStyle(root).paddingBottom) || 0;
-    return Math.ceil(tlH + bar.offsetHeight + (tools?.offsetHeight ?? 0) + (sh0?.offsetHeight ?? 10) + 4 + pad + 8);
+    return { fixed: Math.ceil(tlH + bar.offsetHeight + (tools?.offsetHeight ?? 0) + (sh0?.offsetHeight ?? 10) + 4 + pad + 8), lanes: lanesNow / k };
   };
   const apply = () => {
     const box = root.getBoundingClientRect();
     /* altura útil = do topo da área de cima até o fim (o aviso da rota e outras faixas acima não contam) */
     const above = Math.max(0, top.getBoundingClientRect().top - box.top);
-    const v = clampEdLayout(lsNum(ED_LEFT), lsNum(ED_TOP), { width: top.getBoundingClientRect().width || box.width, height: box.height - above }, tlReserve());
+    const H = box.height - above;
+    const t = tlSizes();
+    /* como nos editores profissionais: o player desce e as faixas ficam mais baixas (até 55%), sem rolagem */
+    const v = clampEdLayout(lsNum(ED_LEFT), lsNum(ED_TOP), { width: top.getBoundingClientRect().width || box.width, height: H }, t ? Math.ceil(t.fixed + t.lanes * TL_K_MIN) : undefined);
     if (v.left) root.style.setProperty('--ed-left', `${v.left}px`); else root.style.removeProperty('--ed-left');
     if (v.top) { root.style.setProperty('--ed-top-h', `${v.top}px`); root.classList.add('ed-sized'); } else { root.style.removeProperty('--ed-top-h'); root.classList.remove('ed-sized'); }
+    if (t && t.lanes > 0) {
+      const room = H - (v.top ?? 160) - t.fixed;   // sem medida: só encolhe se nem o player mínimo couber
+      const k = Math.max(TL_K_MIN, Math.min(1, room / t.lanes));
+      if (k < 0.999) root.style.setProperty('--lk', k.toFixed(3)); else root.style.removeProperty('--lk');
+    }
   };
   const drag = (handle: HTMLElement, move: (e: PointerEvent) => void) => {
     handle.addEventListener('pointerdown', (e) => {
@@ -4763,7 +4774,7 @@ function edLayout(root: HTMLElement): void {
   sh.addEventListener('dblclick', () => { lsSet(ED_TOP, undefined); apply(); });
   /* atalhos: prévia grande (≈ 70% da largura e a timeline enxuta) e layout padrão */
   const big = h('button', { class: 'small', 'data-act': 'ed-big', title: 'Prévia grande: painel lateral estreito; a timeline continua com todas as faixas', onclick: () => {
-    const v = bigPreview({ width: top.getBoundingClientRect().width, height: root.getBoundingClientRect().bottom - top.getBoundingClientRect().top }, tlReserve());
+    const v = bigPreview({ width: top.getBoundingClientRect().width, height: root.getBoundingClientRect().bottom - top.getBoundingClientRect().top }, (() => { const t = tlSizes(); return t ? Math.ceil(t.fixed + t.lanes) : undefined; })());
     lsSet(ED_LEFT, v.left); lsSet(ED_TOP, v.top); apply();
   } }, '⛶ Prévia grande');
   const std = h('button', { class: 'small', 'data-act': 'ed-std', title: 'Volta as larguras e alturas ao padrão', onclick: () => { lsSet(ED_LEFT, undefined); lsSet(ED_TOP, undefined); apply(); } }, '▣ Layout padrão');

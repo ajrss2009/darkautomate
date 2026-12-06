@@ -1434,3 +1434,17 @@ main.ed.ed-sized .tl { flex:1 0 auto; grid-template-rows:minmax(0,1fr); }
 main.ed .tl:has(> .tl-restore), main.ed.ed-sized .tl:has(> .tl-restore) { grid-template-rows:auto minmax(0,1fr); }
 main.ed .tl-scroll, main.ed .tl-heads, main.ed.ed-sized .tl-scroll { max-height:none; min-height:0; }
 main.ed .tl-scroll { overflow-x:auto; overflow-y:hidden; }
+
+/* altura das faixas escala com --lk (o player desce → faixas mais baixas, sem rolagem); conteúdo acompanha a faixa */
+main.ed .track[data-lane="filters"], main.ed .tl-head[data-lane="filters"], main.ed .track[data-lane="vignette"], main.ed .tl-head[data-lane="vignette"] { height:calc(18px * var(--lk, 1)); }
+main.ed .track[data-lane="video"], main.ed .tl-head[data-lane="video"] { height:calc(56px * var(--lk, 1)); }
+main.ed .track[data-lane="narration"], main.ed .tl-head[data-lane="narration"], main.ed .track[data-lane="music"], main.ed .tl-head[data-lane="music"] { height:calc(34px * var(--lk, 1)); }
+main.ed .track[data-lane="sfx"], main.ed .tl-head[data-lane="sfx"] { height:calc(26px * var(--lk, 1)); }
+main.ed .track[data-lane="subs"], main.ed .tl-head[data-lane="subs"] { height:calc(22px * var(--lk, 1)); }
+main.ed .tl-inner > .track { overflow:hidden; }
+main.ed .track[data-lane="video"] > .clip { top:1px; height:calc(100% - 2px); }
+main.ed .tl-inner > .track > .bar { top:2px; bottom:2px; height:auto; padding-top:0; padding-bottom:0; align-content:center; }
+main.ed .tl-inner > .track > .bar.fx { top:1px; bottom:1px; }
+main.ed .tl-inner > .track > .bar.fx.final { bottom:auto; height:calc(50% - 1px); }
+main.ed .tl-inner > .track .tl-wave { height:calc(100% - 4px) !important; }
+main.ed .tl-head { overflow:hidden; }
