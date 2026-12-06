@@ -56,11 +56,11 @@ O app monta o prompt ref2v e envia as referências (elenco em quadro, cenário, 
 
 ## Etapa: subtitles
 
-Sem legendas neste formato (quadrinho para vídeo): a etapa fica desligada na rota.
+Só se o projeto tiver legendas ligadas: grande, no máximo 2 linhas, na zona segura, com a fala exata. Padrão: sem legenda.
 
 ## Etapa: edit
 
-Corte seco entre clipes; música emocional a 2% do volume, bem abaixo das falas (silêncio no golpe); sem legendas; -14 LUFS.
+Corte seco entre clipes; música emocional a 2% do volume, bem abaixo das falas (silêncio no golpe); legenda só se o projeto pedir; -14 LUFS.
 
 ## Etapa: review
 

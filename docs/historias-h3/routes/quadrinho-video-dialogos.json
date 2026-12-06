@@ -216,7 +216,7 @@
       "dependsOn": [
         "video"
       ],
-      "enabled": false,
+      "enabled": true,
       "params": {},
       "retry": {
         "max": 1,
@@ -225,7 +225,7 @@
       "timeoutSec": 600,
       "id": "subtitles",
       "kind": "subtitles",
-      "label": "Legendas (desligadas: quadrinho para vídeo sem legenda)",
+      "label": "Legendas — só se ligadas no projeto (padrão: sem legenda)",
       "scope": "project",
       "optional": true,
       "onFail": "skip",
@@ -272,7 +272,8 @@
     {
       "dependsOn": [
         "video",
-        "music"
+        "music",
+        "subtitles"
       ],
       "enabled": true,
       "params": {
