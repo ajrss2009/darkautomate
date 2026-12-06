@@ -1079,7 +1079,8 @@ const comfyExec = (o: ExecutorOptions): Executor => async (c) => {
         const srcAtt = (c.project.attachments ?? []).find((a) => a.kind === 'video' && fs.existsSync(attachmentPath(c.projectDir, a)));
         if (!srcAtt) throw new Error('vídeo-para-vídeo: anexe o vídeo de origem ao projeto');
         const idx = c.project.scenes.findIndex((s) => s.id === c.scene!.id);
-        const start = c.project.scenes.slice(0, Math.max(0, idx)).reduce((t, s) => t + (Number(s.durationSec) || 0), 0);
+        const cs = Number(c.scene.clipStart);
+        const start = Number.isFinite(cs) && c.scene.clipStart != null ? Math.max(0, cs) : c.project.scenes.slice(0, Math.max(0, idx)).reduce((t, s) => t + (Number(s.durationSec) || 0), 0);
         const dur = Number(vars['seconds']) || Number(c.scene.durationSec) || 5;
         const dir = path.join(c.sceneDir, 'v2v'); fs.mkdirSync(dir, { recursive: true });
         v2vClip = path.join(dir, 'source.mp4');
@@ -1139,7 +1140,8 @@ const comfyExec = (o: ExecutorOptions): Executor => async (c) => {
         if (voices.length) c.log(`MiniMax H3 ref2v: voz de referência — ${voices.map((v) => `${v.name} = <Audio ${v.audio}>`).join(', ')}`);
       }
       inputs['prompt'] = buildRef2vPrompt({
-        durationSec: Number(vars['seconds']) || c.scene.durationSec || 8, shots: c.scene.shots, style: storyStyle(c.project),
+        /* v2v: fala e som vêm do <Video 1> — nada de fala nova no prompt */
+        durationSec: Number(vars['seconds']) || c.scene.durationSec || 8, shots: v2vClip ? c.scene.shots.map((s) => ({ ...s, line: undefined, speaker: undefined })) : c.scene.shots, style: storyStyle(c.project),
         setting: c.scene.setting, wardrobe: refs.wardrobe, ages: refs.ages, soundscape: c.scene.soundscape, music: 'N/A',
         language: c.project.language, pictures: refs.pictures.slice(0, k), voices, identities: refs.identities, sourceVideo: !!v2vClip,
       });
@@ -3597,6 +3599,8 @@ function userFiles(c: ExecContext): Promise<ExecResult> | undefined {
   }
   const um = c.scene && (k === 'image' || k === 'video' || k === 'stock_media') ? sceneUserMedia(c.project, c.projectDir, c.scene) : undefined;
   if (!um || (k === 'video' && um.kind === 'image')) return undefined;
+  /* vídeo-para-vídeo (MiniMax H3 com o trecho do original como <Video 1>): o clipe é GERADO, o arquivo do usuário é só a referência */
+  if (k === 'video' && (c.step.params as Record<string, unknown> | undefined)?.['refVideo']) return undefined;
   return (async () => {
     if (k === 'stock_media') { c.log(`cena usa o arquivo do usuário (${path.basename(um.file)}): sem busca nos bancos`); return { files: [] }; }
     const out = primaryFile(k, c);
