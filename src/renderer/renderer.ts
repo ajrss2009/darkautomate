@@ -47,6 +47,7 @@ function costBadge(p: Pick<ProjectRow, 'cost'>): HTMLElement | null {
   return h('span', { class: 'cost-badge', title: tip }, h('b', {}, '$'), ` ${c.currency === 'USD' ? '' : c.currency + ' '}${fmt(c.perVideo)}`);
 }
 interface Forge {
+  sceneClearMedia(id: string, sceneId: string): Promise<unknown>;
   scenePrompts(id: string, sceneId: string): Promise<unknown>; sceneUseFile(id: string, sceneId: string, file?: string): Promise<unknown>;
   projectConfigList(): Promise<unknown>; projectConfigSave(id: string, o?: unknown): Promise<unknown>; projectConfigImportFile(): Promise<unknown>;
   projectConfigApply(id: string, cfgId: string, password?: string): Promise<unknown>; projectConfigDelete(id: string): Promise<unknown>;
@@ -2645,7 +2646,7 @@ function closeFinal() {
   showScene(current?.scenes[selIndex()] ?? current?.scenes[0]);
 }
 
-function showScene(sc: Scene | undefined, autoplay = false, enter?: { kind: string; sec: number }) {
+function showScene(sc: Scene | undefined, autoplay = false, enter?: { kind: string; sec: number }, offset?: number) {
   const box = $('#pv-stage'); if (!box || !current) return;
   finalVideo?.pause(); finalVideo = undefined;
   box.replaceChildren();
@@ -2669,6 +2670,11 @@ function showScene(sc: Scene | undefined, autoplay = false, enter?: { kind: stri
   if (fe?.letterbox) layer.append(h('div', { class: 'lbox' }));
   const au = pickAudio(sc);
   if (au) { const a = h('audio', { src: forge.mediaUrl(au) }); preview.a = a; box.append(a); if (autoplay) void a.play().catch(() => {}); }
+  /* sem narração separada (MiniMax H3: a fala está DENTRO do clipe; arquivo do usuário): toca o áudio do próprio vídeo */
+  else if (preview.v && !current.tracks?.narration?.muted && !sc.audio?.muted) { preview.v.muted = false; preview.v.volume = 1; preview.v.loop = false; }
+  /* posição: o cursor dentro da cena (clicar no clipe não volta ao início) */
+  { const idx = current.scenes.indexOf(sc); const off = offset ?? (cursorT - sceneStart(current, idx));
+    if (off > 0.05 && off < dur(sc)) for (const m of [preview.v, preview.a, preview.x]) if (m) { const go = () => { try { m.currentTime = Math.min(off, (m.duration || off + 1) - 0.05); } catch { /* sem mídia */ } }; if (m.readyState >= 1) go(); else m.addEventListener('loadedmetadata', go, { once: true }); } }
   /* efeitos sonoros da cena tocam junto com a narração */
   const fxa = byName(sc, 'sfx.wav');
   if (fxa) { const x = h('audio', { src: forge.mediaUrl(fxa) + '?v=' + Date.now() }); x.volume = Math.min(1, current.sfxVolume ?? 0.05); preview.x = x; box.append(x); if (autoplay) void x.play().catch(() => {}); }
@@ -2705,7 +2711,7 @@ function setPlayhead(t: number) {
   const tc = $('#tc'); if (tc && current) tc.textContent = `${fmtTc(t)} / ${fmtTc(current.scenes.reduce((a, s) => a + dur(s), 0))}`;
 }
 
-async function playAll(from: number) {
+async function playAll(from: number, offset = 0) {
   if (!current) return;
   const token = ++playToken;
   playing = true; paintTransport();
@@ -2717,14 +2723,15 @@ async function playAll(from: number) {
     document.querySelectorAll('.clip').forEach((c) => c.classList.toggle('sel', (c as HTMLElement).dataset['id'] === sc.id));
     // transição de entrada = a transição escolhida na cena anterior
     const prevFx = i > from ? p.scenes[i - 1]?.effects : undefined;
-    showScene(sc, true, prevFx?.transition && prevFx.transition !== 'none' ? { kind: prevFx.transition, sec: prevFx.transitionSec ?? 0.6 } : undefined);
-    const t0 = performance.now(), base = sceneStart(p, i);
+    const off = i === from ? Math.max(0, Math.min(dur(sc) - 0.05, offset)) : 0;
+    showScene(sc, true, prevFx?.transition && prevFx.transition !== 'none' && !off ? { kind: prevFx.transition, sec: prevFx.transitionSec ?? 0.6 } : undefined, off);
+    const t0 = performance.now() - off * 1000, base = sceneStart(p, i);
     let raf = 0;
-    const tick = () => { if (token !== playToken) return; const a = preview.a; setPlayhead(base + Math.min(dur(sc), a && !a.paused ? a.currentTime : (performance.now() - t0) / 1000)); raf = requestAnimationFrame(tick); };
+    const tick = () => { if (token !== playToken) return; const a = preview.a ?? (preview.v && !preview.v.muted ? preview.v : undefined); setPlayhead(base + Math.min(dur(sc), a && !a.paused ? a.currentTime : (performance.now() - t0) / 1000)); raf = requestAnimationFrame(tick); };
     raf = requestAnimationFrame(tick);
     await new Promise<void>((res) => {
       const a = preview.a;
-      const t = window.setTimeout(res, dur(sc) * 1000 + 100);
+      const t = window.setTimeout(res, (dur(sc) - off) * 1000 + 100);
       if (a) a.addEventListener('ended', () => { window.clearTimeout(t); res(); }, { once: true });
     });
     cancelAnimationFrame(raf);
@@ -3397,7 +3404,7 @@ function timeline(p: Project): HTMLElement {
         const r = await forge.sceneUseFile(p.id, sc.id) as { file: string; kind: string } | null; if (!r) { renderEditor(true); return; }
         const steps = sceneSteps(p); const st = (r.kind === 'image' ? steps.find((s) => s.kind === 'image') : undefined) ?? steps.find((s) => s.kind === 'video') ?? steps.find((s) => s.kind === 'image');
         busy = `Colocando ${r.file} na cena…`; renderEditor(true);
-        try { current = st ? (await forge.regenerate(p.id, { sceneIds: [sc.id], stepIds: [st.id], reroll: false, finalize: false })).project : await forge.getProject(p.id); media = await forge.projectMedia(p.id); }
+        try { current = st ? (await forge.regenerate(p.id, { sceneIds: [sc.id], stepIds: [st.id], reroll: false, finalize: false, keepUserMedia: true })).project : await forge.getProject(p.id); media = await forge.projectMedia(p.id); }
         finally { busy = ''; renderEditor(true); } }) }, pickVisual(sc) ? '📁 Trocar por um arquivo…' : '📁 Usar um arquivo nesta cena…'),
       h('button', { onclick: () => void guard(async () => { m.remove(); selected = [sc.id]; anchor = sc.id;
         const ids = sceneSteps(p).filter((s) => ['image', 'video', 'narration', 'tts', 'sfx'].includes(s.kind)).map((s) => s.id);
@@ -4599,7 +4606,7 @@ function inspector(p: Project): HTMLElement {
       busy = `Colocando ${r.file} na cena…`; renderEditor(true);
       try {
         const step = (r.kind === 'image' ? sceneSteps(p).find((s) => s.kind === 'image') : undefined) ?? vstep;
-        current = step ? (await forge.regenerate(p.id, { sceneIds: [sc.id], stepIds: [step.id], reroll: false, finalize: false })).project : await forge.getProject(p.id);
+        current = step ? (await forge.regenerate(p.id, { sceneIds: [sc.id], stepIds: [step.id], reroll: false, finalize: false, keepUserMedia: true })).project : await forge.getProject(p.id);
         media = await forge.projectMedia(p.id); toast(`Cena ${sc.index}: ${r.file}`);
       } finally { busy = ''; renderEditor(true); }
     }) }, has ? '📁 Trocar por um arquivo…' : '📁 Usar um arquivo…');
@@ -4608,7 +4615,9 @@ function inspector(p: Project): HTMLElement {
       try { current = (await forge.regenerate(p.id, { sceneIds: [sc.id], stepIds: sceneSteps(p).filter((s) => ['image', 'video', 'narration', 'tts', 'sfx'].includes(s.kind)).map((s) => s.id), reroll: has, finalize: false })).project; media = await forge.projectMedia(p.id); toast(`Cena ${sc.index} gerada`); }
       finally { busy = ''; renderEditor(true); }
     }) }, has ? '↻ Gerar de novo esta cena' : '▶ Gerar esta cena') : null;
-    const clear = sc.userMedia ? h('button', { class: 'small', onclick: () => void guard(async () => { current = (await forge.updateScene(p.id, sc.id, { userMedia: '' }, false)).project; toast('Arquivo tirado da cena — gere de novo para voltar ao modelo'); renderEditor(true); }) }, '✕ Tirar o arquivo') : null;
+    const clear = has || sc.userMedia ? h('button', { class: 'danger', id: 'scene-clear-media', onclick: () => void guard(async () => {
+      if (!await askConfirm(`Tirar o vídeo da cena ${sc.index}? O arquivo vai para scenes/${sc.id}/.removidos (não é apagado) e a cena fica para gerar ou receber outro arquivo.`)) return;
+      current = await forge.sceneClearMedia(p.id, sc.id) as Project; media = await forge.projectMedia(p.id); toast(`Cena ${sc.index} sem vídeo`); renderEditor(true); }) }, '✕ Tirar o vídeo') : null;
     return h('div', { class: 'card', id: 'scene-clip-card' },
       h('div', { class: 'row' }, h('strong', {}, has ? '🎞 Clipe da cena' : '⚠ Clipe ainda não gerado'), sc.userMedia ? h('span', { class: 'tag' }, `arquivo: ${sc.userMedia}`) : null),
       h('div', { class: 'row' }, useFile, gen, clear));
@@ -4692,7 +4701,7 @@ function renderEditor(keepScroll = false) {
   const transport = h('div', { class: 'transport' },
     h('div', { class: 'tgroup' },
       ib('pv-prev', 'prev', 'Cena anterior (←)', () => jump(-1)),
-      h('button', { id: 'pv-play', class: 'tbtn play', title: 'Reproduzir o vídeo a partir da cena atual / pausar', onclick: () => { if (playing) stopPlay(); else void playAll(selIndex()); } }, icon(playing ? 'pause' : 'play', true)),
+      h('button', { id: 'pv-play', class: 'tbtn play', title: 'Reproduzir o vídeo a partir da cena atual / pausar', onclick: () => { if (playing) stopPlay(); else { const i = selIndex(); void playAll(i, current ? cursorT - sceneStart(current, i) : 0); } } }, icon(playing ? 'pause' : 'play', true)),
       ib('pv-next', 'next', 'Próxima cena (→)', () => jump(1)),
       ib('pv-stop', 'stop', 'Parar e voltar ao início', () => { stopPlay(); if (p.scenes.length) { selected = [p.scenes[0]!.id]; renderEditor(true); } })),
     p.scenes.length ? h('button', { id: 'pv-scene', class: 'tbtn pill', title: 'Reproduzir só a cena selecionada', onclick: () => { if (playing) stopPlay(); else void playScene(selIndex()); } }, icon('play', true), ' Só a cena') : null,

@@ -3038,6 +3038,23 @@ function registerIpc() {
     if (fs.existsSync(h3) && !out.some((x) => x.text === fs.readFileSync(h3, 'utf8').trim())) out.push({ step: 'video', engine: 'MiniMax H3 (clips/h3-prompt.txt)', at: fs.statSync(h3).mtime.toISOString(), text: fs.readFileSync(h3, 'utf8').trim() });
     return out.sort((a, b) => b.at.localeCompare(a.at));
   });
+  /** Tira o visual da cena (arquivo do usuário e clipe/quadro gerado): os arquivos vão para scenes/<id>/.removidos (nada é apagado). */
+  h('scene:clear-media', (id: string, sceneId: string) => {
+    const dir = projectDirOf(settings, id);
+    return withProject(id, (p) => {
+      const sc = p.scenes.find((s) => s.id === sceneId); if (!sc) throw new Error('cena não encontrada');
+      delete sc.userMedia;
+      const keep = path.join(dir, 'scenes', sceneId, '.removidos'); const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+      for (const st of p.route?.steps ?? []) {
+        if (!['image', 'video', 'stock_media'].includes(st.kind)) continue;
+        for (const f of sc.artifacts?.[st.id] ?? []) {
+          try { if (fs.existsSync(f)) { fs.mkdirSync(keep, { recursive: true }); fs.renameSync(f, path.join(keep, `${stamp}-${path.basename(f)}`)); } } catch { /* arquivo em uso: fica */ }
+        }
+        if (sc.artifacts) delete sc.artifacts[st.id];
+        if (sc.status) delete sc.status[st.id];
+      }
+    });
+  });
   /** Põe um arquivo do usuário (vídeo ou imagem) como visual da cena: anexa ao projeto e marca a cena (userMedia). */
   h('scene:use-file', async (id: string, sceneId: string, file?: string) => {
     let src = file?.trim();
@@ -3293,8 +3310,13 @@ function registerIpc() {
     const run = o.regenerate === false ? undefined : await startRun(id, { sceneIds: o.sceneIds, stepIds: finalizeSteps(p, steps, true) });
     return { project: ops.readProject(settings, id), run };
   });
-  h('scene:regenerate', async (id: string, o: { sceneIds: string[]; stepIds: string[]; reroll?: boolean; finalize?: boolean; executor?: Binding | 'reset'; skillId?: string; plugins?: string[] | 'reset' }) => {
+  h('scene:regenerate', async (id: string, o: { sceneIds: string[]; stepIds: string[]; reroll?: boolean; finalize?: boolean; executor?: Binding | 'reset'; skillId?: string; plugins?: string[] | 'reset'; keepUserMedia?: boolean }) => {
     idle(id); const p = ops.readProject(settings, id);
+    /* REGERAR = gerar de novo no modelo: o arquivo do usuário posto na cena sai (senão a etapa só copiava o arquivo de volta) */
+    if (!o.keepUserMedia && o.stepIds.some((sid) => ['image', 'video', 'stock_media'].includes(p.route?.steps.find((x) => x.id === sid)?.kind ?? ''))) {
+      let n = 0; for (const sc of p.scenes) if (o.sceneIds.includes(sc.id) && sc.userMedia) { delete sc.userMedia; n++; }
+      if (n) { ops.saveProjectFile(settings, p); send({ t: 'log', projectId: id, line: `regerar: ${n} cena(s) deixaram de usar o arquivo do usuário e voltam a ser geradas` } as EngineEvent); }
+    }
     /* skill e/ou plugins só destas cenas (o resto do projeto continua com os dele); "" / 'reset' = voltar ao do projeto */
     if (o.skillId !== undefined || o.plugins !== undefined) {
       const sk = o.skillId ? lib.getSkill(settings, o.skillId) : undefined;

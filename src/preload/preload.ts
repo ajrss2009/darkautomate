@@ -235,6 +235,7 @@ contextBridge.exposeInMainWorld('forge', {
   attachPick: (mode: 'files' | 'folder') => call('attach:pick', mode),
   scenePrompts: (id: string, sceneId: string) => call('scene:prompts', id, sceneId),
   sceneUseFile: (id: string, sceneId: string, file?: string) => call('scene:use-file', id, sceneId, file),
+  sceneClearMedia: (id: string, sceneId: string) => call('scene:clear-media', id, sceneId),
   /** caminho real de um arquivo arrastado para a janela (arrastar e soltar no Novo projeto) */
   pathForFile: (file: File) => { try { return webUtils.getPathForFile(file); } catch { return ''; } },
   attach: (id: string, o: unknown) => call('project:attach', id, o),
