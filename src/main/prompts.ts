@@ -455,8 +455,42 @@ function visualPromptBody(c: ExecContext): string {
     return hit.length ? `AGES (declared before hair, face, body and outfit — keep them stable in every shot): ${hit.map((ch) => `${ch.name} is ${ch.age} years old`).join('; ')}. ` : '';
   })();
   return [ageLine + (s?.visualIntent ?? c.project.idea), s?.notes, characterLock(c.projectDir, s?.visualIntent ?? ''), lib, styleVisual(c.project), c.project.videoStyle, pal && `color palette: ${pal}`,
-    c.project.styleRef ? '' : vt?.stylePrompt, s?.camera ? `camera: ${s.camera}` : '']
+    c.project.styleRef ? '' : vt?.stylePrompt, s?.camera ? `camera: ${s.camera}` : '',
+    /* DIÁLOGO: todo gerador de vídeo (Flow/Veo, Wan2GP, ComfyUI, Snapgen, Seedance) recebe o olhar quando a cena tem fala entre personagens */
+    c.step?.kind === 'video' ? dialogueGaze(c.project, s) : '']
     .filter(Boolean).join('. ');
+}
+
+/**
+ * OLHAR DO DIÁLOGO (vale para todo gerador de vídeo): quem fala conversa com a outra pessoa, olhos nela, de perfil 3/4 —
+ * nunca para a câmera. Eixo fixo: o 1º do elenco fica à esquerda olhando para a direita, o outro à direita olhando para a
+ * esquerda. Só quando a cena pede (tem falante e a história tem mais de um personagem) e o texto ainda não diz o olhar.
+ */
+export function dialogueGaze(p: Pick<Project, 'characters' | 'cast'> & { scenes?: Scene[] }, s?: Scene): string {
+  const sp = s?.speaker?.trim();
+  if (!s || !sp || !String(s.narration ?? '').trim()) return '';
+  const shots = (s as { shots?: Array<{ action?: string; speaker?: string; framing?: string; offscreen?: boolean }> }).shots ?? [];
+  const visual = [s.visualIntent, (s as { videoPrompt?: string }).videoPrompt, ...shots.map((x) => x.action)].filter(Boolean).join(' ');
+  if (/\b(toward|towards|looks? at|looking at|face each other|to each other|eyes on|off-screen (left|right)|three-quarter profile|to the camera|into the (camera|lens))\b/i.test(visual)) return '';
+  const cast = [...(p.characters ?? []).filter((x) => !(x as { entity?: string }).entity).map((x) => (x as { name: string }).name), ...(p.cast ?? []).map((x) => x.speaker)].filter(Boolean)
+    .filter((n, i, a) => a.findIndex((m) => m.toUpperCase() === n.toUpperCase()) === i);
+  if (cast.length < 2) return '';
+  const up = (v: string) => v.normalize('NFC').trim().toUpperCase();   // "VALÉRIA" pode vir decomposto (NFD) de um lado
+  const esc = (v: string) => v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const inFrame = cast.filter((n) => up(n) !== up(sp) && (Object.keys((s as { wardrobe?: Record<string, string> }).wardrobe ?? {}).some((k) => up(k) === up(n))
+    || shots.some((x) => x.speaker && up(x.speaker) === up(n)) || new RegExp(`(^|[^\\p{L}])${esc(n)}([^\\p{L}]|$)`, 'iu').test(visual)));
+  const two = inFrame.length > 0 && !/one person in frame/i.test(visual);
+  /* com quem fala: quem está no quadro; senão quem fala na cena vizinha (campo/contracampo) */
+  const list = p.scenes ?? [];
+  const k = list.findIndex((x) => x.id === s.id);
+  const near = [list[k - 1], list[k + 1], list[k - 2], list[k + 2]].map((x) => x?.speaker?.trim()).find((n) => n && up(n) !== up(sp));
+  const partner = inFrame[0] ?? near;
+  /* EIXO FIXO: entre os dois, quem vem antes no elenco fica à esquerda olhando para a direita */
+  const i = cast.findIndex((n) => up(n) === up(sp));
+  const j = partner ? cast.findIndex((n) => up(n) === up(partner)) : -1;
+  const side = (j >= 0 ? i < j : i <= 0) ? 'right' : 'left';
+  if (two) return `${sp} and ${inFrame[0]} face each other in three-quarter profile and talk to each other, eye to eye: ${sp} speaks looking at ${inFrame[0]}, who listens looking back at ${sp}; nobody looks at the camera`;
+  return `${sp} is in three-quarter profile facing ${side}, talking to someone just off-screen ${side}, eyes on that person the whole time as in a real conversation; ${sp} never looks at the camera`;
 }
 
 /**

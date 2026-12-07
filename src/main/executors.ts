@@ -818,13 +818,17 @@ const apiExec = (o: ExecutorOptions): Executor => async (c) => {
     /* Muse/Meta AI fala: a linha entra no prompt e a voz sai no próprio clipe (sem TTS) */
     /* params.videoSpeech = false: a fala fica com a narração (TTS) e o clipe sai sem voz (ex.: UGC com voz fixa do OmniVoice) */
     const museTalk = /^(meta-ai|muse)/i.test(model) && !!c.scene?.narration?.trim() && (c.step.params as Record<string, unknown> | undefined)?.['videoSpeech'] !== false;
-    const refNote = ' Use the attached reference images to keep the same faces, hair, bodies and outfits of the characters in every frame.';
+    /* referências DA CENA com rótulo (quem/onde/o quê): a nota diz ao Muse o que cada imagem é, na ordem em que vão */
+    const refSet = sceneReferenceSet(c, img ? [img] : [], img ? 9 : 10);
+    const refList = [...(img ? ['the scene composition (framing and positions)'] : []), ...refSet.map((r) => r.label)].map((l, i) => `image ${i + 1} = ${l}`).join('; ');
+    /* o olhar do diálogo já vem no visualPrompt (dialogueGaze), para todos os geradores de vídeo */
+    const refNote = (refList ?` Reference images, in order: ${refList}. Use them: the same faces, hair, bodies and outfits in every frame, set in the location shown; only the people listed appear.` : '');
     /* sem texto em TODO vídeo de cena: no anime da bateria dark54 o Muse escrevia legendas ("Ondas Curtas Azuis", diagrama
        com rótulos) nas cenas faladas, que não tinham esta linha */
     const noText = ' No text, captions, subtitles, titles, labels or letters anywhere on screen.';
     const prompt = museTalk ? museSpeechPrompt(c) + refNote + noText : /^(meta-ai|muse)/i.test(model) ? `${visualPrompt(c)}${refNote}\n\nNo dialogue and no voice in this clip: only natural movement and ambient sound.${noText}` : visualPrompt(c) + refNote + noText;
     /* referências do elenco (biblioteca/projeto) para o Muse: até 10 imagens, mantendo o mesmo rosto em todas as cenas */
-    const refFiles = sceneReferenceImages(c, img ? [img] : [], img ? 9 : 10);
+    const refFiles = refSet.map((r) => r.file);
     /* sem personagem na biblioteca: a 1ª cena é a referência da protagonista (no anime da bateria o Muse trocou a
        protagonista por outra de cabelo roxo numa cena) — mesma regra do Flow; o podcast ilustra o assunto */
     const first = c.project.scenes[0];
@@ -3277,6 +3281,72 @@ async function lyricSong(c: ExecContext, o: ExecutorOptions): Promise<ExecResult
  * referência (imagens); 4) imagem de estilo do projeto; 5) o resto do elenco do projeto. `exclude` = já enviadas.
  */
 export function sceneReferenceImages(c: Pick<ExecContext, 'project' | 'projectDir' | 'scene'>, exclude: string[] = [], max = 10): string[] {
+  if (c.scene) return sceneReferenceSet(c, exclude, max).map((r) => r.file);
+  return allReferenceImages(c, exclude, max);
+}
+
+/**
+ * Referências DE UMA CENA, com rótulo (o que cada imagem é): no remix da vendedora toda cena recebia as MESMAS 10 imagens
+ * (4 rostos + 3 locais + 3 objetos, sem dizer quem é quem) e o Muse ora ignorava, ora trocava o local, ora punha gente a mais.
+ * Agora: só quem está na cena (falante + citados nos planos), só o LOCAL da cena, só os OBJETOS da cena, estilo; nada do resto.
+ */
+export function sceneReferenceSet(c: Pick<ExecContext, 'project' | 'projectDir' | 'scene'>, exclude: string[] = [], max = 10): Array<{ file: string; label: string }> {
+  const s = c.scene;
+  if (!s) return allReferenceImages(c, exclude, max).map((file) => ({ file, label: 'reference' }));
+  const out: Array<{ file: string; label: string }> = [];
+  const seen = new Set(exclude.map((x) => path.resolve(x).toLowerCase()));
+  const add = (f: string | undefined, label: string) => {
+    if (!f || out.length >= max) return;
+    const abs = path.isAbsolute(f) ? f : path.join(c.projectDir, f);
+    const key = path.resolve(abs).toLowerCase();
+    if (seen.has(key) || !/\.(png|jpe?g|webp)$/i.test(abs) || !fs.existsSync(abs)) return;
+    seen.add(key); out.push({ file: abs, label });
+  };
+  const slug = (v: unknown) => String(v ?? '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+  const shots = (s as { shots?: Array<{ action?: string; speaker?: string; line?: string }> }).shots ?? [];
+  const visual = [s.visualIntent, (s as { videoPrompt?: string }).videoPrompt, ...shots.map((x) => x.action)].filter(Boolean).join(' ');
+  /* elenco: falante(s) dos planos, figurino da cena e quem a parte visual cita (a fala pode só mencionar alguém) */
+  const names = new Set<string>();
+  const who = (n?: string) => { if (n && n.trim()) names.add(n.trim()); };
+  who(s.speaker); for (const x of shots) who(x.speaker);
+  for (const k of Object.keys((s as { wardrobe?: Record<string, string> }).wardrobe ?? {})) who(k);
+  for (const ch of charactersInScene(c.projectDir, { ...s, narration: visual ? '' : s.narration, visualIntent: visual }, 6)) who(ch.name);
+  for (const ch of (c.project.characters ?? []).filter((x) => !(x as { entity?: string }).entity)) {
+    const n = (ch as { name: string }).name;
+    if (n && new RegExp(`(^|[^\\p{L}])${n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}([^\\p{L}]|$)`, 'iu').test(visual)) who(n);
+  }
+  const charAtts = (c.project.attachments ?? []).filter((a) => a.kind === 'image' && a.use === 'character');
+  for (const n of names) {
+    const att = charAtts.find((a) => slug(a.character) === slug(n));
+    add(characterPhoto(c.project, c.projectDir, n) ?? (att ? attachmentPath(c.projectDir, att) : undefined) ?? portraitFile(c.projectDir, n), `${n} (same face, hair, body and outfit)`);
+  }
+  /* local e objetos DA CENA: anexos de referência e folhas da Biblioteca cujo nome bate com scene.location / scene.props */
+  const refAtts = (c.project.attachments ?? []).filter((a) => a.kind === 'image' && a.use === 'reference');
+  let lib: Array<{ name?: string; id?: string; file?: string }> = [];
+  try { lib = JSON.parse(fs.readFileSync(path.join(c.projectDir, 'assets', 'library.json'), 'utf8')); } catch { /* sem manifesto */ }
+  const findImg = (name: string): string | undefined => {
+    const k = slug(name); if (!k) return undefined;
+    const a = refAtts.find((x) => slug(path.basename(x.file).replace(/\.[^.]+$/, '')) === k || slug(x.note) === k);
+    if (a) return attachmentPath(c.projectDir, a);
+    const it = lib.find((x) => slug(x.name ?? x.id) === k);
+    return it?.file;
+  };
+  if (s.location) { const f = findImg(s.location); if (f) add(f, `the location "${s.location}" (recreate this place)`); }
+  for (const pr of (s as { props?: string[] }).props ?? []) { const f = findImg(pr); if (f) add(f, `the object "${pr}"`); }
+  /* anexos de referência que NÃO são local/objeto de outra cena (ex.: uma foto de estilo do usuário) continuam valendo */
+  const sceneNames = new Set(c.project.scenes.flatMap((x) => [x.location, ...((x as { props?: string[] }).props ?? [])]).filter(Boolean).map(slug));
+  for (const a of refAtts) {
+    const base = slug(path.basename(a.file).replace(/\.[^.]+$/, ''));
+    if (sceneNames.has(base) || /^(locations|props|locais|objetos)[\\/]/i.test(a.file)) continue;
+    add(attachmentPath(c.projectDir, a), a.note ? `reference: ${a.note.slice(0, 80)}` : 'style/look reference');
+  }
+  add(c.project.styleRef?.file, 'visual style reference');
+  for (const f of c.project.skill?.refImages ?? []) add(f, 'visual style reference');
+  return out;
+}
+
+/** Sem cena (ex.: imagem geral do projeto): todas as referências, como antes. */
+function allReferenceImages(c: Pick<ExecContext, 'project' | 'projectDir' | 'scene'>, exclude: string[] = [], max = 10): string[] {
   const out: string[] = [];
   const seen = new Set(exclude.map((x) => path.resolve(x).toLowerCase()));
   const add = (f?: string) => {
