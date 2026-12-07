@@ -309,7 +309,8 @@ export function ref2vPictures(s: Settings, p: Project, projectDir: string, scene
     files.push(f);
   }
   /* direto: cenário e objetos só pelo texto + quadro do storyboard (nenhuma imagem gerada entra) */
-  if (scene.location && !opts.direct) {
+  /* cenário cuja imagem gerou partículas no H3 (revisão visual): só por texto */
+  if (scene.location && !opts.direct && !(p.h3NoImageLocations ?? []).some((x) => norm(x) === norm(scene.location!))) {
     const f = projectEntityImage(p, projectDir, scene.location, 'location') ?? libImage(s, scene.location, 'location');
     if (f) { pictures.push({ role: 'location', name: scene.location, retention: 'attribute_transfer' }); files.push(f); }
   }

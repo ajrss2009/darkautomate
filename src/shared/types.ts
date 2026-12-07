@@ -548,6 +548,8 @@ export interface Project {
   videoStyle?: string;                 // estilo de vídeo (opcional, definido pelo usuário)
   /** estilo de ÉPOCA (texto + LoRAs de imagem e vídeo): id de period-style.ts, 'none' ou ausente/'auto' (detecta pela história) */
   period?: string;
+  /** cenários cuja IMAGEM gera partículas/pontos de luz no MiniMax H3 (detectado pela revisão visual): vão só por texto */
+  h3NoImageLocations?: string[];
   musicStyle?: string;
   musicMode?: 'instrumental' | 'song';
   /** trilha sonora sintetizada por código (sem IA, offline, na duração exata do vídeo) em qualquer rota */

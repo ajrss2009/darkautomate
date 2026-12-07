@@ -1303,6 +1303,15 @@ const comfyExec = (o: ExecutorOptions): Executor => async (c) => {
     };
     let qa = await review(finalDest, 't1');
     if (qa) c.log(`Revisão visual ${c.scene.id}: ${qa.why}${qa.people.length ? ` (pessoas por quadro: ${qa.people.join('/')})` : ''}`);
+    /* PARTÍCULAS + imagem de cenário: a imagem do cenário é a causa (teste 06/12: consultório com diplomas, cartazes e frascos → pontos de luz em
+       qualquer texto e semente; sem a imagem, limpo). O cenário passa a ir só por texto (projeto inteiro) e a cena é gerada de novo. */
+    if (qa?.particles && c.scene.location && ref2vPictures(c.settings, c.project, c.projectDir, c.scene).pictures.some((x) => x.role === 'location')) {
+      const loc = c.scene.location;
+      c.project.h3NoImageLocations = [...new Set([...(c.project.h3NoImageLocations ?? []), loc])];
+      try { const pj = path.join(c.projectDir, 'project.json'); const j = JSON.parse(fs.readFileSync(pj, 'utf8')) as Record<string, unknown>; j['h3NoImageLocations'] = c.project.h3NoImageLocations; fs.writeFileSync(pj, JSON.stringify(j, null, 2)); } catch { /* fica na memória da execução */ }
+      c.log(`Revisão visual: partículas na cena ${c.scene.id} — a imagem do cenário "${loc}" gera pontos de luz no MiniMax H3; daqui em diante esse cenário vai só por texto. Gerando de novo sem a imagem.`);
+      return comfyExec(o)(c);
+    }
     const speechNow = () => { try { const t = String(JSON.parse(fs.readFileSync(wordsPath(c.sceneDir!), 'utf8')).text ?? ''); return c.scene!.narration?.trim() ? speechScore(t, c.scene!.narration).score : 1; } catch { return 1; } };
     const takeFiles = [finalDest, path.join(c.sceneDir, 'audio', 'narration.wav'), wordsPath(c.sceneDir)];
     const bak = (f: string) => path.join(qaDir, `best-${path.basename(f)}`);
