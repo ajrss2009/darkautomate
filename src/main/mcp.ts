@@ -73,6 +73,7 @@ export const MCP_TOOLS: McpTool[] = [
       skillId: str('id da skill (tipo de vídeo) — opcional'), routeId: str('id da rota — opcional'),
       aspect: { type: 'string', enum: ['9:16', '16:9', '1:1', '4:5'], description: 'formato' },
       durationSec: num('duração alvo em segundos'),
+      period: str('estilo de época: anos50 | cinema-classico | none | auto (opcional)'),
       language: str('idioma do vídeo (ex.: pt-BR)'),
       quality: { type: 'string', enum: ['standard', 'depth', 'polished', 'verified', 'ultra'], description: 'nível de qualidade' },
       plugins: arr('ids de plugins (formato Claude) aplicados ao projeto', { type: 'string' }),
@@ -94,6 +95,11 @@ export const MCP_TOOLS: McpTool[] = [
       sceneIds: arr('executar só estas cenas', { type: 'string' }),
       fresh: bool('refazer sem cache (ex.: depois de trocar voz ou referência); o clipe anterior das cenas escolhidas é substituído'),
     }, ['projectId']),
+  },
+  {
+    name: 'filmforge_project_period',
+    description: 'Estilo de ÉPOCA do projeto (texto de estilo + LoRA de época no Z-Image dos retratos/cenários): anos50 (Anos 50 — Technicolor), cinema-classico, none (nenhum) ou auto (detecta pela história).',
+    inputSchema: obj({ projectId: str('id do projeto'), period: str('anos50 | cinema-classico | none | auto') }, ['projectId', 'period']),
   },
   {
     name: 'filmforge_clone_engine',
@@ -258,6 +264,7 @@ export function createMcpServer(deps: McpDeps) {
           sceneConcurrency: typeof args.sceneConcurrency === 'number' ? args.sceneConcurrency : undefined,
           maxProductionMin: typeof args.maxProductionMin === 'number' ? args.maxProductionMin : undefined,
         });
+        if (typeof args.period === 'string' && ['anos50', 'cinema-classico', 'none', 'auto'].includes(args.period)) ops.updateProject(s, p.id, { period: args.period });
         /* anexos (páginas de HQ, quadros de storyboard, folhas de personagem) e itens da biblioteca com folha */
         const notes: string[] = [];
         if (Array.isArray(args.libraryItems)) {
@@ -312,6 +319,13 @@ export function createMcpServer(deps: McpDeps) {
         const resume = args.resume === true;
         const r = await deps.runProject(id, only, resume, args.fresh === true);
         return text(r.ok ? `execução de ${id} iniciada (acompanhe com filmforge_status)` : `não foi possível executar: ${r.error ?? 'erro'}`, !r.ok);
+      }
+      case 'filmforge_project_period': {
+        const p = project();
+        const v = String(args.period ?? '').trim();
+        if (!['anos50', 'cinema-classico', 'none', 'auto'].includes(v)) throw new Error('period: anos50 | cinema-classico | none | auto');
+        ops.updateProject(s, p.id, { period: v });
+        return `estilo de época de ${p.name}: ${v}`;
       }
       case 'filmforge_clone_engine': {
         const p = project();

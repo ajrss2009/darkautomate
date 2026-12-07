@@ -1170,6 +1170,9 @@ async function renderNew() {
   const previews = (await guard(() => forge.skillPreviews())) ?? {};
   const name = h('input', { placeholder: 'Nome do vídeo', id: 'np-name' });
   const idea = h('textarea', { placeholder: 'Ideia, roteiro ou tema', id: 'np-idea' });
+  const periodSel = h('select', { id: 'np-period', title: 'Estilo de época: texto de estilo + LoRA de época (Z-Image) nos retratos e cenários' },
+    h('option', { value: 'auto' }, 'Época: automática (pela história)'), h('option', { value: 'none' }, 'Época: nenhuma'),
+    ...PERIOD_STYLES.map((x) => h('option', { value: x.id }, `Época: ${x.label}`))) as HTMLSelectElement;
   const promptList = h('textarea', { id: 'np-prompt-list', rows: '4', placeholder: 'Opcional (histórias e clipes musicais): um prompt por linha — cada um guia uma cena, na ordem; o roteiro escreve falas, planos e figurinos a partir dele.' }) as HTMLTextAreaElement;
   const autoUp = h('input', { type: 'checkbox', id: 'np-autoupload' }) as HTMLInputElement;
   const agySel = agyAccountSelect('np-agy');
@@ -1989,6 +1992,8 @@ async function renderNew() {
     void autoUp;
     if (input.refScriptFile || input.refVideoFile) toast('Preparando arquivos de referência (transcrição/quadros)…');
     const p = await forge.createProject(input);
+    /* época escolhida no Novo projeto (automática = padrão, nada a gravar) */
+    if (periodSel.value !== 'auto') { try { await forge.updateProject((p as { id: string }).id, { period: periodSel.value } as never); } catch { /* segue: dá para escolher no editor */ } }
     if (input.routeId && p.routeId !== input.routeId) {
       toast(`Rota ajustada para "${p.route?.name ?? p.routeId}": a skill escolhida gera cenas e a rota anterior não tinha a etapa "Planejar cenas".`, true);
     }
@@ -2145,6 +2150,7 @@ async function renderNew() {
       h('h3', {}, 'Estilo e referências (opcionais)'),
       h('div', { class: 'row' }, h('label', { class: 'grow' }, 'Estilo de roteiro', scriptStyle), h('label', { class: 'grow' }, 'Estilo de vídeo', videoStyle)),
       h('label', { class: 'grow', title: 'Histórias e clipes musicais: cada linha guia uma cena, na ordem' }, '📝 Lista de prompts (guia o roteiro)', promptList),
+      h('div', { class: 'row' }, h('label', { title: 'Anos 50 — Technicolor: retratos e cenários no Z-Image com a LoRA Technicolor' }, '🎞 Estilo de época', periodSel)),
       (musicBox.replaceChildren(
         h('div', { class: 'row' }, h('label', { class: 'grow' }, 'Estilo musical (clipe musical / lyric video)', musicStyle)),
         h('div', { class: 'row' }, h('label', {}, 'Música', musicMode), h('label', {}, 'Visualizador', waveform), h('label', {}, 'Cor', waveColor), h('label', { class: 'check' }, perTrackLoop, ' Um loop por música')),
