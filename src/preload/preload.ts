@@ -248,6 +248,7 @@ contextBridge.exposeInMainWorld('forge', {
   saveAgent: (a: unknown) => call('agent:save', a),
   deleteAgent: (id: string) => call('agent:delete', id),
   openFile: (o?: unknown) => call('dialog:open-file', o),
+  refVideoDownload: (url: string) => call('refvideo:download', url),
   saveText: (input: unknown) => call('file:save-text', input),
   openText: (input?: unknown) => call('file:open-text', input),
   pickImage: (input?: unknown) => call('file:pick-image', input),

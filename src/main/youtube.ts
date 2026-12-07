@@ -170,6 +170,22 @@ export function sectionFromIdea(idea: string): { url: string; start: number; end
 }
 
 /** Trecho de um vídeo COM áudio (podcast em PiP: a voz original entra na montagem), em mp4 até 1080p. */
+/** Baixa o vídeo INTEIRO de um link (até 1080p, com áudio, mp4) — vídeo de referência do remix/clone. */
+export async function downloadVideo(s: Settings, url: string, dir: string, signal?: AbortSignal, log?: (l: string) => void): Promise<string> {
+  const exe = await ensureYtDlp(s, log);
+  const ffmpeg = resolveBin(s.ffmpeg || 'ffmpeg');
+  fs.mkdirSync(dir, { recursive: true });
+  const stamp = Date.now();
+  const tmpl = path.join(dir, `ref-${stamp}-%(title).60B.%(ext)s`);
+  log?.(`baixando o vídeo de referência: ${url}`);
+  const r = await run(exe, ['-f', 'bv*[height<=1080]+ba/b[height<=1080]/b', '--merge-output-format', 'mp4', '--no-playlist', '--no-warnings',
+    '--restrict-filenames', '--ffmpeg-location', path.dirname(ffmpeg), '-o', tmpl, '--', url], signal);
+  const got = fs.readdirSync(dir).filter((f) => f.startsWith(`ref-${stamp}-`) && /\.(mp4|mkv|webm|mov)$/i.test(f)).map((f) => path.join(dir, f))
+    .sort((a, b) => fs.statSync(b).size - fs.statSync(a).size)[0];
+  if (r.code !== 0 || !got) throw new Error(`não deu para baixar o vídeo: ${(r.err || r.out).split('\n').filter(Boolean).slice(-2).join(' ').slice(0, 300)}`);
+  return got;
+}
+
 export async function downloadSection(s: Settings, url: string, start: number, end: number, dest: string, signal?: AbortSignal, log?: (l: string) => void): Promise<string> {
   const exe = await ensureYtDlp(s, log);
   const ffmpeg = resolveBin(s.ffmpeg || 'ffmpeg');

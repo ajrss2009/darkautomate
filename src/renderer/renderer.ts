@@ -47,6 +47,7 @@ function costBadge(p: Pick<ProjectRow, 'cost'>): HTMLElement | null {
   return h('span', { class: 'cost-badge', title: tip }, h('b', {}, '$'), ` ${c.currency === 'USD' ? '' : c.currency + ' '}${fmt(c.perVideo)}`);
 }
 interface Forge {
+  refVideoDownload(url: string): Promise<string>;
   sceneClearMedia(id: string, sceneId: string): Promise<unknown>;
   scenePrompts(id: string, sceneId: string): Promise<unknown>; sceneUseFile(id: string, sceneId: string, file?: string): Promise<unknown>;
   projectConfigList(): Promise<unknown>; projectConfigSave(id: string, o?: unknown): Promise<unknown>; projectConfigImportFile(): Promise<unknown>;
@@ -1550,6 +1551,14 @@ async function renderNew() {
     const f = await forge.openFile({ title: 'Vídeo de referência', filters: [{ name: 'Vídeo', extensions: ['mp4', 'mov', 'mkv', 'webm', 'avi', 'm4v', 'gif'] }] });
     if (f) { refVideo = f; paintRefs(); }
   }) }, 'Escolher arquivo…');
+  /* ou o LINK do vídeo (YouTube, TikTok, Instagram…): o app baixa e usa como referência do remix/clone */
+  const refVidUrl = h('input', { id: 'np-ref-url', type: 'url', placeholder: 'ou cole o link do vídeo (YouTube, TikTok, Instagram…)', class: 'grow' }) as HTMLInputElement;
+  const getUrl = h('button', { id: 'np-ref-url-get', title: 'Baixa o vídeo do link (yt-dlp) e usa como vídeo de referência', onclick: () => void guard(async () => {
+    const u = refVidUrl.value.trim(); if (!u) throw new Error('Cole o link do vídeo.');
+    getUrl.setAttribute('disabled', 'true'); getUrl.textContent = '⏳ Baixando…';
+    try { refVideo = await forge.refVideoDownload(u); paintRefs(); toast('Vídeo baixado — é a referência do remix'); refVidUrl.value = ''; }
+    finally { getUrl.removeAttribute('disabled'); getUrl.textContent = '⬇ Baixar'; }
+  }) }, '⬇ Baixar');
   /* arquivos do usuário: copiados para o projeto ao criar */
   const attachFiles: string[] = [];
   const attachBox = h('span', { class: 'row wrap', id: 'np-attach-list' });
@@ -2139,7 +2148,7 @@ async function renderNew() {
       h('div', { class: 'row' },
         h('div', { class: 'grow refbox' }, h('strong', {}, 'Roteiro (importar)'), h('div', { class: 'muted' }, 'Texto, legenda ou um vídeo/áudio (transcrito pelo Whisper). Por padrão a IA só adapta o ESTILO dele; marque abaixo para usar o texto como o roteiro deste vídeo.'), h('div', { class: 'row' }, pickScript, scriptBox),
           h('label', { class: 'inline chk', title: 'A etapa de roteiro grava o seu texto sem IA; o plano de cenas divide a fala literalmente' }, scriptUse, '📜 Usar como o roteiro do vídeo (sem reescrever)')),
-        h('div', { class: 'grow refbox' }, h('strong', {}, 'Vídeo de referência'), h('div', { class: 'muted' }, 'Inspira o vídeo final: paleta, composição, ritmo de cortes e movimento (os harnesses recebem quadros-chave).'), h('div', { class: 'row' }, pickVideo, videoBox), h('div', { class: 'row' }, remixModeSel, cloneEngineSel))),
+        h('div', { class: 'grow refbox' }, h('strong', {}, 'Vídeo de referência'), h('div', { class: 'muted' }, 'Inspira o vídeo final: paleta, composição, ritmo de cortes e movimento (os harnesses recebem quadros-chave).'), h('div', { class: 'row' }, pickVideo, videoBox), h('div', { class: 'row' }, refVidUrl, getUrl), h('div', { class: 'row' }, remixModeSel, cloneEngineSel))),
       h('div', { class: 'row' },
         h('div', { class: 'grow refbox' }, h('strong', {}, '📎 Arquivos para o vídeo'),
           h('div', { class: 'muted' }, 'Imagens, vídeos, áudios, textos ou uma pasta inteira. Entram no prompt e na produção: imagens e vídeos podem virar cenas, um áudio vira a trilha, textos guiam o roteiro. No editor dá para dizer como usar cada um (ex.: foto de um personagem).'),

@@ -32,7 +32,7 @@ import * as characters from './characters';
 import { autoCast } from './cast';
 import type { LibraryCharacter, LibraryEntity, Story } from '../shared/types';
 import { SOCIAL_SITES, findSocial, isSocialPlatform, listProfile, netscapeCookies, searchSocial, type SocialPlatform } from './social-search';
-import { cookieArgs, ensureYtDlp, setCookieProvider } from './youtube';
+import { cookieArgs, downloadVideo, ensureYtDlp, setCookieProvider } from './youtube';
 import { bindingLabel } from '../shared/types';
 import { runRoute } from './engine';
 import { createExecutors, uploadProjectToYouTube } from './executors';
@@ -2319,6 +2319,13 @@ function registerIpc() {
   });
 
   // diálogos do sistema e mídia de exemplo (copiada para o workspace, onde a interface pode exibi-la)
+  /** Vídeo de referência por LINK (remix/clone): baixa com o yt-dlp para a pasta de downloads do app e devolve o caminho. */
+  h('refvideo:download', async (url: string) => {
+    const u = String(url ?? '').trim();
+    if (!/^https?:\/\/\S+$/i.test(u)) throw new Error('cole um link de vídeo (http/https)');
+    const dir = path.join(app.getPath('userData'), 'downloads');
+    return downloadVideo(settings, u, dir, undefined, (l) => send({ t: 'log', projectId: '', line: l } as EngineEvent));
+  });
   h('dialog:open-file', async (o?: { title?: string; filters?: Array<{ name: string; extensions: string[] }> }) => {
     const r = await dialog.showOpenDialog(win!, { title: o?.title, properties: ['openFile'], filters: o?.filters });
     return r.canceled ? null : r.filePaths[0] ?? null;
