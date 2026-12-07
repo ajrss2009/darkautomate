@@ -18,13 +18,11 @@ export const PERIOD_STYLES: PeriodStyle[] = [
     match: /\b19[45]\d\s*s?\b|\bfifties\b|anos\s*50|d[eé]cada\s+de\s+(?:19)?50|technicolor|panavision/i,
     prompt: '1950s period drama, vintage Technicolor film look, rich saturated warm colors, 1950s hairstyles, makeup, clothing and props',
     imageLora: { file: 'Technicolor style v1.1.safetensors', strength: 1.0 },
-    videoLora: { file: 'CinematicMH3-V01.safetensors', strength: 0.4 },
   },
   {
     id: 'cinema-classico', label: 'Cinema de época (textura de filme)',
     match: /\b18\d\d\b|\b19[0-3]\d\b|vitorian|victorian|anos\s*(?:20|30)|period drama/i,
     prompt: 'period drama, classic film look, natural film grain, soft period lighting, period-accurate hairstyles, clothing and props',
-    videoLora: { file: 'CinematicMH3-V01.safetensors', strength: 0.4 },
   },
 ];
 

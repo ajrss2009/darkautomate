@@ -767,7 +767,7 @@ export interface Settings {
     imageWorkflow?: string; videoWorkflow?: string;
     /** semente fixa das histórias (quadrinho, dorama, storyboard…) no MiniMax H3; ausente = 1916624739 */
     storySeed?: number;
-    /** revisão visual de cada clipe do MiniMax H3 (flocos/pontos de luz, clones) com nova tomada automática; ausente = ligada */
+    /** revisão visual de cada clipe do MiniMax H3 (flocos/pontos de luz, clones) com nova tomada automática; DESLIGADA por padrão (true liga — as tomadas extras multiplicavam o tempo) */
     visualQa?: boolean;
     /** quantas cenas processar ao mesmo tempo por padrão (1–8). Etapas de GPU local continuam uma por vez. */
     sceneConcurrency?: number;

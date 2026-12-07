@@ -1178,7 +1178,7 @@ const comfyExec = (o: ExecutorOptions): Executor => async (c) => {
       }
       inputs['prompt'] = buildRef2vPrompt({
         /* v2v: fala e som vêm do <Video 1> — nada de fala nova no prompt */
-        durationSec: Number(vars['seconds']) || c.scene.durationSec || 8, shots: v2vClip ? c.scene.shots.map((s) => ({ ...s, line: undefined, speaker: undefined })) : c.scene.shots, style: storyStyle(c.project),
+        durationSec: Number(vars['seconds']) || c.scene.durationSec || 8, shots: v2vClip ? c.scene.shots.map((s) => ({ ...s, line: undefined, speaker: undefined })) : c.scene.shots, style: storyStyle(c.project, { video: true }),
         setting: c.scene.setting, wardrobe: refs.wardrobe, ages: refs.ages, soundscape: c.scene.soundscape, music: 'N/A',
         language: c.project.language, pictures: refs.pictures.slice(0, k), voices, identities: refs.identities, sourceVideo: !!v2vClip,
       });
@@ -1283,7 +1283,7 @@ const comfyExec = (o: ExecutorOptions): Executor => async (c) => {
   }
   /* REVISÃO VISUAL (o app revisa cada cena): flocos/pontos de luz e clones → nova tomada com outra semente (até 2), fica a melhor */
   const vqaParams = c.step.params as Record<string, unknown> | undefined;
-  if (ref2vDone && c.scene && c.sceneDir && !vqaParams?.['refVideo'] && c.settings.defaults?.visualQa !== false && !c.signal.aborted) {
+  if (ref2vDone && c.scene && c.sceneDir && !vqaParams?.['refVideo'] && c.settings.defaults?.visualQa === true && !c.signal.aborted) {
     const tools = o.toolsDir ?? path.resolve(__dirname, '../../tools');
     const qaDir = path.join(c.sceneDir, '.qa'); fs.mkdirSync(qaDir, { recursive: true });
     const cast = castInShots(c.projectDir, c.scene).map((x) => x.name);

@@ -25,8 +25,9 @@ const norm = (t: string) => t.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCa
 const WARDROBE = /dress|suit|shirt|coat|blouse|skirt|hat|cap|tie|jacket|vest|jeans|apron|gown|sweater|uniform|trousers|pants|cardigan|robe|tuxedo|fur|scarf|glove|boots|shoes|blazer|armor|armour|bandana|goggles|helmet|cape|belt|necklace|earring|choker|pearl/i;
 
 /** Estilo visual do projeto em inglês (abre o [Shot 1] e as referências). */
-export function storyStyle(p: Pick<Project, 'videoStyle' | 'skill' | 'idea'> & Partial<Pick<Project, 'period' | 'scenes'>>): string {
-  const per = projectPeriod(p);
+export function storyStyle(p: Pick<Project, 'videoStyle' | 'skill' | 'idea'> & Partial<Pick<Project, 'period' | 'scenes'>>, o: { video?: boolean } = {}): string {
+  /* vídeo do H3: estilo curto do The Boss (o texto de época fica só nos retratos) */
+  const per = o.video ? undefined : projectPeriod(p);
   const base = storyStyleBase(p);
   return per ? `${base}, ${per.prompt}` : base;
 }
@@ -322,7 +323,7 @@ export function ref2vPictures(s: Settings, p: Project, projectDir: string, scene
   /* quadro do ORIGINAL com pessoas + elenco de OUTRA espécie (gatos…): o H3 copiava mão/corpo humano e colava a cabeça do bicho — sem ele */
   if (pf && /[\\/]targets[\\/]p\d+\.jpg$/i.test(pf) && cast.some((ch) => isRealAnimal(ch.look) || lookSpecies(ch.look) !== 'human')) pf = undefined;
   /* página inteira da HQ (várias vinhetas, balões): só guia o roteiro/plano — no vídeo virava clones, flocos e balões */
-  if (pf && !/[\\/]targets[\\/]p\d+\.jpg$/i.test(pf) && isComicPage(p, pf)) pf = undefined;
+  /* página da HQ como guia de composição VOLTA: no The Boss (05/12) ela ia junto e o resultado ficou bom */
   if (pf && files.length < 9) { pictures.push({ role: 'panel', name: scene.panelNote ?? 'panel', retention: 'partially_preserved', ...(/[\\/]targets[\\/]p\d+\.jpg$/i.test(pf) ? { note: 'original-frame' } : {}) }); files.push(pf); }
   const wardrobe = cast.map((ch) => {
     const sw = sceneOutfit(scene, ch.name);

@@ -151,14 +151,10 @@ export function buildRef2vPrompt(spec: H3SceneSpec): string {
   if (spec.sourceVideo) head.push('<Video 1> is the source video: the result follows its exact camera, shots, cuts, motion, timing, poses, the other characters, background, art style and soundtrack, frame by frame; ONLY the main character changes into the new character shown in the pictures, everywhere it appears. The video starts exactly on the opening frame picture.');
   if (pics.length) head.push(sentence(`${pics.map(pictureClause).join('; ')}`));
   /* ref2video com retratos: sem esta regra o modelo repetia o personagem (clones) no mesmo quadro */
-  /* elenco fechado: quantas pessoas existem na cena (sem isso o H3 duplicava quem estava em quadro) */
-  { const cast = pics.filter((p) => p.role === 'character').map((p) => p.name);
-    if (cast.length) head.push(`The whole scene has exactly ${cast.length} ${cast.length === 1 ? 'person' : 'people'} (${cast.join(', ')}) and nobody else; when a shot shows one person, only that person is in frame.`); }
-  if (pics.some((p) => p.role === 'character')) head.push('Each character appears exactly once in the whole video and never more than once in the same frame: no duplicates, twins, clones, mirrored copies or extra people who were not described, and no photos, paintings or reflections showing the characters.');
-  /* nomes das referências são rótulos internos: o modelo imprimia "JORNAL DO DIA SEGUINTE" como manchete */
-  if (pics.some((p) => p.role !== 'character')) head.push('Picture names are internal labels only and never appear as printed or written text in the video.');
-  /* pseudo-texto em capas, papéis e placas ('Cadenoao') também reprova a cena */
-  head.push('No readable text, letters, numbers or pseudo-text anywhere in the image: blank covers, blank papers, blank signs and screens.');
+  /* PROMPT CURTO como no THE BOSS (05/12, o que ficou bom): as frases acrescentadas depois (elenco fechado, 'nomes não aparecem
+     escritos', 'sem texto legível', 'sem fotos/reflexos', identidade repetida) citavam o que não devia aparecer — com CFG 1 o H3
+     desenhava (placa 'SUSAN', clones, pontos de luz). */
+  if (pics.some((p) => p.role === 'character')) head.push('Each character appears exactly once in the whole video and never more than once in the same frame: no duplicates, twins, clones, mirrored copies or extra people who were not described.');
   /* NÃO citar flocos/neve/partículas/luzes: com CFG 1 o H3 não tem prompt negativo e a frase 'no flakes, snow…' DESENHAVA os flocos (teste s01 06/12) */
   /* voz de referência (opcional): o timbre vem do áudio, a fala continua sendo a do roteiro */
   for (const v of spec.voices ?? []) head.push(`<Audio ${v.audio}> is only the voice-timbre reference for ${v.name}: copy the voice, never the words or the background sound of the audio.`);
@@ -176,7 +172,8 @@ export function buildRef2vPrompt(spec: H3SceneSpec): string {
   const vidLook = (l: string) => /\b(cat|kitten|feline|tabby|dog|puppy|canine|fox|rabbit|wolf)s?\b/i.test(l) && !/four-legged|quadruped|\breal (?:cat|kitten|dog|puppy|animal)s?\b/i.test(l)
     ? (/anthropomorphic/i.test(l) ? l.replace(/\b(?:hyper|ultra)[- ]?realistic\s*/gi, '') : l.replace(/\b(?:hyper|ultra)[- ]?realistic\b/i, 'anthropomorphic').replace(/\b(?:hyper|ultra)[- ]?realistic\s*/gi, ''))
     : l;
-  if (spec.identities?.length) head.push(sentence(`Identity stays exactly the same in every shot: ${spec.identities.map((x) => `${x.name} is ${flat(vidLook(x.look))}`).join('; ')}`));
+  /* identidade repetida só para elenco de ANIMAIS (gato não vira gente); com pessoas o retrato basta (como no The Boss) */
+  if (spec.identities?.length && spec.identities.some((x) => vidLook(x.look) !== x.look || /(cat|kitten|feline|tabby|dog|puppy|canine|fox|rabbit|wolf|animal)s?/i.test(x.look))) head.push(sentence(`Identity stays exactly the same in every shot: ${spec.identities.map((x) => `${x.name} is ${flat(vidLook(x.look))}`).join('; ')}`));
   if (spec.ages?.length) head.push(sentence(`Ages stay fixed: ${spec.ages.map((a) => `${a.name} is ${a.age} years old`).join(', ')}`));
   if (spec.wardrobe) head.push(sentence(`Wardrobe and colors stay exactly the same in every shot: ${flat(spec.wardrobe)}`));
   if (spec.setting) head.push(sentence(spec.setting));
