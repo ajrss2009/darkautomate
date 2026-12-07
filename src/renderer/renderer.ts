@@ -4684,7 +4684,9 @@ function renderEditor(keepScroll = false) {
   if (!current) { editorPicker(); return; }
   const p = current;
   if (p.scenes.length && !p.scenes.some((s) => selected.includes(s.id))) { selected = [p.scenes[0]!.id]; anchor = selected[0]; }
-  const oldScroll = keepScroll ? $('#tl')?.scrollLeft ?? 0 : 0;
+  /* quem rola é a área das faixas (.tl-scroll); #tl é só a grade — guardar a dele voltava a timeline ao início a cada clique */
+  const tlScroller = () => document.querySelector<HTMLElement>('#tl .tl-scroll') ?? $('#tl');
+  const oldScroll = keepScroll ? tlScroller()?.scrollLeft ?? 0 : 0;
   const zoom = h('input', { type: 'range', min: '10', max: '160', value: String(pxPerSec), id: 'zoom' });
   zoom.addEventListener('input', () => { pxPerSec = Number(zoom.value); renderEditor(true); });
   const total = p.scenes.reduce((a, s) => a + dur(s), 0);
@@ -4800,7 +4802,7 @@ function renderEditor(keepScroll = false) {
   if (p.scenes.length) showScene(first);
   else if (media.final) stage.replaceChildren(h('video', { src: forge.mediaUrl(media.final), controls: true }));
   else stage.replaceChildren(h('div', { class: 'muted pad' }, 'Ainda sem vídeo. Use ▶ Executar rota.'));
-  const tl = $('#tl'); if (tl) tl.scrollLeft = oldScroll;
+  { const sc = tlScroller(); if (sc) sc.scrollLeft = oldScroll; }
 }
 
 /* ───────── editor: painéis ajustáveis (largura da prévia × painel lateral, altura da área de cima × timeline) ───────── */
