@@ -191,6 +191,19 @@ export function buildRef2vPrompt(spec: H3SceneSpec): string {
       bits.push(`[Shot ${i + 1}] At ${h3Clock(times[i]!)}, ${how} ${frame || 'a new angle'}.`);
     }
     if (s.action) bits.push(sentence(s.action));
+    /* OLHAR: sem direção escrita, o H3 punha quem fala de frente para a câmera (retratos de estúdio são frontais).
+       Eixo fixo: 1º personagem à esquerda olhando para a direita; o outro à direita olhando para a esquerda. */
+    {
+      const castNames = pics.filter((p) => p.role === 'character').map((p) => p.name.trim().toUpperCase());
+      const gaze = /toward|towards|looks? at|look(?:s|ing)? (?:left|right)|facing|profile|across|turns? to|off-screen|face each other|to each other|eyes on/i;
+      if (castNames.length >= 2 && !gaze.test(s.action ?? '')) {
+        if (/two-?shot|wide/i.test(s.framing ?? '')) bits.push('The two face each other in three-quarter profile and talk to each other, eye to eye.');
+        else if (s.speaker && !s.offscreen) {
+          const left = castNames.indexOf(s.speaker.trim().toUpperCase()) <= 0;
+          bits.push(`${s.speaker} is in three-quarter profile facing ${left ? 'right' : 'left'}, talking to someone just off-screen ${left ? 'right' : 'left'} with eyes on them.`);
+        }
+      }
+    }
     if (s.line && s.speaker) {
       const first = !ids.has(s.speaker.trim().toUpperCase());
       const id = idOf(s.speaker);
