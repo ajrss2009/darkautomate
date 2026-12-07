@@ -47,6 +47,7 @@ function costBadge(p: Pick<ProjectRow, 'cost'>): HTMLElement | null {
   return h('span', { class: 'cost-badge', title: tip }, h('b', {}, '$'), ` ${c.currency === 'USD' ? '' : c.currency + ' '}${fmt(c.perVideo)}`);
 }
 interface Forge {
+  setDefaultSkill(id: string): Promise<string>;
   refVideoDownload(url: string): Promise<string>;
   sceneClearMedia(id: string, sceneId: string): Promise<unknown>;
   scenePrompts(id: string, sceneId: string): Promise<unknown>; sceneUseFile(id: string, sceneId: string, file?: string): Promise<unknown>;
@@ -243,6 +244,9 @@ let anchor: string | undefined;
 let pxPerSec = 48;
 /** cursor da timeline (segundos do vídeo): onde "Dividir", "Cortar início/fim" e "Inserir no cursor" agem */
 let cursorT = 0;
+/** skill padrão dos projetos novos (📌) */
+let defaultSkillId = 'quadrinho-video-dialogos';
+void forge.getSettings().then((s) => { const d = (s.defaults as { newProjectSkill?: string } | undefined)?.newProjectSkill; if (d) defaultSkillId = d; }).catch(() => {});
 let projChecked = new Set<string>();
 /* fila do lote: ids de projetos; persiste no localStorage */
 const QKEY = 'filmforge.batchQueue';
@@ -2298,7 +2302,11 @@ async function renderNew() {
         e.stopPropagation();
         void guard(async () => { const list = await (forge as unknown as Record<string, (...a: unknown[]) => Promise<typeof skills>>)['skillFavorite']!(k.id, !k.favorite); skills.splice(0, skills.length, ...list); paint(); });
       } }, k.favorite ? '⭐' : '☆');
-      return gcard(skill.value === k.id, [star, visual, h('strong', {}, k.name), h('span', { class: 'muted small' }, (k.description ?? '').slice(0, 80))], () => { skill.value = k.id; skill.dispatchEvent(new Event('change', { bubbles: true })); paint(); });
+      /* 📌 skill padrão: o Novo projeto (e o Telegram) já vêm com ela */
+      const pin = h('span', { class: `np-pin${defaultSkillId === k.id ? ' on' : ''}`, role: 'button', title: defaultSkillId === k.id ? 'Skill padrão dos projetos novos' : 'Tornar a skill padrão dos projetos novos', onclick: (e: Event) => {
+        e.stopPropagation(); void guard(async () => { defaultSkillId = await forge.setDefaultSkill(k.id); toast(`Skill padrão: ${k.name}`); paint(); });
+      } }, defaultSkillId === k.id ? '📌' : '📍');
+      return gcard(skill.value === k.id, [star, pin, visual, h('strong', {}, k.name), h('span', { class: 'muted small' }, (k.description ?? '').slice(0, 80))], () => { skill.value = k.id; skill.dispatchEvent(new Event('change', { bubbles: true })); paint(); });
     };
     const fmtCard = (a: string) => {
       const box = h('div', { class: 'np-fmt' }); box.style.aspectRatio = a.replace(':', '/');
@@ -2490,6 +2498,8 @@ async function renderNew() {
 
   paintMusic();
   if (pendingSkill && Array.from(skill.options).some((o) => o.value === pendingSkill)) { skill.value = pendingSkill; skill.dispatchEvent(new Event('change')); }
+  /* sem skill escolhida: a skill PADRÃO (📌) já vem marcada */
+  else if (!skill.value && defaultSkillId && Array.from(skill.options).some((o) => o.value === defaultSkillId)) { skill.value = defaultSkillId; skill.dispatchEvent(new Event('change')); }
   pendingSkill = undefined;
   if (pendingFold) {
     const wanted = pendingFold;

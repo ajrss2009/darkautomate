@@ -1453,3 +1453,7 @@ main.ed .tl-head { overflow:hidden; }
 .scene-prompts { display:flex; flex-direction:column; gap:8px; margin-top:6px; }
 .prompt-item textarea.prompt-used { width:100%; font:11px/1.4 ui-monospace, Consolas, monospace; color:var(--mut); resize:vertical; }
 #scene-clip-card .row { align-items:center; }
+
+/* 📌 skill padrão no card do Novo projeto */
+.np-pin { position:absolute; top:6px; left:34px; z-index:3; cursor:pointer; font-size:14px; opacity:.45; filter:grayscale(1); }
+.np-pin.on, .np-pin:hover { opacity:1; filter:none; }

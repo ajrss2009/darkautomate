@@ -12,6 +12,7 @@ contextBridge.exposeInMainWorld('forge', {
   meta: () => call('meta:get'),
   getSettings: () => call('settings:get'),
   setSettings: (s: unknown) => call('settings:set', s),
+  setDefaultSkill: (id: string) => call('settings:default-skill', id),
   portableInfo: () => call('portable:info'),
   portableExport: () => call('portable:export'),
   settingsBackupExport: (o?: unknown) => call('settings:backup-export', o),

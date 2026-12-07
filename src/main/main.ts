@@ -8,6 +8,8 @@ import * as attachments from './attachments';
 /** fetch do Chromium: certificados do Windows + proxy/PAC (ver http.ts) */
 const fetch = httpFetch();
 
+/** skill padrão dos projetos novos quando o usuário não escolheu outra */
+const DEFAULT_NEW_SKILL = 'quadrinho-video-dialogos';
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, net, protocol, safeStorage, session, shell } from 'electron';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
@@ -914,7 +916,8 @@ async function projectsDigest(): Promise<{ rows: TgRow[]; text: string }> {
 
 /** Cria um projeto a partir de uma ideia (Telegram /novo e /lote): skill padrão do Telegram ou "vídeo livre". */
 function quickProject(o: { name: string; idea: string; skillId?: string }): { id: string; name: string } {
-  const skillId = o.skillId && lib.getSkill(settings, o.skillId) ? o.skillId : (settings.telegram?.defaultSkill && lib.getSkill(settings, settings.telegram.defaultSkill) ? settings.telegram.defaultSkill : 'video-livre');
+  const has = (x?: string) => !!x && (() => { try { return !!lib.getSkill(settings, x); } catch { return false; } })();
+  const skillId = [o.skillId, settings.telegram?.defaultSkill, settings.defaults?.newProjectSkill, DEFAULT_NEW_SKILL].find((x) => has(x)) ?? 'video-livre';
   const skill = lib.getSkill(settings, skillId)!;
   const p = createProject(settings, { name: o.name, idea: o.idea, videoType: (skill.appearance ?? 'custom') as Project['videoType'], skillId, routeId: skill.routeId ?? 'video-livre' });
   return { id: p.id, name: p.name };
@@ -2443,6 +2446,8 @@ function registerIpc() {
   h('wan2gp:test', async () => { const m = await Wan2gpClient.get(settings.wan2gp!, path.join(toolsDir(), 'wan2gp_bridge.py')).models(); return { ok: true, models: m }; });
   h('settings:get', () => settings);
   h('settings:set', (s: Settings) => { settings = s; saveSettings(s); return true; });
+  /** skill padrão dos projetos novos (📌 no card de skill do Novo projeto) */
+  h('settings:default-skill', (id: string) => { settings.defaults = { ...(settings.defaults ?? {}), newProjectSkill: id || undefined } as Settings['defaults']; saveSettings(settings); return settings.defaults?.newProjectSkill ?? DEFAULT_NEW_SKILL; });
   /* perfil portátil: onde ficam os dados e como levar tudo para outro PC */
   h('portable:info', () => ({ portable: !!dataRoot, root: dataRoot?.root, reason: dataRoot?.reason, settingsFile: settingsFile(), workspace: settings.workspace,
     plugins: pluginsRoot(settings), projects: projectsDir(settings) }));
