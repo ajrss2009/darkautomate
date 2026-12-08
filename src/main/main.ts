@@ -2574,10 +2574,20 @@ function registerIpc() {
     }));
   });
   h('project:refresh', (id: string) => projectRow(id));
-  h('project:create', async (input0: NewProjectInput & { remixMode?: Project['remixMode']; cloneEngine?: Project['cloneEngine']; refScriptFile?: string; refVideoFile?: string; refScriptUse?: boolean; attachFiles?: string[]; thumbRef?: { file?: string; url?: string; note?: string } }) => {
+  h('project:create', async (input0: NewProjectInput & { remixMode?: Project['remixMode']; cloneEngine?: Project['cloneEngine']; refScriptFile?: string; refVideoFile?: string; refVideoUrl?: string; refScriptUse?: boolean; attachFiles?: string[]; thumbRef?: { file?: string; url?: string; note?: string } }) => {
     /* clonar vídeo: o motor escolhido (Viggle 2 / MiniMax H3) decide a skill e a rota */
     const input = cloneEng.withCloneEngine(input0);
     assertSkillAndRoute(input);
+    /* link colado no campo do vídeo de referência sem clicar em "Baixar": baixa agora (antes o link era ignorado e o
+       remix rodava sem o original — o modelo inventava outra história, "limpa") */
+    if (!input.refVideoFile && input.refVideoUrl?.trim()) {
+      const u = input.refVideoUrl.trim();
+      if (!/^https?:\/\/\S+$/i.test(u)) throw new Error(`link do vídeo de referência inválido: ${u}`);
+      input.refVideoFile = await downloadVideo(settings, u, path.join(app.getPath('userData'), 'downloads'), undefined, (l) => send({ t: 'log', projectId: '', line: l } as EngineEvent));
+    }
+    /* remix SEM vídeo original não tem o que seguir: recusa já na criação */
+    if (/remix/i.test(input.skillId ?? '') && !input.refVideoFile)
+      throw new Error('Remix precisa do vídeo original: escolha o arquivo em "Vídeo de referência" ou cole o link do vídeo (YouTube, TikTok, Instagram…).');
     for (const f of [input.refScriptFile, input.refVideoFile]) if (f && !fs.existsSync(f)) throw new Error(`arquivo de referência não encontrado: ${f}`);
     const p = createProject(settings, input);
     if (input.attachFiles?.length) { attachments.addAttachments(p, projectDirOf(settings, p.id), input.attachFiles); ops.saveProjectFile(settings, p); }

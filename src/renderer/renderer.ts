@@ -1945,7 +1945,7 @@ async function renderNew() {
       prompt_format: (fmtSel.value || undefined) as never,
       thumbnailTemplate: thumbId || undefined, scriptStyle: scriptStyle.value.trim() || undefined, videoStyle: videoStyle.value.trim() || undefined,
       musicStyle: musicStyle.value.trim() || undefined, musicMode: musicMode.value as 'instrumental' | 'song', musicMinMin: Number(musMin.value) || undefined, musicMaxMin: Number(musMax.value) || undefined, musicTrackSec: Number(musTrack.value) || undefined, waveform: waveform.value as import('../shared/types').WaveformStyle, waveformColor: waveColor.value, perTrackLoop: perTrackLoop.checked,
-      refScriptFile: refScript, refVideoFile: refVideo, refScriptUse: !!refScript && scriptUse.checked, remixMode: remixModeSel.value as 'same' | 'new-lines' | 'new-story', cloneEngine: cloneEngineSel.value as 'viggle' | 'h3' | 'h3swap', attachFiles: attachFiles.length ? [...attachFiles] : undefined,
+      refScriptFile: refScript, refVideoFile: refVideo, refVideoUrl: !refVideo && refVidUrl.value.trim() ? refVidUrl.value.trim() : undefined, refScriptUse: !!refScript && scriptUse.checked, remixMode: remixModeSel.value as 'same' | 'new-lines' | 'new-story', cloneEngine: cloneEngineSel.value as 'viggle' | 'h3' | 'h3swap', attachFiles: attachFiles.length ? [...attachFiles] : undefined,
       subtitles: subsSel.value as 'off' | 'srt' | 'burn', subtitleFont: subsFont.value || undefined, subtitleKind: (subsKind.value || undefined) as SubtitleStyle['kind'],
       audioFirst: audioFirstCb.checked, codeMusic: codeMusicCb.checked || undefined,
       storyboard: storyCb.checked ? { enabled: true, approval: storyApproveCb.checked, sketches: storyApproveCb.checked && sketchMode.value ? { mode: sketchMode.value as 'sketch' | 'frame' | 'both', count: Number(sketchCount.value) || 2 } : undefined } : undefined,
@@ -1990,7 +1990,9 @@ async function renderNew() {
   const make = async () => {
     const input = build();
     void autoUp;
-    if (input.refScriptFile || input.refVideoFile) toast('Preparando arquivos de referência (transcrição/quadros)…');
+    if (/remix/i.test(input.skillId ?? '') && !input.refVideoFile && !input.refVideoUrl) throw new Error('Remix precisa do vídeo original: escolha o arquivo em "Vídeo de referência" ou cole o link do vídeo.');
+    if (input.refVideoUrl) toast('Baixando o vídeo do link e preparando a referência (transcrição/quadros)…');
+    else if (input.refScriptFile || input.refVideoFile) toast('Preparando arquivos de referência (transcrição/quadros)…');
     const p = await forge.createProject(input);
     /* época escolhida no Novo projeto (automática = padrão, nada a gravar) */
     if (periodSel.value !== 'auto') { try { await forge.updateProject((p as { id: string }).id, { period: periodSel.value } as never); } catch { /* segue: dá para escolher no editor */ } }

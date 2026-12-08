@@ -71,7 +71,7 @@ const ADOPTED = new Set<string>();
 import { clipInsertAt, insertProductClip, productClipInfoFile } from './product-clip';
 import { IMAGE_EXT, takeMedia, bankCoverage, words as mediaWords } from './media-bank';
 import { llmJson } from './editor';
-import { languageName } from './prompts';
+import { languageName, remixReferenceMissing } from './prompts';
 import { inScene } from './characters';
 import { isPerson, projectThumbDesign, renderThumb, type SnapHtml , thumbText as thumbTextOf, THUMB_ASPECT, thumbSize } from './thumb-render';
 import { THUMB_DESIGN_TEMPLATES } from '../shared/thumbdesign';
@@ -442,6 +442,8 @@ export function sceneFileFresh(file: string, since: number): boolean {
 
 const harnessExec = (o: ExecutorOptions): Executor => async (c) => {
   const stepT0 = Date.now();   // orçamento de tempo das rodadas de revisão (não podem estourar o prazo da etapa)
+  /* remix sem o vídeo original medido: para aqui (antes o modelo escrevia "medição ausente" e inventava uma história) */
+  if (c.step.kind === 'script' || c.step.kind === 'scene_plan') { const miss = remixReferenceMissing(c.project); if (miss) throw new Error(miss); }
   const b = c.binding as HarnessBinding;
   // obreiro com harness/modelo próprios assume o executor principal da etapa
   const w = workersFor(c.project, c.step).find((x) => x.harness && x.harness !== 'auto');
