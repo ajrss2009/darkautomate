@@ -313,7 +313,8 @@ export function updateScene(p: Project, id: string, patch: ScenePatch): ChangeFl
   if (c.userMedia === '') { delete c.userMedia; delete sc.userMedia; }
   for (const k of ['firstFrame', 'lastFrame', 'continuityFrom'] as const) if (c[k] === '') { delete c[k]; delete sc[k]; }
   if (c.frameMode === 'still') { delete c.frameMode; delete sc.frameMode; }
-  if (c.durationSec !== undefined && c.durationSec !== sc.durationSec) sc.manualDuration = true;
+  /* duração editada pelo usuário: vale o que ele pôs, mesmo cortando a fala (keepSpeech: false) */
+  if (c.durationSec !== undefined && c.durationSec !== sc.durationSec) { sc.manualDuration = true; sc.keepSpeech = false; }
   const sfxChanged = c.sfx !== undefined && JSON.stringify(c.sfx) !== JSON.stringify(sc.sfx ?? []);
   if (c.sfx && !c.sfx.length) { delete c.sfx; delete sc.sfx; }
   if (sfxChanged) delete sc.sfxCues;

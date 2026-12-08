@@ -81,6 +81,7 @@ export const MCP_TOOLS: McpTool[] = [
       maxProductionMin: num('tempo máximo de execução em minutos (0 = sem limite)'),
       referenceVideo: str('vídeo de referência (remix/clone): caminho do arquivo; o app mede duração, quadros-chave, cortes e paleta'),
       remixMode: str('remix: same (mesma história e falas) | new-lines (mesma história, falas novas) | new-story (nova história, mesma forma)'),
+      remixSimilarity: num('remix: semelhança com o original, 0–100 (100 = o mais próximo; 0 = o mais criativo; padrão 85)'),
       cloneEngine: str('clonar vídeo: h3swap (MiniMax H3 Character Swap, PADRÃO) | viggle (Viggle 2, quadro a quadro, lento) | h3 (MiniMax H3 vídeo-para-vídeo) — escolhe a skill e a rota do clone'),
       attachments: arr('arquivos anexados ao projeto: {path, use: scene|reference|character|music, character?, note?} — páginas de HQ e quadros de storyboard usam "scene"', { type: 'object' }),
       libraryItems: arr('itens da biblioteca a criar/atualizar antes de rodar: {name, entity: character|location|prop, look, kind?, sheet? (folha de personagem do usuário), voiceRef? (áudio de voz de referência, opcional), voice? (descrição da voz)}', { type: 'object' }),
@@ -297,6 +298,7 @@ export function createMcpServer(deps: McpDeps) {
         if (/remix/i.test(p.skillId ?? '')) {
           const rm = args.remixMode === 'new-lines' || args.remixMode === 'new-story' ? args.remixMode : args.remixMode === 'same' ? 'same' : undefined;
           if (rm) p.remixMode = rm;
+          if (Number.isFinite(Number(args.remixSimilarity)) && args.remixSimilarity !== undefined && args.remixSimilarity !== null) p.remixSimilarity = Math.max(0, Math.min(100, Math.round(Number(args.remixSimilarity))));
           const rv = typeof args.referenceVideo === 'string' ? args.referenceVideo : '';
           if (rv && fs.existsSync(rv) && !(p.attachments ?? []).some((a) => a.kind === 'video')) {
             const [a] = attachments.addAttachments(p, path.join(projectsDir(s), p.id), [rv]);

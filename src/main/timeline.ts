@@ -65,6 +65,30 @@ export function narrationAudio(sceneDir: string): string | undefined {
 
 const round = (n: number) => Math.round(n * 1000) / 1000;
 
+/** Fim (s) da última palavra falada na cena (audio/words.json); 0 sem palavras. */
+export function speechEnd(sceneDir: string): number {
+  try {
+    const j = JSON.parse(fs.readFileSync(path.join(sceneDir, 'audio', 'words.json'), 'utf8')) as { words?: Array<{ end?: number }> } | Array<{ end?: number }>;
+    const ws = Array.isArray(j) ? j : j.words ?? [];
+    return ws.reduce((m, w) => Math.max(m, Number(w.end) || 0), 0);
+  } catch { return 0; }
+}
+
+/**
+ * A duração manual desta cena protege a fala? Sim quando o APP travou a duração (remix: plano do original → keepSpeech)
+ * ou, em projetos antigos sem a marca, quando o áudio é o do próprio clipe (H3) e não há corte no início. Duração
+ * editada pelo usuário (keepSpeech: false) manda: ele pode encurtar de propósito.
+ */
+export const guardsSpeech = (s: Pick<Scene, 'keepSpeech' | 'trimStart'>, fromVideo: boolean): boolean =>
+  s.keepSpeech ?? (fromVideo && !s.trimStart);
+
+/** Duração manual que não corta a fala: até o fim da última palavra + 0,12 s, sem passar do áudio. */
+export function manualSeconds(durationSec: number, sceneDir: string, audioSeconds = 0): number {
+  const end = speechEnd(sceneDir);
+  const need = end > 0 ? Math.min(end + 0.12, audioSeconds > 0 ? audioSeconds : end + 0.12) : 0;
+  return Math.max(durationSec, need);
+}
+
 /**
  * Quantiza a duração em quadros: é o único jeito de o arquivo, a legenda e o áudio
  * fecharem no mesmo instante. Nunca corta a fala — se o áudio passar da conta, sobe
@@ -92,7 +116,9 @@ export async function sceneTiming(ffprobe: string, scene: Scene, sceneDir: strin
     const frames = framesOf(raw, guardAudio ? audioSeconds : 0);
     return { frames, seconds: secondsOf(frames), source, ...fp };
   };
-  if (scene.manualDuration && scene.durationSec) return timing(scene.durationSec, 'manual');
+  /* duração manual (ex.: remix = duração do plano do original) manda, MAS nunca corta a fala: se a última palavra
+     termina depois, a cena vai até ela (+ 0,12 s, sem passar do áudio). Antes o remix cortava o fim das falas. */
+  if (scene.manualDuration && scene.durationSec) return timing(guardsSpeech(scene, fromVideo) ? manualSeconds(scene.durationSec, sceneDir, audioSeconds) : scene.durationSec, 'manual');
   /* áudio extraído do próprio clipe H3: a cena dura o clipe inteiro (sem a folga de 0,15 s) */
   if (audioSeconds > 0.2) return timing(fromVideo ? audioSeconds : audioSeconds + 0.15, fromVideo ? 'video-audio' : 'audio', fromVideo);
   return timing(scene.durationSec ?? 4, 'planned');
@@ -156,7 +182,7 @@ function timelineFresh(projectDir: string, project: Project, t: Timeline | undef
     const fromVideo = fs.existsSync(path.join(dir, 'audio', '.from-video'));
     if ((ts.audio ?? '') !== (audio ? path.basename(audio) : '')) return false;
     if (ts.fromVideo !== fromVideo) return false;
-    if (s.manualDuration && s.durationSec && Math.abs(ts.seconds - s.durationSec) > 0.001) return false;
+    if (s.manualDuration && s.durationSec && ts.frames !== framesOf(guardsSpeech(s, fromVideo) ? manualSeconds(s.durationSec, dir, ts.audioSeconds) : s.durationSec)) return false;
     /* cena sem áudio definida por duração (plano): a duração editada também invalida */
     if (!audio && s.durationSec && Math.abs(ts.seconds - s.durationSec) > 0.02) return false;
     if (audio) {

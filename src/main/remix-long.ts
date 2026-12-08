@@ -9,6 +9,7 @@ import * as path from 'node:path';
 import type { Project, RefEditRhythm } from '../shared/types';
 import * as ff from './ffmpeg';
 import { attachmentPath, transcriptsDir } from './attachments';
+import { type RefAnalysis, targetLook } from './remix-analysis';
 
 export interface RemixTarget { n: number; start: number; dur: number }
 export interface TWord { w: string; start: number; end: number }
@@ -98,11 +99,12 @@ export function remixBlocks(targets: RemixTarget[], blockSec = 150): RemixTarget
 }
 
 /** Texto dos planos-alvo para o plano de cenas (função pura). */
-export function targetsText(targets: RemixTarget[], words: TWord[], frames: string[]): string {
+export function targetsText(targets: RemixTarget[], words: TWord[], frames: string[], analysis?: RefAnalysis): string {
   return targets.map((t) => {
     const fala = linesIn(words, t.start, t.dur);
     const fr = frames[t.n - 1];
-    return `P${String(t.n).padStart(3, '0')} | ${t.start.toFixed(2)}–${(t.start + t.dur).toFixed(2)} s | durationSec ${t.dur.toFixed(2)}${fr ? ` | quadro do original: ${fr}` : ''} | falas no trecho: ${fala ? `«${fala}»` : '(sem fala)'}`;
+    const look = targetLook(analysis, t.start, t.dur);
+    return `P${String(t.n).padStart(3, '0')} | ${t.start.toFixed(2)}–${(t.start + t.dur).toFixed(2)} s | durationSec ${t.dur.toFixed(2)}${fr ? ` | quadro do original: ${fr}` : ''}${look ? ` | ${look}` : ''} | falas no trecho: ${fala ? `«${fala}»` : '(sem fala)'}`;
   }).join('\n');
 }
 

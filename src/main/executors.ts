@@ -61,7 +61,8 @@ import * as pyFilm from './python-film';
 import * as sceneReview from './scene-review';
 import { thumbStyleImage } from './thumb-ref';
 import { editParamsFromRef, ensureCutTimes } from './references';
-import { REMIX_SINGLE_PASS_MAX, remixBlocks, remixTargets, remixWords, targetFrames, targetsText } from './remix-long';
+import { REMIX_SINGLE_PASS_MAX, linesIn, remixBlocks, remixTargets, remixWords, targetFrames, targetsText } from './remix-long';
+import { analysisMdPath, analysisPrompt, measureReference, measuresText, readAnalysis } from './remix-analysis';
 import { buildRef2vPrompt } from './h3-ref2v';
 import { castInShots, cloneCharacterRef, libraryRefsTool, projectSeed, ref2vPictures, speechScore, storyStyle, voiceRefFile } from './story-refs';
 import { singleViewOf } from './sheet-crop';
@@ -440,6 +441,29 @@ export function sceneFileFresh(file: string, since: number): boolean {
   try { return fs.statSync(file).mtimeMs >= since - 2000; } catch { return false; }
 }
 
+/**
+ * Remix: mede o original por janelas de 15 s (folhas de quadros, áudio, luz, movimento) e pede ao harness a análise
+ * escrita (reference/analysis.md: planos, enquadramento, câmera, luz, cor, ambiente, atuação, som). Com cache: só roda
+ * uma vez por projeto. Sem a análise escrita o remix segue com as medições (o texto delas entra no contexto).
+ */
+async function ensureRemixAnalysis(c: ExecContext, h: { cfg: Parameters<typeof runHarness>[0]; model?: string; effort?: string; env?: Record<string, string> }): Promise<void> {
+  const rv = c.project.refVideo!;
+  ensureCutTimes(c.project);
+  const a = await measureReference({ ffmpeg: c.settings.ffmpeg, ffprobe: c.settings.ffprobe }, rv.file, Number(rv.durationSec), rv.edit?.times ?? [], c.signal, c.log);
+  const md = analysisMdPath(rv.file);
+  if (fs.existsSync(md) && fs.statSync(md).size > 200) return;
+  const { words, txt } = remixWords(c.project, c.projectDir);
+  const rel = (f: string) => path.relative(c.projectDir, f).split(path.sep).join('/');
+  const prompt = analysisPrompt(measuresText(a, words.length ? (s, d) => linesIn(words, s, d) : undefined, rel), rel(md), txt ? rel(txt) : undefined);
+  c.log(`remix: analisando o original (${a.windows.length} janela(s) de 15 s: quadros, luz, câmera e som)…`);
+  try {
+    const res = await runHarness(h.cfg, { cwd: c.projectDir, prompt, model: h.model, effort: h.effort as never, signal: c.signal, onLine: c.log,
+      timeoutSec: Math.max(600, a.windows.length * 120), env: h.env, tools: { roots: [c.projectDir], allowShell: true } });
+    if (!fs.existsSync(md) && res.stdout.trim().length > 200) fs.writeFileSync(md, prov.stripFences(res.stdout).trim());
+  } catch (e) { if (c.signal.aborted) throw e; c.log(`⚠ remix: a análise escrita do original falhou (${(e as Error).message.slice(0, 200)}) — seguindo com as medições`); }
+  c.log(fs.existsSync(md) ? `remix: análise do original gravada em ${rel(md)}` : '⚠ remix: sem análise escrita — seguindo com as medições por janela');
+}
+
 const harnessExec = (o: ExecutorOptions): Executor => async (c) => {
   const stepT0 = Date.now();   // orçamento de tempo das rodadas de revisão (não podem estourar o prazo da etapa)
   /* remix sem o vídeo original medido: para aqui (antes o modelo escrevia "medição ausente" e inventava uma história) */
@@ -456,6 +480,10 @@ const harnessExec = (o: ExecutorOptions): Executor => async (c) => {
   c.log(`provedor da rota: ${b.harness}${b.model ? '/' + b.model : ''}${effort ? '@' + effort : ''} → ${id}${model ? '/' + model : (cfg.defaultModel ? `/${cfg.defaultModel} (padrão)` : '/(padrão do harness)')}`);
   const file = primaryFileFor(c);
   ensureDir(file);
+  /* REMIX: análise do original em janelas de 15 s (quadros, luz, movimento, áudio) antes do roteiro/plano de cenas */
+  if ((c.step.kind === 'script' || c.step.kind === 'scene_plan') && /remix/i.test(c.project.skillId ?? '') && c.project.refVideo?.file && Number(c.project.refVideo.durationSec) > 0) {
+    await ensureRemixAnalysis(c, { cfg, model, effort, env: id === 'antigravity' ? agyEnvForProject(c.settings, c.project) : undefined });
+  }
   if (c.step.kind === 'free' && isHttpHarness(cfg) && o.renderHtml) {
     const fdur = Math.round(Math.min(180, Math.max(2, c.project.targetDurationSec || 15)) * 100) / 100;
     /* modelo local: vídeo em planos de 3–4 s (uma ação simples por página), juntados pelo app */
@@ -515,7 +543,7 @@ const harnessExec = (o: ExecutorOptions): Executor => async (c) => {
         if (done) { all.push(...done); c.log(`remix: bloco ${bi + 1}/${blocks.length} já pronto (${blk.length} cenas)`); continue; }
         const from = sid(blk[0]!.n), to = sid(blk[blk.length - 1]!.n);
         const prev = blocks.length > 1 && bi > 0 ? path.join(c.projectDir, 'remix-parts', `scenes.part-${String(bi).padStart(2, '0')}.json`) : '';
-        const prompt = base + `\n\nPLANOS-ALVO DO ORIGINAL${blocks.length > 1 ? ` — BLOCO ${bi + 1} de ${blocks.length}` : ''} (o app já juntou planos com menos de 2 s e dividiu os com mais de 10 s). UMA cena por linha, NA MESMA ORDEM, "durationSec" EXATAMENTE o indicado e ids ${from} a ${to}. As falas de cada linha são as do original NAQUELE trecho (use-as conforme o MODO DO REMIX); olhe o quadro de cada plano para o enquadramento e a ação.\n${targetsText(blk, words, frames)}\n\n` +
+        const prompt = base + `\n\nPLANOS-ALVO DO ORIGINAL${blocks.length > 1 ? ` — BLOCO ${bi + 1} de ${blocks.length}` : ''} (o app já juntou planos com menos de 2 s e dividiu os com mais de 10 s). UMA cena por linha, NA MESMA ORDEM, "durationSec" EXATAMENTE o indicado e ids ${from} a ${to}. As falas de cada linha são as do original NAQUELE trecho (use-as conforme o MODO DO REMIX); olhe o quadro de cada plano para o enquadramento e a ação. Cada linha traz também a LUZ e o MOVIMENTO medidos naquele plano e a janela (Jnn) da ANÁLISE DO ORIGINAL: siga a análise e a SEMELHANÇA pedida para enquadramento, ângulo, câmera, luz (em "setting", em inglês) e som ("soundscape").\n${targetsText(blk, words, frames, readAnalysis(c.project.refVideo.file))}\n\n` +
           `Grave ${path.relative(c.projectDir, part).split(path.sep).join('/')} com um array JSON de EXATAMENTE ${blk.length} cenas (${from} a ${to}).` +
           (txt ? ` Transcrição completa do original: ${txt}.` : '') +
           (prev ? ` O bloco anterior está em ${path.relative(c.projectDir, prev).split(path.sep).join('/')}: mantenha o mesmo elenco, figurino, cenários e a continuidade.` : '');

@@ -216,6 +216,7 @@ export interface Scene {
   notes?: string;                      // instruções de ajuste (edição por prompt)
   variation?: number;                  // incrementa ao 'regenerar' para mudar seed/cache
   manualDuration?: boolean;            // duração definida pelo usuário (ignora a do áudio)
+  keepSpeech?: boolean;                // duração travada pelo app (remix): estica até o fim da fala; false = o usuário editou
   subtitle?: string;                   // texto da legenda (vazio = usa a narração)
   effects?: SceneEffects;              // efeitos aplicados na montagem e na prévia
   /** inversão (vídeo de trás para frente) e espelhamento da cena (valem no arquivo final) */
@@ -673,6 +674,8 @@ export interface Project {
   params?: RunParams;
   /** remix: o que muda em relação ao vídeo de referência (a forma — planos, durações, cortes, enquadramentos — sempre fica) */
   remixMode?: 'same' | 'new-lines' | 'new-story';
+  /** remix: semelhança com o original, 0–100 % (100 = o mais próximo; 0 = o mais criativo). Padrão 85. */
+  remixSimilarity?: number;
   /** Clonar vídeo: motor escolhido no projeto (Viggle 2 = clona quadro a quadro; MiniMax H3 = recria com o vídeo como referência) */
   cloneEngine?: 'viggle' | 'h3' | 'h3swap';
   /** Log das execuções (mais recente no fim), para consultar depois de reiniciar o app. */

@@ -1549,6 +1549,14 @@ async function renderNew() {
     h('option', { value: 'same' }, 'Remix: mesma história e mesmas falas'),
     h('option', { value: 'new-lines' }, 'Remix: mesma história, falas novas'),
     h('option', { value: 'new-story' }, 'Remix: nova história, mesma forma (molde)')) as HTMLSelectElement;
+  /* remix: SEMELHANÇA com o original (100 % = o mais próximo; 0 % = o mais criativo) */
+  const simLabel = (v: number) => v >= 85 ? 'muito próximo' : v >= 60 ? 'próximo' : v >= 35 ? 'equilibrado' : v >= 15 ? 'livre' : 'máxima criatividade';
+  const remixSim = h('input', { id: 'np-remix-sim', type: 'range', min: '0', max: '100', step: '5', value: '85', class: 'grow',
+    title: 'Semelhança com o vídeo original: 100% = o mais próximo (mesmo enquadramento, luz, ambiente, ações); 0% = o mais criativo possível' }) as HTMLInputElement;
+  const remixSimOut = h('span', { id: 'np-remix-sim-val', class: 'chip' }, `85% · ${simLabel(85)}`);
+  remixSim.addEventListener('input', () => { remixSimOut.textContent = `${remixSim.value}% · ${simLabel(Number(remixSim.value))}`; });
+  const remixSimRow = h('div', { class: 'row', title: 'Só para a skill Remix de vídeo' },
+    h('span', { class: 'muted small' }, 'Semelhança: 0% criativo'), remixSim, h('span', { class: 'muted small' }, '100% original'), remixSimOut);
   /* clonar vídeo: motor escolhido no projeto */
   const cloneEngineSel = h('select', { id: 'np-clone-engine', title: 'Só para a skill Clonar vídeo' },
     h('option', { value: 'h3swap' }, 'Clonar: MiniMax H3 Character Swap (padrão)'),
@@ -1945,7 +1953,7 @@ async function renderNew() {
       prompt_format: (fmtSel.value || undefined) as never,
       thumbnailTemplate: thumbId || undefined, scriptStyle: scriptStyle.value.trim() || undefined, videoStyle: videoStyle.value.trim() || undefined,
       musicStyle: musicStyle.value.trim() || undefined, musicMode: musicMode.value as 'instrumental' | 'song', musicMinMin: Number(musMin.value) || undefined, musicMaxMin: Number(musMax.value) || undefined, musicTrackSec: Number(musTrack.value) || undefined, waveform: waveform.value as import('../shared/types').WaveformStyle, waveformColor: waveColor.value, perTrackLoop: perTrackLoop.checked,
-      refScriptFile: refScript, refVideoFile: refVideo, refVideoUrl: !refVideo && refVidUrl.value.trim() ? refVidUrl.value.trim() : undefined, refScriptUse: !!refScript && scriptUse.checked, remixMode: remixModeSel.value as 'same' | 'new-lines' | 'new-story', cloneEngine: cloneEngineSel.value as 'viggle' | 'h3' | 'h3swap', attachFiles: attachFiles.length ? [...attachFiles] : undefined,
+      refScriptFile: refScript, refVideoFile: refVideo, refVideoUrl: !refVideo && refVidUrl.value.trim() ? refVidUrl.value.trim() : undefined, refScriptUse: !!refScript && scriptUse.checked, remixMode: remixModeSel.value as 'same' | 'new-lines' | 'new-story', remixSimilarity: Number(remixSim.value),cloneEngine: cloneEngineSel.value as 'viggle' | 'h3' | 'h3swap', attachFiles: attachFiles.length ? [...attachFiles] : undefined,
       subtitles: subsSel.value as 'off' | 'srt' | 'burn', subtitleFont: subsFont.value || undefined, subtitleKind: (subsKind.value || undefined) as SubtitleStyle['kind'],
       audioFirst: audioFirstCb.checked, codeMusic: codeMusicCb.checked || undefined,
       storyboard: storyCb.checked ? { enabled: true, approval: storyApproveCb.checked, sketches: storyApproveCb.checked && sketchMode.value ? { mode: sketchMode.value as 'sketch' | 'frame' | 'both', count: Number(sketchCount.value) || 2 } : undefined } : undefined,
@@ -2160,7 +2168,7 @@ async function renderNew() {
       h('div', { class: 'row' },
         h('div', { class: 'grow refbox' }, h('strong', {}, 'Roteiro (importar)'), h('div', { class: 'muted' }, 'Texto, legenda ou um vídeo/áudio (transcrito pelo Whisper). Por padrão a IA só adapta o ESTILO dele; marque abaixo para usar o texto como o roteiro deste vídeo.'), h('div', { class: 'row' }, pickScript, scriptBox),
           h('label', { class: 'inline chk', title: 'A etapa de roteiro grava o seu texto sem IA; o plano de cenas divide a fala literalmente' }, scriptUse, '📜 Usar como o roteiro do vídeo (sem reescrever)')),
-        h('div', { class: 'grow refbox' }, h('strong', {}, 'Vídeo de referência'), h('div', { class: 'muted' }, 'Inspira o vídeo final: paleta, composição, ritmo de cortes e movimento (os harnesses recebem quadros-chave).'), h('div', { class: 'row' }, pickVideo, videoBox), h('div', { class: 'row' }, refVidUrl, getUrl), h('div', { class: 'row' }, remixModeSel, cloneEngineSel))),
+        h('div', { class: 'grow refbox' }, h('strong', {}, 'Vídeo de referência'), h('div', { class: 'muted' }, 'Inspira o vídeo final: paleta, composição, ritmo de cortes e movimento (os harnesses recebem quadros-chave).'), h('div', { class: 'row' }, pickVideo, videoBox), h('div', { class: 'row' }, refVidUrl, getUrl), h('div', { class: 'row' }, remixModeSel, cloneEngineSel), remixSimRow)),
       h('div', { class: 'row' },
         h('div', { class: 'grow refbox' }, h('strong', {}, '📎 Arquivos para o vídeo'),
           h('div', { class: 'muted' }, 'Imagens, vídeos, áudios, textos ou uma pasta inteira. Entram no prompt e na produção: imagens e vídeos podem virar cenas, um áudio vira a trilha, textos guiam o roteiro. No editor dá para dizer como usar cada um (ex.: foto de um personagem).'),

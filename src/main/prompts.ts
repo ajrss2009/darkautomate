@@ -1,5 +1,6 @@
 import * as fs from 'node:fs';
 import { BUILTIN_AGENTS } from './agents-builtin';
+import { analysisMdPath, measuresText, readAnalysis } from './remix-analysis';
 import * as path from 'node:path';
 import type { Project, Scene, Skill, StepKind } from '../shared/types';
 import { dnaScriptRule, dnaSfxRule, wordsPerSecond } from './channel-dna';
@@ -214,6 +215,7 @@ export function referenceText(p: Project, kind: string): string {
       : `CLIP DE VENDA: um clip do produto${p.productClip.name ? ` "${p.productClip.name}"` : ''} entra ${pos} do vídeo na montagem. Se ficar natural, prepare a entrada dele com uma frase de transição curta; não descreva o anúncio no roteiro.`);
   }
   { const rm = remixModeText(p, kind); if (rm) out.push(rm); }
+  { const ra = remixAnalysisText(p, kind); if (ra) out.push(ra); }
   if (p.refVideo && VISUAL_KINDS.has(kind)) {
     out.push(`VÍDEO DE REFERÊNCIA — ${p.refVideo.file}${p.refVideo.durationSec ? ` (≈ ${Math.round(p.refVideo.durationSec)} s)` : ''}. ` +
       (p.refVideo.frames.length ? `Quadros-chave para observar: ${p.refVideo.frames.join(' | ')}. ` : '') +
@@ -224,21 +226,57 @@ export function referenceText(p: Project, kind: string): string {
 }
 
 /** Modo do remix (skill de remix): o que pode mudar em relação ao vídeo de referência. Função pura. */
-export function remixModeText(p: Pick<Project, 'skillId' | 'remixMode'>, kind: string): string {
+export function remixModeText(p: Pick<Project, 'skillId' | 'remixMode' | 'remixSimilarity'>, kind: string): string {
   if (!/remix/i.test(p.skillId ?? '') || !['script', 'scene_plan', 'review', 'asset_design', 'brief'].includes(kind)) return '';
   const m = p.remixMode ?? 'same';
+  const sim = remixSimilarity(p);
+  const keep = sim >= 35 ? REMIX_FIDELITY : '';
   const head = 'MODO DO REMIX (escolhido pelo usuário — vence qualquer outra instrução sobre história e falas): ';
-  if (m === 'new-story') return head + 'NOVA HISTÓRIA, MESMA FORMA. Escreva uma história NOVA (outro conflito, outras falas, outro final) a partir do pedido, mas use o vídeo original como MOLDE: o mesmo número de planos, a mesma duração de cada plano, os cortes nos mesmos tempos, o mesmo tipo de enquadramento e de câmera em cada plano, a mesma quantidade de fala em cada trecho (±20% de palavras) e a mesma curva de tensão (onde o original tem o choque, a virada e o clímax, o remix também tem). Mesmo GÊNERO, mesmo TOM e mesma INTENSIDADE do original: se o original é cruel, humilhante, sarcástico, picante ou tem um castigo pesado, a história nova também é, no mesmo nível. Não copie falas nem situações do original. No script.md: "MODO: nova história".' + REMIX_FIDELITY;
-  if (m === 'new-lines') return head + 'MESMA HISTÓRIA, FALAS NOVAS. Mantenha a trama, os papéis, cada momento, o desfecho e as consequências do original, na mesma ordem e duração, mas escreva DIÁLOGOS COM OUTRAS PALAVRAS (nada de copiar as falas): mesmo sentido, mesma INTENÇÃO e mesma CARGA em cada trecho — a ofensa continua ofensa, a humilhação continua humilhação, a ameaça continua ameaça, a gíria/palavrão vira outra gíria/palavrão do mesmo peso —, mesmo falante, quantidade parecida de palavras (±20%), no mesmo registro (formal, popular, grosseiro, irônico) do original. "Outras palavras" NÃO quer dizer falas mais educadas, mais leves ou mais corretas. No script.md: "MODO: mesma história, falas novas".' + REMIX_FIDELITY;
-  return head + 'MESMA HISTÓRIA E MESMAS FALAS. Use as falas da transcrição palavra por palavra, com o mesmo falante e no mesmo trecho de tempo (corrija só erros óbvios de transcrição; NÃO suavize nem censure nenhuma fala); troque apenas o que o pedido manda (elenco, universo, época, formato). No script.md: "MODO: mesma história e mesmas falas".' + REMIX_FIDELITY;
+  let txt: string;
+  if (m === 'new-story') txt = head + 'NOVA HISTÓRIA, MESMA FORMA. Escreva uma história NOVA (outro conflito, outras falas, outro final) a partir do pedido, mas use o vídeo original como MOLDE: o mesmo número de planos, a mesma duração de cada plano, os cortes nos mesmos tempos, a mesma quantidade de fala em cada trecho (±20% de palavras) e a mesma curva de tensão (onde o original tem o choque, a virada e o clímax, o remix também tem). Mesmo GÊNERO e mesma INTENSIDADE do original: se o original é cruel, humilhante, sarcástico, picante ou tem um castigo pesado, a história nova também é, no mesmo nível. Não copie falas nem situações do original. No script.md: "MODO: nova história".';
+  else if (m === 'new-lines') txt = head + 'MESMA HISTÓRIA, FALAS NOVAS. Mantenha a trama, os papéis, cada momento, o desfecho e as consequências do original, na mesma ordem e duração, mas escreva DIÁLOGOS COM OUTRAS PALAVRAS (nada de copiar as falas): mesmo sentido, mesma INTENÇÃO e mesma CARGA em cada trecho — a ofensa continua ofensa, a humilhação continua humilhação, a ameaça continua ameaça, a gíria/palavrão vira outra gíria/palavrão do mesmo peso —, mesmo falante, quantidade parecida de palavras (±20%), no mesmo registro (formal, popular, grosseiro, irônico) do original. "Outras palavras" NÃO quer dizer falas mais educadas, mais leves ou mais corretas. No script.md: "MODO: mesma história, falas novas".';
+  else txt = head + 'MESMA HISTÓRIA E MESMAS FALAS. Use as falas da transcrição palavra por palavra, com o mesmo falante e no mesmo trecho de tempo (corrija só erros óbvios de transcrição; NÃO suavize nem censure nenhuma fala); troque apenas o que o pedido manda (elenco, universo, época, formato). No script.md: "MODO: mesma história e mesmas falas".';
+  return `${txt}${keep} ${REMIX_NO_SANITIZE}\n${similarityText(sim)}`;
+}
+
+/** Semelhança com o original (0–100 %; padrão 85). */
+export const remixSimilarity = (p: Pick<Project, 'remixSimilarity'>): number => {
+  const v = Number(p.remixSimilarity);
+  return Number.isFinite(v) ? Math.max(0, Math.min(100, Math.round(v))) : 85;
+};
+
+/**
+ * Barra de SEMELHANÇA do remix: 100 % = o mais próximo do original (decalque com os personagens trocados);
+ * 0 % = o mais criativo (o original vira só inspiração). O MODO continua decidindo história e falas;
+ * a semelhança decide o visual (enquadramento, câmera, luz, cor), o ambiente, as ações e o som. Função pura.
+ */
+export function similarityText(sim: number): string {
+  const head = `SEMELHANÇA COM O ORIGINAL: ${sim}% (barra escolhida pelo usuário; 100% = o mais próximo do original, 0% = o mais criativo). `;
+  if (sim >= 85) return head + 'MUITO PRÓXIMO: copie da ANÁLISE DO ORIGINAL tudo que o pedido não muda — em CADA plano o mesmo enquadramento, ângulo, lente e movimento de câmera, a mesma posição e direção do olhar de cada personagem, a mesma luz (direção, dureza, chave, temperatura e cor), o mesmo look de cor e textura, o mesmo tipo de ambiente com a mesma arrumação e os mesmos objetos, os mesmos gestos e reações, o mesmo ritmo de fala e o mesmo som ambiente. É o mesmo vídeo com os personagens trocados.';
+  if (sim >= 60) return head + 'PRÓXIMO: mantenha do original o enquadramento e a câmera de cada plano, a luz, a cor, o tipo de ambiente, as ações principais e o som; pode variar detalhes de composição, de cenografia e de gestos.';
+  if (sim >= 35) return head + 'EQUILIBRADO: mantenha do original o tom, o clima de luz e cor, o tipo de ambiente, o ritmo e as ações que contam a história; enquadramentos, ângulos, movimentos de câmera, cenografia e gestos podem ser reinventados.';
+  if (sim >= 15) return head + 'LIVRE: o original é inspiração — mesmo gênero e mesma intensidade, mesma duração e mesmo ritmo de cortes; cenário, época, luz, cor, enquadramentos e situações podem ser novos e criativos (respeitando o pedido e o MODO).';
+  return head + 'MÁXIMA CRIATIVIDADE: do original ficam só o tema, o gênero, a intensidade, a duração e o número de planos (e o que o MODO exige); lugar, época, visual, câmera, luz e situações podem ser reinventados de forma ousada.';
 }
 
 /**
- * Fidelidade do remix ao ORIGINAL: o remix troca o que o pedido manda (personagens, nomes, aparência, universo…)
- * e conserva o resto — tom, clima, ambiente, conflito, desfecho. Sem isto o modelo "limpava" a história
- * (vendedora punida virava "treinamento de hospitalidade", com lição de moral e CTA que o original não tinha).
+ * Fidelidade do remix ao ORIGINAL (semelhança ≥ 35 %): o remix troca o que o pedido manda (personagens, nomes,
+ * aparência, universo…) e conserva o resto — tom, clima, ambiente, conflito, desfecho. Sem isto o modelo "limpava"
+ * a história (vendedora punida virava "treinamento de hospitalidade", com lição de moral e CTA que o original não tinha).
  */
-export const REMIX_FIDELITY = ' FIDELIDADE AO ORIGINAL (obrigatório em todos os modos): o vídeo de referência é a fonte da verdade. Mantenha o TOM (drama, humor, deboche, tensão, sensualidade), o CLIMA, o AMBIENTE e o tipo de lugar, a época, o nível de conflito e de agressividade, quem é o vilão e quem vence, e o DESFECHO com as mesmas consequências (demissão continua demissão, castigo continua castigo, vingança continua vingança). Mude SÓ o que o pedido do usuário pede (ex.: nomes, aparência e roupa dos personagens, espécie, cenário específico); tudo que o pedido não cita fica como no original. PROIBIDO "limpar" ou tornar politicamente correto: nada de suavizar insultos, preconceitos que os personagens demonstram, discussões ou vinganças; nada de transformar o vilão em arrependido, de dar segunda chance, perdão, treinamento ou abraço que o original não tem; nada de acrescentar lição de moral, mensagem edificante, narrador explicando, pedido de like/inscrição ou gancho de próximo episódio que o original não tem. Se o original termina seco, o remix termina seco.';
+export const REMIX_FIDELITY = ' FIDELIDADE AO ORIGINAL: o vídeo de referência é a fonte da verdade. Mantenha o TOM (drama, humor, deboche, tensão, sensualidade), o CLIMA, o AMBIENTE e o tipo de lugar, a época, o nível de conflito e de agressividade, quem é o vilão e quem vence, e o DESFECHO com as mesmas consequências (demissão continua demissão, castigo continua castigo, vingança continua vingança). Mude SÓ o que o pedido do usuário pede (ex.: nomes, aparência e roupa dos personagens, espécie, cenário específico) e o que a SEMELHANÇA libera; o resto fica como no original.';
+/** Vale em qualquer semelhança: criatividade não é sinônimo de suavizar. */
+export const REMIX_NO_SANITIZE = 'PROIBIDO "limpar" ou tornar politicamente correto (em qualquer semelhança, inclusive 0%): nada de suavizar insultos, preconceitos que os personagens demonstram, discussões ou vinganças; nada de transformar o vilão em arrependido, de dar segunda chance, perdão, treinamento ou abraço que o original não tem; nada de acrescentar lição de moral, mensagem edificante, narrador explicando, pedido de like/inscrição ou gancho de próximo episódio que o original não tem. Se o original termina seco, o remix termina seco.';
+
+/** Análise do original por janelas de 15 s (reference/analysis.md + medições) para as etapas do remix. */
+export function remixAnalysisText(p: Pick<Project, 'skillId' | 'refVideo'>, kind: string): string {
+  if (!/remix/i.test(p.skillId ?? '') || !p.refVideo?.file || !['script', 'scene_plan', 'review', 'asset_design', 'brief'].includes(kind)) return '';
+  const md = excerpt(analysisMdPath(p.refVideo.file), kind === 'scene_plan' ? 24000 : 12000);
+  const a = readAnalysis(p.refVideo.file);
+  if (!md && !a) return '';
+  return `ANÁLISE DO ORIGINAL A CADA 15 s (fotografia, câmera, ambiente, atuação e som — siga conforme a SEMELHANÇA):\n` +
+    (md ? md : '') + (a ? `\n\nMEDIÇÕES DO APP:\n${measuresText(a)}` : '');
+}
 
 /** Remix sem vídeo de referência medido não tem molde: a etapa para com instrução clara em vez de inventar uma história. */
 export function remixReferenceMissing(p: Pick<Project, 'skillId' | 'refVideo'>): string {

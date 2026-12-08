@@ -639,7 +639,7 @@ export async function runRoute(opts: RunOptions): Promise<{ ok: boolean; error?:
       ensureCutTimes(project);
       const shots = remixTargets(project.refVideo?.edit, Number(project.refVideo?.durationSec) || 0).map((t) => t.dur);
       if (shots?.length && list.length === shots.length) {
-        list = list.map((s, i) => (s.manualDuration ? s : { ...s, durationSec: shots[i], manualDuration: true }));
+        list = list.map((s, i) => (s.manualDuration ? s : { ...s, durationSec: shots[i], manualDuration: true, keepSpeech: true }));
         emit({ t: 'log', line: `remix: durações das ${shots.length} cenas = planos do original (${shots.map((x) => x.toFixed(1)).join(' · ')} s)` });
       } else if (shots?.length) emit({ t: 'log', line: `⚠ remix: ${list.length} cenas no plano × ${shots.length} planos no original — durações mantidas` });
     }
@@ -679,6 +679,7 @@ export async function runRoute(opts: RunOptions): Promise<{ ok: boolean; error?:
           ? Math.min(10, Math.max(Number(s.durationSec), Math.ceil(narration.split(/\s+/).filter(Boolean).length / 2.6)))
           : s.durationSec,
         manualDuration: s.manualDuration,
+        keepSpeech: (s as { keepSpeech?: boolean }).keepSpeech,
         subtitle: s.subtitle,
         effects: s.effects,
         variation: s.variation,

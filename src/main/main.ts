@@ -2574,7 +2574,7 @@ function registerIpc() {
     }));
   });
   h('project:refresh', (id: string) => projectRow(id));
-  h('project:create', async (input0: NewProjectInput & { remixMode?: Project['remixMode']; cloneEngine?: Project['cloneEngine']; refScriptFile?: string; refVideoFile?: string; refVideoUrl?: string; refScriptUse?: boolean; attachFiles?: string[]; thumbRef?: { file?: string; url?: string; note?: string } }) => {
+  h('project:create', async (input0: NewProjectInput & { remixMode?: Project['remixMode']; remixSimilarity?: number;cloneEngine?: Project['cloneEngine']; refScriptFile?: string; refVideoFile?: string; refVideoUrl?: string; refScriptUse?: boolean; attachFiles?: string[]; thumbRef?: { file?: string; url?: string; note?: string } }) => {
     /* clonar vídeo: o motor escolhido (Viggle 2 / MiniMax H3) decide a skill e a rota */
     const input = cloneEng.withCloneEngine(input0);
     assertSkillAndRoute(input);
@@ -2594,6 +2594,7 @@ function registerIpc() {
     /* remix: modo escolhido + o vídeo de referência também vira anexo (as falas são transcritas com tempos) */
     if (/remix/i.test(p.skillId ?? '')) {
       if (input.remixMode) p.remixMode = input.remixMode;
+      if (Number.isFinite(Number(input.remixSimilarity))) p.remixSimilarity = Math.max(0, Math.min(100, Math.round(Number(input.remixSimilarity))));
       if (input.refVideoFile && !(p.attachments ?? []).some((a) => a.kind === 'video')) {
         const [a] = attachments.addAttachments(p, projectDirOf(settings, p.id), [input.refVideoFile]);
         if (a) attachments.updateAttachment(p, a.file, { use: 'reference', note: 'vídeo original do remix (falas e ritmo)' });
