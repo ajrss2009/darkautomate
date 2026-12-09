@@ -70,7 +70,7 @@ export async function renderTelegramPage(c: TelegramCtx): Promise<void> {
     h('div', { class: 'pchips' }, h('span', { class: 'muted' }, 'Chats autorizados: '), ...(allowed.length ? allowed : [h('span', { class: 'muted' }, 'nenhum')])),
     h('details', {}, h('summary', {}, 'Comandos do bot'),
       h('pre', {}, ['/status — o que está rodando', '/projetos — últimos projetos', '/novo <ideia> — cria e roda um projeto', '/lote — uma ideia por linha (cria e roda em lote)',
-        '/storyboard <id> — manda o storyboard', '/aprovar <id> · /reprovar <id> — responde a aprovação pendente', 'lembre que … · esqueça … · memórias', 'qualquer outra mensagem — conversa com o assistente'].join('\n'))));
+        '/send — cria um projeto com uma configuração salva (💾 Config): escolha, mande a ideia, confirme ✅', '/storyboard <id> — manda o storyboard', '/aprovar <id> · /reprovar <id> — responde a aprovação pendente', 'lembre que … · esqueça … · memórias', 'qualquer outra mensagem — conversa com o assistente'].join('\n'))));
 
   /* ── conversa local ── */
   const log = h('div', { class: 'tg-chat', id: 'tg-chat' });

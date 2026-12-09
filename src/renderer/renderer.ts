@@ -1240,8 +1240,8 @@ async function renderNew() {
   const npFreeEngine = freeEngineSelect('np-free-engine', '');
   const profile = h('select', {}, ...[['default', 'Padrão da rota'], ['local', '100% local'], ['commercial', 'Comercial primeiro'], ['cheap', 'Barato']].map(([v, l]) => h('option', { value: v! }, l))) as HTMLSelectElement;
   const cfg = (await guard(() => forge.getSettings())) ?? undefined;
-  /* tempo máximo: valor padrão das Configurações; "Sem limite" = 0 (a produção roda até terminar) */
-  const defMax = Math.max(0, Math.round(cfg?.defaults?.maxProductionMin ?? 60));
+  /* tempo máximo: valor padrão das Configurações; sem padrão configurado = "Sem limite" marcado (a produção roda até terminar) */
+  const defMax = Math.max(0, Math.round(cfg?.defaults?.maxProductionMin ?? 0));
   const maxMin = h('input', { type: 'number', value: String(defMax || 60), min: '5', step: '5', id: 'np-maxmin', class: 'num' }) as HTMLInputElement;
   const noLimit = timeLimitToggle('np-nolimit', maxMin, defMax === 0);
   /* legendas da fala e ordem da produção: padrões das Configurações */

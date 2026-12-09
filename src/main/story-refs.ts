@@ -19,6 +19,8 @@ import { portraitFile } from './cast';
 import type { RefPicture } from './h3-ref2v';
 import { projectPeriod } from '../shared/period-style';
 import * as os from 'node:os';
+import { spawnSync } from 'node:child_process';
+import { resolveBin } from './ffmpeg';
 
 const IMG = /\.(png|jpe?g|webp)$/i;
 const norm = (t: string) => t.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
@@ -197,6 +199,19 @@ export function isComicPage(p: Pick<Project, 'aspect'>, file: string): boolean {
   return Math.abs(got - want) / want > 0.18;
 }
 
+/**
+ * Guia de composição do remix: o quadro do original reduzido a 12 px, ampliado e borrado, com só 25% da cor — ficam a posição
+ * e o tamanho de cada pessoa, o enquadramento, o ângulo e as manchas de luz e cor; somem rostos, cor de cabelo/pele e detalhes,
+ * que o H3 copiava por cima das folhas de personagem. Sem ffmpeg: nada de quadro (as folhas mandam).
+ */
+export function guideFrame(s: Pick<Settings, 'ffmpeg'>, frame: string): string | undefined {
+  const g = frame.replace(/\.jpg$/i, '.guide.jpg');
+  if (!fs.existsSync(g)) {
+    try { spawnSync(resolveBin(s.ffmpeg), ['-y', '-v', 'error', '-i', frame, '-vf', 'scale=12:-2:flags=area,scale=480:-2:flags=bicubic,gblur=sigma=18,hue=s=0.25', '-q:v', '4', g], { timeout: 20_000, windowsHide: true }); } catch { /* sem guia */ }
+  }
+  return fs.existsSync(g) ? g : undefined;
+}
+
 /** Painel de composição: arquivo anexado citado na cena (página da HQ / quadro do storyboard). */
 function panelFile(p: Project, projectDir: string, scene: Pick<Scene, 'panel' | 'userMedia'> & { id?: string }): string | undefined {
   const want = (scene.panel ?? scene.userMedia ?? '').trim();
@@ -324,7 +339,11 @@ export function ref2vPictures(s: Settings, p: Project, projectDir: string, scene
   if (pf && /[\\/]targets[\\/]p\d+\.jpg$/i.test(pf) && cast.some((ch) => isRealAnimal(ch.look) || lookSpecies(ch.look) !== 'human')) pf = undefined;
   /* página inteira da HQ (várias vinhetas, balões): só guia o roteiro/plano — no vídeo virava clones, flocos e balões */
   /* página da HQ como guia de composição VOLTA: no The Boss (05/12) ela ia junto e o resultado ficou bom */
-  if (pf && files.length < 9) { pictures.push({ role: 'panel', name: scene.panelNote ?? 'panel', retention: 'partially_preserved', ...(/[\\/]targets[\\/]p\d+\.jpg$/i.test(pf) ? { note: 'original-frame' } : {}) }); files.push(pf); }
+  /* quadro do ORIGINAL nítido: com 3 pessoas o H3 copiou os ROSTOS das atrizes do original em vez das folhas do elenco
+     (test-remix-3, s01). Vai um GUIA DESFOCADO: posições, distância, ângulo, luz e cor — sem rosto nenhum. */
+  const isOrig = !!pf && /[\\/]targets[\\/]p\d+\.jpg$/i.test(pf);
+  if (pf && isOrig) pf = guideFrame(s, pf);
+  if (pf && files.length < 9) { pictures.push({ role: 'panel', name: scene.panelNote ?? 'panel', retention: isOrig ? 'weak_reference' : 'partially_preserved', ...(isOrig ? { note: 'original-frame' } : {}) }); files.push(pf); }
   const wardrobe = cast.map((ch) => {
     const sw = sceneOutfit(scene, ch.name);
     if (sw) return `${ch.name} wears ${sw.replace(/\.$/, '')}`;

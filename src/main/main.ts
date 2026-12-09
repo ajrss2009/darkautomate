@@ -18,8 +18,9 @@ import { pathToFileURL } from 'node:url';
 import type { Binding, ChannelPlatform, EngineEvent, HarnessId, Project, Route, Settings, HarnessBinding, TelegramConfig } from '../shared/types';
 import * as myChannels from './channels';
 import * as myChannelPub from './channel-publish';
-import { TelegramBot, type TgRow } from './telegram';
-import { assistantReply, forgetMemory, listMemories, readHistory, saveMemory } from './assistant';
+import { TelegramBot, type AgentDeps, type StatusMsg, type TgRow } from './telegram';
+import { assistantReply, assistantTurn, forgetMemory, listMemories, readHistory, saveMemory } from './assistant';
+import { REMIX_SKILL, agentInstructions, editPatch, matchProject, milestoneCrossed, projectStatus, statusCaption } from './tg-agent';
 import { generateBrand as generateChannelBrand, renderBrandFiles, type BrandInput } from './channel-brand';
 import { CHANNEL_TYPES, THUMB_STYLES, channelType, parseChannelLink, recreateNote } from './channel-setup';
 import { analyticsLine, analyzeChannel } from './channel-analytics';
@@ -923,6 +924,98 @@ function quickProject(o: { name: string; idea: string; skillId?: string }): { id
   return { id: p.id, name: p.name };
 }
 
+/* ── ações do assistente pela conversa (Telegram) ── */
+
+/** Primeiro quadro de um clipe em JPG (cena sem imagem própria, ex.: MiniMax H3 direto em vídeo). */
+function frameOfClip(video: string, out: string): string | undefined {
+  try {
+    if (fs.existsSync(out) && fs.statSync(out).mtimeMs >= fs.statSync(video).mtimeMs) return out;
+    spawnSync(settings.ffmpeg, ['-y', '-v', 'error', '-ss', '0.5', '-i', video, '-frames:v', '1', '-vf', 'scale=720:-2', out], { timeout: 30_000, windowsHide: true });
+    return fs.existsSync(out) ? out : undefined;
+  } catch { return undefined; }
+}
+
+/** Situação de um projeto: percentual, cenas, etapa e a última cena criada (imagem + vídeo). */
+function tgStatusOf(id: string): StatusMsg {
+  const p = ops.readProject(settings, id);
+  const dir = projectDirOf(settings, id);
+  const lastRun = p.production?.runs?.[p.production.runs.length - 1];
+  const st = projectStatus(p, { running: running.has(id), progress: progressByProject.get(id) as { done?: number; total?: number; label?: string; etaMs?: number } | undefined,
+    finalFile: path.join(dir, 'out', 'final.mp4'), failed: !!lastRun && !lastRun.ok });
+  const image = st.last?.image ?? (st.last?.video ? frameOfClip(st.last.video, path.join(dir, 'scenes', st.last.id, 'telegram-ultima.jpg')) : undefined);
+  return { caption: statusCaption(p.name, id, st), image, video: st.last?.video };
+}
+
+async function tgFind(ref?: string): Promise<TgRow | undefined> { return matchProject((await projectsDigest()).rows, ref); }
+const notFound = (ref?: string) => (ref ? `Não achei o projeto "${ref}". Mande /projetos para ver a lista.` : 'Nenhum projeto ainda.');
+
+const tgAgent: AgentDeps = {
+  status: async (ref) => { const r = await tgFind(ref); return r ? tgStatusOf(r.id) : notFound(ref); },
+  create: async (a) => {
+    const has = (x?: string) => !!x && !!lib.getSkill(settings, x);
+    /* /send: a configuração salva manda na skill e na rota (e o resto dela entra em createProjectFull) — sem senha:
+       chaves cifradas ficam de fora e os provedores que já existem aqui continuam valendo */
+    const cfgProj = a.configId ? readProjectConfig(settings, a.configId).project : undefined;
+    const skillId = cfgProj?.skillId && has(cfgProj.skillId) ? cfgProj.skillId
+      : a.remixUrl ? REMIX_SKILL : [a.skillId, settings.telegram?.defaultSkill, settings.defaults?.newProjectSkill, DEFAULT_NEW_SKILL].find((x) => has(x)) ?? 'video-livre';
+    const skill = lib.getSkill(settings, skillId);
+    if (!skill) throw new Error(`skill "${skillId}" não encontrada`);
+    const routeId = cfgProj?.route?.id && lib.getAnyRoute(settings, cfgProj.route.id) ? cfgProj.route.id : skill.routeId ?? 'video-livre';
+    const p = await createProjectFull({
+      configId: a.configId,
+      name: a.name ?? a.idea.slice(0, 60), idea: a.idea, videoType: (cfgProj?.videoType ?? skill.appearance ?? 'custom') as Project['videoType'], skillId, routeId,
+      targetDurationSec: a.durationSec ? Math.round(a.durationSec) : undefined, aspect: a.aspect as Project['aspect'] | undefined,
+      maxProductionMin: a.maxMin ?? settings.defaults?.maxProductionMin ?? 0, refVideoUrl: a.remixUrl, remixSimilarity: a.similarity,
+    });
+    send({ t: 'telegram.changed' } as never);
+    void startRun(p.id).catch((e) => console.error(`[Telegram] ${p.id}: ${(e as Error).message}`));
+    return { id: p.id, name: p.name };
+  },
+  stop: async (ref) => {
+    const r = await tgFind(ref); if (!r) return notFound(ref);
+    const ac = running.get(r.id);
+    if (!ac) return `${r.name} não está rodando.`;
+    ac.abort(new Error('parado pelo Telegram'));
+    return `⏹ Parando ${r.name}. O que já foi gerado fica no cache: diga "continua o ${r.name}" para retomar.`;
+  },
+  resume: async (ref) => {
+    const r = await tgFind(ref); if (!r) return notFound(ref);
+    if (running.has(r.id)) return `${r.name} já está rodando. Pergunte "como está?" para ver o progresso.`;
+    void startRun(r.id).then((x) => { if (!x.ok && x.error) void tgBot?.broadcast(`⚠️ ${r.name}: ${x.error.slice(0, 300)}`); }).catch(() => {});
+    return `▶ Retomando ${r.name} (cenas prontas vêm do cache).`;
+  },
+  edit: async (ref, set) => {
+    const r = await tgFind(ref); if (!r) return notFound(ref);
+    const e = editPatch(set);
+    if (!e.changes.length) return `Nada para mudar${e.ignored.length ? ` (não sei editar: ${e.ignored.join(', ')})` : ''}.`;
+    if (running.has(r.id)) {
+      const others = Object.keys(e.patch).filter((k) => k !== 'maxProductionMin').length + (e.remixSimilarity !== undefined ? 1 : 0);
+      const live = 'maxProductionMin' in e.patch && liveLimits.get(r.id)?.(Number(e.patch.maxProductionMin));
+      if (live && !others) return `✏️ ${r.name}: ${e.changes.join(' · ')} (vale já nesta execução).`;
+      return `${r.name} está rodando${live ? ' (o tempo máximo já mudou)' : ''}. Para mudar o resto, diga "para o ${r.name}", peça a mudança e depois "continua".`;
+    }
+    if (Object.keys(e.patch).length) ops.updateProject(settings, r.id, e.patch as Parameters<typeof ops.updateProject>[2]);
+    if (e.remixSimilarity !== undefined) { const p = ops.readProject(settings, r.id); p.remixSimilarity = e.remixSimilarity; ops.saveProjectFile(settings, p); }
+    send({ t: 'telegram.changed' } as never);
+    return `✏️ ${r.name}: ${e.changes.join(' · ')}${e.ignored.length ? `\n(ignorado: ${e.ignored.join(', ')})` : ''}`;
+  },
+  skillName: (id) => (id ? lib.getSkill(settings, id)?.name : undefined),
+  configs: () => listProjectConfigs(settings).map((c) => {
+    let remix = false; try { remix = /remix/i.test(readProjectConfig(settings, c.id).project.skillId ?? ''); } catch { /* ilegível */ }
+    return { id: c.id, name: c.name, detail: c.skill ?? c.route, remix };
+  }),
+};
+
+/** Aviso de progresso no Telegram ao cruzar 25/50/75% das cenas. */
+function tgProgress(id: string, ev: { mode?: string; done: number; total: number }) {
+  if (!tgBot?.running || ev.mode !== 'scenes' || !ev.total) return;
+  const pct = Math.round((ev.done / ev.total) * 100);
+  const m = milestoneCrossed(tgMilestones.get(id) ?? 0, pct);
+  if (!m) return;
+  tgMilestones.set(id, m);
+  try { void tgBot.notifyProgress(tgStatusOf(id)).catch(() => {}); } catch { /* projeto ilegível */ }
+}
+
 function startTelegram(): void {
   if (!tgBot) {
     tgBot = new TelegramBot({
@@ -938,7 +1031,11 @@ function startTelegram(): void {
       },
       approve: (id, ok) => { const w = approvals.get(id); if (!w) return false; approvals.delete(id); w(ok); send({ t: 'telegram.approved', projectId: id, ok } as never); return true; },
       storyboardPng: (id) => storyboardPng(id),
-      assistant: async (conv, text) => assistantReply(settings, conv, text, { projects: (await projectsDigest()).text }),
+      assistant: async (conv, text) => assistantTurn(settings, conv, text, {
+        projects: (await projectsDigest()).text,
+        actions: agentInstructions(lib.listSkills(settings).map((k) => `${k.id}: ${k.name}`)),
+      }),
+      agent: tgAgent,
       log: (l) => { console.log(`[FilmForge] ${l}`); send({ t: 'telegram.log', line: l } as never); },
     });
   }
@@ -961,6 +1058,10 @@ const DEADLINE_GRACE_MIN = 10;
 
 /** execuções pausadas esperando o usuário (storyboard): projeto → resposta */
 const approvals = new Map<string, (ok: boolean) => void>();
+/** execução em andamento → muda o tempo máximo na hora (false = o prazo já passou) */
+const liveLimits = new Map<string, (min: number) => boolean>();
+/** último marco de progresso (25/50/75) avisado no Telegram por projeto */
+const tgMilestones = new Map<string, number>();
 
 /** Storyboard em imagem: out/storyboard.png (página de largura fixa fotografada sem janela). */
 async function storyboardPng(id: string): Promise<string> {
@@ -1022,6 +1123,7 @@ async function startRun(id: string, only?: Only, noCache = false): Promise<{ ok:
         break;
       case 'run.progress':
         progressByProject.set(id, { done: ev.done, total: ev.total, mode: ev.mode, etaMs: ev.etaMs, elapsedMs: ev.elapsedMs, label: ev.label, at: new Date().toISOString() });
+        tgProgress(id, ev);
         if (ev.done >= ev.total) persistLog();
         break;
     }
@@ -1034,19 +1136,35 @@ async function startRun(id: string, only?: Only, noCache = false): Promise<{ ok:
   /* indicador imediato: o `run.start` do motor só sai quando a rota começa e, antes disso (captura de links,
      transcrição dos anexos, pré-checagem), a execução podia passar minutos sem nenhum sinal na tela */
   emitEvent({ t: 'run.start', projectId: id });
-  const limitMin = project.maxProductionMin ?? 0;
+  let limitMin = project.maxProductionMin ?? 0;
   let timedOut = false;
-  const limitMsg = `tempo máximo de produção (${limitMin} min) atingido. O que já foi gerado fica em cache: execute de novo para continuar ou aumente o limite.`;
+  const limitMsg = () => `tempo máximo de produção (${limitMin} min) atingido. O que já foi gerado fica em cache: execute de novo para continuar ou aumente o limite.`;
   /* prazo: primeiro para de começar cenas novas; as que estão rodando têm uma folga para terminar e entrar no cache */
   let hardStop: ReturnType<typeof setTimeout> | undefined;
-  const deadline = limitMin > 0 ? setTimeout(() => {
-    timedOut = true;
-    emitEvent({ t: 'log', line: `tempo máximo (${limitMin} min) atingido: nenhuma cena nova começa; as em andamento têm até ${DEADLINE_GRACE_MIN} min para terminar` });
-    drain.abort(new Error(limitMsg));
-    hardStop = setTimeout(() => ac.abort(new Error(limitMsg)), DEADLINE_GRACE_MIN * 60_000);
-  }, limitMin * 60_000) : undefined;
-  if (limitMin > 0) emitEvent({ t: 'log', line: `tempo máximo desta execução: ${limitMin} min` });
+  let deadline: ReturnType<typeof setTimeout> | undefined;
   const t0 = Date.now();
+  /* (re)arma o prazo; mudar o limite DURANTE a execução (editor ou Telegram) vale na hora, contando do início */
+  const armDeadline = (min: number) => {
+    if (deadline) clearTimeout(deadline);
+    deadline = undefined;
+    limitMin = Math.max(0, Math.round(min));
+    if (timedOut || limitMin <= 0) return;
+    deadline = setTimeout(() => {
+      timedOut = true;
+      emitEvent({ t: 'log', line: `tempo máximo (${limitMin} min) atingido: nenhuma cena nova começa; as em andamento têm até ${DEADLINE_GRACE_MIN} min para terminar` });
+      drain.abort(new Error(limitMsg()));
+      hardStop = setTimeout(() => ac.abort(new Error(limitMsg())), DEADLINE_GRACE_MIN * 60_000);
+    }, Math.max(1000, limitMin * 60_000 - (Date.now() - t0)));
+  };
+  armDeadline(limitMin);
+  liveLimits.set(id, (min) => {
+    if (timedOut) return false;
+    project.maxProductionMin = min > 0 ? Math.round(min) : 0;
+    armDeadline(min);
+    emitEvent({ t: 'log', line: min > 0 ? `tempo máximo desta execução mudou para ${Math.round(min)} min` : 'tempo máximo desta execução: sem limite' });
+    return true;
+  });
+  if (limitMin > 0) emitEvent({ t: 'log', line: `tempo máximo desta execução: ${limitMin} min` });
   let res: { ok: boolean; error?: string } = { ok: false };
   try {
     /* aprovação na tela (storyboard): a execução espera a resposta; cancelar a execução conta como "não" */
@@ -1121,7 +1239,7 @@ async function startRun(id: string, only?: Only, noCache = false): Promise<{ ok:
         res = await runRoute({ project, route: runRouteEff, projectDir: projectDirOf(settings, id), signal: ac.signal, drain: drain.signal, only: { stepIds: fix.finalSteps }, noCache: false, deps });
       }
     }
-    if (timedOut) res = { ok: false, error: limitMsg };
+    if (timedOut) res = { ok: false, error: limitMsg() };
     /* STORYBOARD EM PNG na pasta do projeto: skill com storyboard (ou projeto com storyboard ligado) sempre deixa
        out/storyboard.png — o plano inteiro numa imagem, com tempos, descrição e a imagem de cada quadro. */
     try {
@@ -1138,6 +1256,8 @@ async function startRun(id: string, only?: Only, noCache = false): Promise<{ ok:
     if (deadline) clearTimeout(deadline);
     if (hardStop) clearTimeout(hardStop);
     running.delete(id);
+    liveLimits.delete(id);
+    tgMilestones.delete(id);
     persistLog();
     try { recordRun(settings, id, t0, Date.now(), res.ok); await ensureFirstFrame(settings, id); } catch { /* não bloqueia */ }
     /* pasta "publicar": vídeo com título sugestivo, thumbnail, título, descrição, tags e capítulos */
@@ -1246,6 +1366,69 @@ function finalizeSteps(p: Project, stepIds: string[], finalize: boolean): string
   /* mudou o estilo/modo/humor da música (e a trilha não foi escolhida à mão): o regerar final refaz a trilha também */
   if (finalize) { try { if (soundtrack.musicStale(path.join(projectDirOf(settings, p.id), 'out'), p)) for (const s of p.route?.steps ?? []) if (s.kind === 'music' && s.enabled && !s.scope?.startsWith('scene')) out.add(s.id); } catch { /* sem pasta */ } }
   return [...out];
+}
+
+/** Configuração completa salva de projeto (rota, vozes, legenda…) + os provedores que faltarem. */
+function applyProjectConfig(p: Project, cfg: ProjectConfig, password?: string) {
+  const m = mergeConfigProviders(settings, cfg, password);
+  if (m.added.length) { settings = m.settings; saveSettings(settings); }
+  Object.assign(p, configProjectFields(cfg));
+  return { added: m.added, missing: m.missing };
+}
+
+/** Cria um projeto completo (tela Novo projeto e Telegram): link do vídeo é baixado, remix exige o original, anexos, música, referências. */
+type CreateInput = NewProjectInput & { remixMode?: Project['remixMode']; remixSimilarity?: number;cloneEngine?: Project['cloneEngine']; refScriptFile?: string; refVideoFile?: string; refVideoUrl?: string; refScriptUse?: boolean; attachFiles?: string[]; thumbRef?: { file?: string; url?: string; note?: string } };
+async function createProjectFull(input0: CreateInput): Promise<Project> {
+  /* clonar vídeo: o motor escolhido (Viggle 2 / MiniMax H3) decide a skill e a rota */
+  const input = cloneEng.withCloneEngine(input0);
+  assertSkillAndRoute(input);
+  /* link colado no campo do vídeo de referência sem clicar em "Baixar": baixa agora (antes o link era ignorado e o
+     remix rodava sem o original — o modelo inventava outra história, "limpa") */
+  if (!input.refVideoFile && input.refVideoUrl?.trim()) {
+    const u = input.refVideoUrl.trim();
+    if (!/^https?:\/\/\S+$/i.test(u)) throw new Error(`link do vídeo de referência inválido: ${u}`);
+    input.refVideoFile = await downloadVideo(settings, u, path.join(app.getPath('userData'), 'downloads'), undefined, (l) => send({ t: 'log', projectId: '', line: l } as EngineEvent));
+  }
+  /* remix SEM vídeo original não tem o que seguir: recusa já na criação */
+  if (/remix/i.test(input.skillId ?? '') && !input.refVideoFile)
+    throw new Error('Remix precisa do vídeo original: escolha o arquivo em "Vídeo de referência" ou cole o link do vídeo (YouTube, TikTok, Instagram…).');
+  for (const f of [input.refScriptFile, input.refVideoFile]) if (f && !fs.existsSync(f)) throw new Error(`arquivo de referência não encontrado: ${f}`);
+  const p = createProject(settings, input);
+  if (input.attachFiles?.length) { attachments.addAttachments(p, projectDirOf(settings, p.id), input.attachFiles); ops.saveProjectFile(settings, p); }
+  /* remix: modo escolhido + o vídeo de referência também vira anexo (as falas são transcritas com tempos) */
+  if (/remix/i.test(p.skillId ?? '')) {
+    if (input.remixMode) p.remixMode = input.remixMode;
+    if (Number.isFinite(Number(input.remixSimilarity))) p.remixSimilarity = Math.max(0, Math.min(100, Math.round(Number(input.remixSimilarity))));
+    if (input.refVideoFile && !(p.attachments ?? []).some((a) => a.kind === 'video')) {
+      const [a] = attachments.addAttachments(p, projectDirOf(settings, p.id), [input.refVideoFile]);
+      if (a) attachments.updateAttachment(p, a.file, { use: 'reference', note: 'vídeo original do remix (falas e ritmo)' });
+    }
+    ops.saveProjectFile(settings, p);
+  }
+  /* música do projeto: arquivo = trilha; pasta = coletânea montada aqui (faixas em ordem, transições suaves) */
+  if (input.musicSource) { await applyMusicSource(p, input.musicSource, input.musicSegment); ops.saveProjectFile(settings, p); }
+  /* avatar reativo: pasta de poses (avatar_neutro.png, avatar_surpreso.png…) → assets/user/avatar */
+  /* configuração salva de projeto: rota (com provedores por etapa), vozes, legenda, efeitos… + provedores que faltarem */
+  if (input.configId) {
+    const r = applyProjectConfig(p, readProjectConfig(settings, input.configId), input.configPassword);
+    ops.saveProjectFile(settings, p);
+    if (r.missing.length) (p as Project & { warnings?: string[] }).warnings = [...((p as Project & { warnings?: string[] }).warnings ?? []), `configuração: falta ${r.missing.join('; ')}`];
+  }
+  if (input.avatarDir) { p.avatarPoses = importAvatarPoses(attachments.userDir(projectDirOf(settings, p.id)), input.avatarDir); ops.saveProjectFile(settings, p); }
+  /* thumbnail de referência (imagem ou link de vídeo): baixa, mede a paleta e anexa; o prompt da thumbnail segue ela */
+  if (input.thumbRef?.file || input.thumbRef?.url) {
+    try { await prepareThumbRef(settings, p, projectDirOf(settings, p.id), input.thumbRef, AbortSignal.timeout(90_000)); ops.saveProjectFile(settings, p); }
+    catch (e) { send({ t: 'log', line: `⚠ thumbnail de referência: ${(e as Error).message}` } as EngineEvent); (p as Project & { warnings?: string[] }).warnings = [`thumbnail de referência: ${(e as Error).message}`]; }
+  }
+  /* thumbnail com modelo de imagem: geradores que recebem a imagem do modelo vão primeiro na etapa de thumbnail */
+  if (p.route && thumbStyleImage(settings, p)) { p.route = preferStyleBindings(p.route); ops.saveProjectFile(settings, p); }
+  if (input.refScriptFile || input.refVideoFile) {
+    await prepareReferences(settings, p, projectDirOf(settings, p.id), { scriptFile: input.refScriptFile, videoFile: input.refVideoFile }, toolsDir(), AbortSignal.timeout(20 * 60_000));
+    /* roteiro importado = O roteiro do vídeo (não só modelo de estilo) */
+    if (p.refScript && input.refScriptUse) p.refScript.useAsScript = true;
+    ops.saveProjectFile(settings, p);
+  }
+  return p;
 }
 
 function registerIpc() {
@@ -2468,12 +2651,6 @@ function registerIpc() {
     return { file: r.filePaths[0], secrets: b.secrets, providers: settings.providers.length };
   });
   /* ── configuração COMPLETA do projeto (rota com provedores por etapa, vozes, legenda, efeitos…) + os provedores que usa ── */
-  const applyProjectConfig = (p: Project, cfg: ProjectConfig, password?: string) => {
-    const m = mergeConfigProviders(settings, cfg, password);
-    if (m.added.length) { settings = m.settings; saveSettings(settings); }
-    Object.assign(p, configProjectFields(cfg));
-    return { added: m.added, missing: m.missing };
-  };
   h('projcfg:save', async (id: string, o: { name?: string; password?: string; toFile?: boolean } = {}) => {
     const p = ops.readProject(settings, id);
     const cfg = saveProjectConfig(settings, exportProjectConfig(settings, p, { name: o.name, password: o.password || undefined }));
@@ -2574,58 +2751,7 @@ function registerIpc() {
     }));
   });
   h('project:refresh', (id: string) => projectRow(id));
-  h('project:create', async (input0: NewProjectInput & { remixMode?: Project['remixMode']; remixSimilarity?: number;cloneEngine?: Project['cloneEngine']; refScriptFile?: string; refVideoFile?: string; refVideoUrl?: string; refScriptUse?: boolean; attachFiles?: string[]; thumbRef?: { file?: string; url?: string; note?: string } }) => {
-    /* clonar vídeo: o motor escolhido (Viggle 2 / MiniMax H3) decide a skill e a rota */
-    const input = cloneEng.withCloneEngine(input0);
-    assertSkillAndRoute(input);
-    /* link colado no campo do vídeo de referência sem clicar em "Baixar": baixa agora (antes o link era ignorado e o
-       remix rodava sem o original — o modelo inventava outra história, "limpa") */
-    if (!input.refVideoFile && input.refVideoUrl?.trim()) {
-      const u = input.refVideoUrl.trim();
-      if (!/^https?:\/\/\S+$/i.test(u)) throw new Error(`link do vídeo de referência inválido: ${u}`);
-      input.refVideoFile = await downloadVideo(settings, u, path.join(app.getPath('userData'), 'downloads'), undefined, (l) => send({ t: 'log', projectId: '', line: l } as EngineEvent));
-    }
-    /* remix SEM vídeo original não tem o que seguir: recusa já na criação */
-    if (/remix/i.test(input.skillId ?? '') && !input.refVideoFile)
-      throw new Error('Remix precisa do vídeo original: escolha o arquivo em "Vídeo de referência" ou cole o link do vídeo (YouTube, TikTok, Instagram…).');
-    for (const f of [input.refScriptFile, input.refVideoFile]) if (f && !fs.existsSync(f)) throw new Error(`arquivo de referência não encontrado: ${f}`);
-    const p = createProject(settings, input);
-    if (input.attachFiles?.length) { attachments.addAttachments(p, projectDirOf(settings, p.id), input.attachFiles); ops.saveProjectFile(settings, p); }
-    /* remix: modo escolhido + o vídeo de referência também vira anexo (as falas são transcritas com tempos) */
-    if (/remix/i.test(p.skillId ?? '')) {
-      if (input.remixMode) p.remixMode = input.remixMode;
-      if (Number.isFinite(Number(input.remixSimilarity))) p.remixSimilarity = Math.max(0, Math.min(100, Math.round(Number(input.remixSimilarity))));
-      if (input.refVideoFile && !(p.attachments ?? []).some((a) => a.kind === 'video')) {
-        const [a] = attachments.addAttachments(p, projectDirOf(settings, p.id), [input.refVideoFile]);
-        if (a) attachments.updateAttachment(p, a.file, { use: 'reference', note: 'vídeo original do remix (falas e ritmo)' });
-      }
-      ops.saveProjectFile(settings, p);
-    }
-    /* música do projeto: arquivo = trilha; pasta = coletânea montada aqui (faixas em ordem, transições suaves) */
-    if (input.musicSource) { await applyMusicSource(p, input.musicSource, input.musicSegment); ops.saveProjectFile(settings, p); }
-    /* avatar reativo: pasta de poses (avatar_neutro.png, avatar_surpreso.png…) → assets/user/avatar */
-    /* configuração salva de projeto: rota (com provedores por etapa), vozes, legenda, efeitos… + provedores que faltarem */
-    if (input.configId) {
-      const r = applyProjectConfig(p, readProjectConfig(settings, input.configId), input.configPassword);
-      ops.saveProjectFile(settings, p);
-      if (r.missing.length) (p as Project & { warnings?: string[] }).warnings = [...((p as Project & { warnings?: string[] }).warnings ?? []), `configuração: falta ${r.missing.join('; ')}`];
-    }
-    if (input.avatarDir) { p.avatarPoses = importAvatarPoses(attachments.userDir(projectDirOf(settings, p.id)), input.avatarDir); ops.saveProjectFile(settings, p); }
-    /* thumbnail de referência (imagem ou link de vídeo): baixa, mede a paleta e anexa; o prompt da thumbnail segue ela */
-    if (input.thumbRef?.file || input.thumbRef?.url) {
-      try { await prepareThumbRef(settings, p, projectDirOf(settings, p.id), input.thumbRef, AbortSignal.timeout(90_000)); ops.saveProjectFile(settings, p); }
-      catch (e) { send({ t: 'log', line: `⚠ thumbnail de referência: ${(e as Error).message}` } as EngineEvent); (p as Project & { warnings?: string[] }).warnings = [`thumbnail de referência: ${(e as Error).message}`]; }
-    }
-    /* thumbnail com modelo de imagem: geradores que recebem a imagem do modelo vão primeiro na etapa de thumbnail */
-    if (p.route && thumbStyleImage(settings, p)) { p.route = preferStyleBindings(p.route); ops.saveProjectFile(settings, p); }
-    if (input.refScriptFile || input.refVideoFile) {
-      await prepareReferences(settings, p, projectDirOf(settings, p.id), { scriptFile: input.refScriptFile, videoFile: input.refVideoFile }, toolsDir(), AbortSignal.timeout(20 * 60_000));
-      /* roteiro importado = O roteiro do vídeo (não só modelo de estilo) */
-      if (p.refScript && input.refScriptUse) p.refScript.useAsScript = true;
-      ops.saveProjectFile(settings, p);
-    }
-    return p;
-  });
+  h('project:create', (input0: CreateInput) => createProjectFull(input0));
   h('projects:root', () => { fs.mkdirSync(projectsDir(settings), { recursive: true }); return projectsDir(settings); });
   h('projects:open-root', () => { fs.mkdirSync(projectsDir(settings), { recursive: true }); return shell.openPath(projectsDir(settings)); });
   h('project:get', (id: string) => ops.readProject(settings, id));
@@ -2645,6 +2771,9 @@ function registerIpc() {
     return p.productClip ?? null;
   });
   h('project:update', (id: string, patch: Parameters<typeof ops.updateProject>[2]) => {
+    /* em execução: o TEMPO MÁXIMO muda na hora (a execução regrava o projeto com ele); o resto espera terminar */
+    if (running.has(id) && patch && 'maxProductionMin' in patch && liveLimits.get(id)?.(Number(patch.maxProductionMin) || 0))
+      return { ...ops.readProject(settings, id), maxProductionMin: Number(patch.maxProductionMin) || 0 };
     idle(id);
     /* mudou estilo/modo/trilha por código: a trilha da ROTA fica desatualizada (a escolhida à mão não) — o próximo "regerar final" refaz a música */
     if (patch && ('musicStyle' in patch || 'musicMode' in patch || 'codeMusic' in patch)) {

@@ -112,13 +112,30 @@ const RET_TEXT: Record<RefRetention, string> = {
 function pictureClause(p: RefPicture, i: number): string {
   const tag = `<Picture ${i + 1}>`;
   /* remix: quadro do vídeo original — só composição; quem aparece nele vira o elenco do remix (nunca copiar rosto/corpo) */
-  if (p.role === 'panel' && p.note === 'original-frame') return `${tag} is a frame of the ORIGINAL video used only as a ${RET_TEXT[p.retention]} composition guide for camera angle, framing, distance, character positions and blocking; every person or animal in it is REPLACED by the cast described here, never copy their faces, bodies, species or clothes, and never add the extra people from it`;
+  if (p.role === 'panel' && p.note === 'original-frame') return `${tag} is a blurred layout of the ORIGINAL shot, a ${RET_TEXT[p.retention]} used only for camera angle, framing, distance, where each figure stands and the light and color layout; faces, hair, bodies and clothes come only from the character pictures`;
   if (p.role === 'panel') return `${tag} is a storyboard/comic panel used only as a ${RET_TEXT[p.retention]} composition guide for camera framing, pose and blocking, never as a character or environment identity source`;
   /* sem o nome do item (em português ele aparecia escrito no objeto, ex.: 'Caderno de anotações e caneta') */
   if (p.role === 'location') return `${tag} is the environment of the scene (${RET_TEXT[p.retention]}: ${p.note ?? 'architecture, set dressing, light and palette'})`;
   if (p.role === 'prop') return `${tag} is a story object (${RET_TEXT[p.retention]}: ${p.note ?? 'shape, material and color; no writing on it'})`;
   if (p.role === 'first_frame' || p.role === 'last_frame') return `${tag} is the ${p.role === 'first_frame' ? 'opening' : 'closing'} frame (${RET_TEXT[p.retention]})`;
   return `${tag} is ${p.name} (${RET_TEXT[p.retention]}: ${p.note ?? 'face, head, skin or fur, body and outfit'})`;
+}
+
+/** A cena pede fala PARA a câmera (vlog, quebra da quarta parede)? Só então quem fala olha para a lente. */
+export const LENS = /\b(?:speaks?|speaking|talks?|talking|says?|addresses|addressing|looks?|looking|stares?|staring|glances?)\b[^.]{0,30}\b(?:into|at|to) (?:the )?(?:camera|lens|viewer|audience)\b|fourth wall|to-camera|piece to camera|direct address/i;
+
+/** "facing forward"/"facing the camera" no plano virava olhar para a lente: vira três quartos (função pura). */
+export const unfront = (a: string): string =>
+  a.replace(/\b(?:facing|faces|looking|looks)\s+(?:straight\s+)?(?:forward|front|ahead|frontally|(?:the\s+)?camera)(?:\s+and\s+slightly\s+(left|right))?/gi, (_m, side: string | undefined) => `in three-quarter view${side ? ` turned ${side}` : ''}`);
+
+/** Olhar de quem fala: nunca para a lente; para quem escuta. Quem mais está no quadro olha para quem fala (função pura). */
+export function gazeLine(speaker: string, castNames: string[], action: string): string {
+  const me = speaker.trim().toUpperCase();
+  const side = /(?:facing|off-screen|toward|towards|looks?|looking|turned|to the)\s+(left|right)\b/i.exec(action)?.[1]?.toLowerCase()
+    ?? (/\b(?:on|at|in) the (?:center-)?left\b/i.test(action) ? 'right' : /\b(?:on|at|in) the (?:center-)?right\b/i.test(action) ? 'left' : undefined);
+  const others = castNames.filter((n) => n !== me && new RegExp(`\\b${n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i').test(action));
+  return `${speaker} never looks into the camera lens: ${speaker}'s eyes stay on the person ${speaker} is talking to${side ? `, looking ${side}` : ''}` +
+    (others.length ? `, and ${others.join(' and ')} ${others.length > 1 ? 'look' : 'looks'} at ${speaker}, not at the camera.` : '.');
 }
 
 const CUT_PHRASES = ['the camera cuts to', 'the shot cuts to', 'the camera cuts to', 'the shot switches to'];
@@ -190,7 +207,8 @@ export function buildRef2vPrompt(spec: H3SceneSpec): string {
       const how = s.transition && /dissolve|fade|wipe/i.test(s.transition) ? `the shot transitions with a ${flat(s.transition)} to` : CUT_PHRASES[i % CUT_PHRASES.length];
       bits.push(`[Shot ${i + 1}] At ${h3Clock(times[i]!)}, ${how} ${frame || 'a new angle'}.`);
     }
-    if (s.action) bits.push(sentence(s.action));
+    const talksToLens = LENS.test(`${s.action ?? ''} ${s.framing ?? ''}`);
+    if (s.action) bits.push(sentence(talksToLens ? s.action : unfront(s.action)));
     /* OLHAR: sem direção escrita, o H3 punha quem fala de frente para a câmera (retratos de estúdio são frontais).
        Eixo fixo: 1º personagem à esquerda olhando para a direita; o outro à direita olhando para a esquerda. */
     {
@@ -203,6 +221,10 @@ export function buildRef2vPrompt(spec: H3SceneSpec): string {
           bits.push(`${s.speaker} is in three-quarter profile facing ${left ? 'right' : 'left'}, talking to someone just off-screen ${left ? 'right' : 'left'} with eyes on them.`);
         }
       }
+      /* NUNCA PARA A LENTE (só se a cena pedir): quem fala olha para quem escuta — no quadro ou fora dele — e quem escuta
+         olha para quem fala. Antes a regra só valia com 2+ retratos: sozinha no quadro, a EVELYN falava para a câmera
+         (test-remix-3, s02), e "facing forward" no plano levava a CLAIRE a encarar a lente (s03). */
+      if (s.speaker && !s.offscreen && !talksToLens) bits.push(gazeLine(s.speaker, castNames, s.action ?? ''));
     }
     if (s.line && s.speaker) {
       const first = !ids.has(s.speaker.trim().toUpperCase());

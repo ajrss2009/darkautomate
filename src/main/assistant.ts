@@ -3,6 +3,7 @@ import * as path from 'node:path';
 import type { Settings } from '../shared/types';
 import { resolveHarness, runHarness } from './harness';
 import { recordQuiet } from './db';
+import { parseAction, type AgentAction } from './tg-agent';
 
 /**
  * ASSISTENTE COM MEMÓRIA: conversa com o usuário (na aba Telegram do app e pelo bot do Telegram), lembra do que
@@ -76,6 +77,8 @@ export function forgetIntent(text: string): string | undefined {
 export interface AssistantContext {
   /** resumo dos projetos (nome, status, progresso) para o assistente responder sobre eles */
   projects: string;
+  /** instruções das ações (Telegram): com elas o assistente pode criar, consultar, parar, retomar e editar projetos */
+  actions?: string;
 }
 
 /** Pedido ao modelo: papel, memórias, estado dos projetos, histórico e a mensagem. Função pura. */
@@ -83,8 +86,10 @@ export function assistantPrompt(memories: AssistantMemory[], ctx: AssistantConte
   return [
     'Você é o assistente do Dark Automate (estúdio de vídeo por IA). Responda em português do Brasil, curto e direto, como numa conversa de chat.',
     'Você conhece os projetos do usuário (lista abaixo) e o que ele pediu para você lembrar (memórias). Use as memórias como preferências dele.',
-    'Você NÃO executa ações sozinho: quando o usuário quiser criar ou rodar projetos, diga o comando certo:',
-    '/novo <ideia> (cria e roda 1 projeto) · /lote (uma ideia por linha) · /status · /projetos · /storyboard <id> · lembre que <algo> · esqueça <nome>.',
+    ...(ctx.actions ? [ctx.actions] : [
+      'Você NÃO executa ações sozinho: quando o usuário quiser criar ou rodar projetos, diga o comando certo:',
+      '/novo <ideia> (cria e roda 1 projeto) · /lote (uma ideia por linha) · /status · /projetos · /storyboard <id> · lembre que <algo> · esqueça <nome>.',
+    ]),
     'Nunca invente status, números ou arquivos: use só o que está abaixo.',
     '',
     `## Memórias (${memories.length})`,
@@ -106,8 +111,14 @@ export function assistantPrompt(memories: AssistantMemory[], ctx: AssistantConte
  * assistente (padrão: antigravity) com memórias + projetos + histórico. O par pergunta/resposta entra no histórico.
  */
 export async function assistantReply(s: Settings, conv: string, text: string, ctx: AssistantContext, signal?: AbortSignal): Promise<string> {
+  return (await assistantTurn(s, conv, text, ctx, signal)).text;
+}
+
+/** Como assistantReply, mas devolve também a AÇÃO pedida (quando ctx.actions está ligado). */
+export async function assistantTurn(s: Settings, conv: string, text: string, ctx: AssistantContext, signal?: AbortSignal): Promise<{ text: string; action?: AgentAction }> {
   const at = new Date().toISOString();
   let reply: string;
+  let action: AgentAction | undefined;
   const rem = rememberIntent(text), fgt = forgetIntent(text);
   if (rem) { const m = saveMemory(s, { content: rem }); reply = `Anotado (memória "${m.name}").`; }
   else if (fgt) reply = forgetMemory(s, fgt) ? `Esqueci "${fgt}".` : `Não achei a memória "${fgt}". Diga "memórias" para ver a lista.`;
@@ -120,9 +131,10 @@ export async function assistantReply(s: Settings, conv: string, text: string, ct
     const dir = path.join(s.workspace, 'assistant');
     fs.mkdirSync(dir, { recursive: true });
     const r = await runHarness(hc, { cwd: dir, prompt: assistantPrompt(listMemories(s), ctx, readHistory(s, conv), text), model, signal: signal ?? new AbortController().signal, timeoutSec: 180 });
-    reply = (r.stdout || '').replace(/\r/g, '').split('\n').filter((l) => !/^\s*\[stderr\]|^>\s*build|^\s*$/.test(l)).join('\n').trim().slice(0, 3500)
-      || `Não consegui responder agora${r.stderr ? ` (${r.stderr.trim().split('\n').pop()?.slice(0, 120)})` : ''}.`;
+    reply = (r.stdout || '').replace(/\r/g, '').split('\n').filter((l) => !/^\s*\[stderr\]|^>\s*build|^\s*$/.test(l)).join('\n').trim().slice(0, 3500);
+    if (ctx.actions && reply) { const pa = parseAction(reply); action = pa.action; reply = pa.text || (action ? 'Certo.' : reply); }
+    reply ||= `Não consegui responder agora${r.stderr ? ` (${r.stderr.trim().split('\n').pop()?.slice(0, 120)})` : ''}.`;
   }
-  appendHistory(s, conv, [{ role: 'user', text, at }, { role: 'assistant', text: reply, at: new Date().toISOString() }]);
-  return reply;
+  appendHistory(s, conv, [{ role: 'user', text, at }, { role: 'assistant', text: action ? `${reply}\n[ação: ${JSON.stringify(action)}]` : reply, at: new Date().toISOString() }]);
+  return { text: reply, action };
 }

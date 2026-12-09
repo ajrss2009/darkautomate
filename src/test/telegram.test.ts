@@ -5,8 +5,9 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import type { TelegramConfig } from '../shared/types';
 import { createProject, defaultSettings } from '../main/settings';
-import { TelegramBot, batchLines, parseCommand, type TelegramDeps } from '../main/telegram';
+import { TelegramBot, batchLines, parseCommand, sendRequest, type TelegramDeps } from '../main/telegram';
 import { assistantPrompt, assistantReply, forgetIntent, forgetMemory, listMemories, readHistory, rememberIntent, saveMemory } from '../main/assistant';
+import { agentInstructions, bar, editPatch, matchProject, milestoneCrossed, parseAction, projectStatus, statusCaption } from '../main/tg-agent';
 import { expandTargets } from '../main/channel-publish';
 import { socialCaption } from '../main/social-upload';
 import { editParamsFromRef, editRhythm, measureEditRhythm, parseCutTimes, rhythmText } from '../main/references';
@@ -81,6 +82,134 @@ async function main() {
   await bot.notifyRun({ id: 'p1', name: 'Marte', ok: false, error: 'falhou X' });
   assert.equal(calls.length, before, 'bot parado não avisa');
   console.log('✓ telegram: comandos, allowlist, lote, aprovação por botão e assistente');
+
+  /* ── ASSISTENTE QUE AGE: ação no fim da resposta do modelo ── */
+  const pa = parseAction('Vou criar um vídeo sobre Marte.\n```acao\n{"action":"create","idea":"Marte em 60 s","durationSec":60,"aspect":"9:16"}\n```');
+  assert.equal(pa.text, 'Vou criar um vídeo sobre Marte.');
+  assert.deepEqual(pa.action, { action: 'create', idea: 'Marte em 60 s', name: undefined, skillId: undefined, durationSec: 60, aspect: '9:16', remixUrl: undefined, similarity: undefined, maxMin: undefined });
+  assert.equal(parseAction('Só conversa, sem ação.').action, undefined);
+  assert.deepEqual(parseAction('ok {"action":"status","project":"p1"}').action, { action: 'status', project: 'p1' });
+  assert.equal(parseAction('```acao\n{"action":"create","remixUrl":"javascript:x"}\n```').action, undefined, 'link inválido não vira remix');
+  assert.equal((parseAction('```json\n{"action":"create","remixUrl":"https://youtu.be/x","similarity":140}\n```').action as { similarity?: number }).similarity, 100);
+  assert.equal(parseAction('```acao\n{"action":"stop"}\n```').action, undefined, 'parar sem projeto não vale');
+  const prow = [{ id: 'a-ex-entrou-no-supermercado-1a2b3c', name: 'A ex entrou no supermercado', status: 'rodando' }, { id: 'marte-9f9f9f', name: 'Vídeo sobre Marte', status: 'pronto' }];
+  assert.equal(matchProject(prow, 'marte')?.id, 'marte-9f9f9f');
+  assert.equal(matchProject(prow, 'supermercado')?.id, prow[0]!.id);
+  assert.equal(matchProject(prow, '9f9f9f')?.id, 'marte-9f9f9f');
+  assert.equal(matchProject(prow)?.id, prow[0]!.id, 'sem referência = o que está rodando');
+  assert.equal(matchProject(prow, 'Júpiter'), undefined);
+  const ep = editPatch({ maxProductionMin: 0, targetDurationSec: '90', aspect: '7:3', cor: 'azul', remixSimilarity: 70 });
+  assert.deepEqual(ep.patch, { maxProductionMin: 0, targetDurationSec: 90 });
+  assert.equal(ep.remixSimilarity, 70);
+  assert.deepEqual(ep.ignored, ['aspect', 'cor']);
+  assert.match(ep.changes.join(' '), /sem limite/);
+  assert.equal(milestoneCrossed(0, 30), 25);
+  assert.equal(milestoneCrossed(25, 49), undefined);
+  assert.equal(milestoneCrossed(25, 80), 75, 'pulo grande avisa só o marco mais alto');
+  assert.equal(bar(40), '▓▓▓▓░░░░░░ 40%');
+  assert.match(agentInstructions(['sk: Skill X']), /"action":"create"[\s\S]*Skills: sk: Skill X/);
+
+  /* situação: última cena = arquivo mais novo; percentual = progresso da execução quando roda */
+  const sdir = fs.mkdtempSync(path.join(os.tmpdir(), 'forge-tgst-'));
+  const mk = (n: string, ago: number) => { const f = path.join(sdir, n); fs.writeFileSync(f, 'x'); const t = (Date.now() - ago) / 1000; fs.utimesSync(f, t, t); return f; };
+  const v1 = mk('s1.mp4', 9000), v2 = mk('s2.mp4', 1000), i2 = mk('s2.png', 2000);
+  const sc = (id: string, a: Record<string, string[]>) => ({ id, artifacts: a }) as never;
+  const stP = { scenes: [sc('s01', { video: [v1] }), sc('s02', { video: [v2], image: [i2] }), sc('s03', {})] };
+  const st1 = projectStatus(stP, { running: true, progress: { done: 3, total: 5, label: 'cenas', etaMs: 240_000 } });
+  assert.equal(st1.percent, 60); assert.equal(st1.scenesDone, 2); assert.equal(st1.scenesTotal, 3);
+  assert.equal(st1.last?.id, 's02'); assert.equal(st1.last?.video, v2); assert.equal(st1.last?.image, i2); assert.equal(st1.etaMin, 4);
+  const st2 = projectStatus(stP, { running: false });
+  assert.equal(st2.percent, 67); assert.equal(st2.state, 'parado');
+  assert.match(statusCaption('Marte', 'p1', st1), /▓▓▓▓▓▓░░░░ 60%[\s\S]*2\/3[\s\S]*~4 min[\s\S]*Última cena criada: 2 \(s02\)/);
+
+  /* bot: pedido em conversa → resumo com ✅/❌ → só cria no ✅; situação manda imagem + vídeo */
+  const madeA: string[] = []; const stopped: string[] = []; const edits: Array<Record<string, unknown>> = [];
+  let nextAction: unknown;
+  const bot2 = new TelegramBot({
+    ...deps,
+    assistant: async () => ({ text: 'Certo!', action: nextAction as never }),
+    agent: {
+      status: async () => ({ caption: '📊 Marte 60%', image: i2, video: v2 }),
+      create: async (a) => { madeA.push(a.idea); return { id: 'n1', name: a.name ?? a.idea }; },
+      stop: async (r) => { stopped.push(r); return `parando ${r}`; },
+      resume: async (r) => `retomando ${r}`,
+      edit: async (_r, set) => { edits.push(set); return 'editado'; },
+    },
+  });
+  const methods = () => calls.map((c) => c.method);
+  nextAction = { action: 'create', idea: 'vulcões', name: 'Vulcões' };
+  await bot2.handle(msg(10, 'cria um vídeo sobre vulcões'));
+  const ask = calls[calls.length - 1]!.body as { text: string; reply_markup?: { inline_keyboard: Array<Array<{ callback_data: string }>> } };
+  assert.match(ask.text, /Criar projeto\?[\s\S]*Vulcões/);
+  assert.equal(madeA.length, 0, 'não cria antes do ✅');
+  const tok = ask.reply_markup!.inline_keyboard[0]![0]!.callback_data;
+  assert.match(tok, /^mk:/);
+  await bot2.handle({ update_id: 20, callback_query: { id: 'c1', data: tok, message: { chat: { id: 10 }, message_id: 7 } } });
+  assert.deepEqual(madeA, ['vulcões']);
+  assert.match(last(), /Criado e em produção: Vulcões/);
+  await bot2.handle({ update_id: 21, callback_query: { id: 'c2', data: tok, message: { chat: { id: 10 }, message_id: 7 } } });
+  assert.equal(madeA.length, 1, 'o mesmo ✅ não cria duas vezes');
+  nextAction = { action: 'create', idea: 'outra' };
+  await bot2.handle(msg(10, 'cria outra'));
+  const tok2 = (calls[calls.length - 1]!.body as { reply_markup: { inline_keyboard: Array<Array<{ callback_data: string }>> } }).reply_markup.inline_keyboard[0]![1]!.callback_data;
+  await bot2.handle({ update_id: 22, callback_query: { id: 'c3', data: tok2, message: { chat: { id: 10 }, message_id: 8 } } });
+  assert.equal(madeA.length, 1); assert.match(last(), /Cancelado/);
+  const n0 = calls.length;
+  nextAction = { action: 'status', project: 'p1' };
+  await bot2.handle(msg(10, 'como está o Marte?'));
+  assert.deepEqual(methods().slice(n0).filter((m) => m !== 'sendChatAction'), ['sendMessage', 'sendPhoto', 'sendVideo']);
+  nextAction = { action: 'stop', project: 'p1' };
+  await bot2.handle(msg(10, 'para o Marte'));
+  assert.deepEqual(stopped, ['p1']); assert.equal(last(), 'parando p1');
+  nextAction = { action: 'edit', project: 'p1', set: { maxProductionMin: 0 } };
+  await bot2.handle(msg(10, 'tira o limite do Marte'));
+  assert.deepEqual(edits, [{ maxProductionMin: 0 }]);
+  const n1 = calls.length;
+  await bot2.handle(msg(10, '/status Marte'));
+  assert.deepEqual(methods().slice(n1), ['sendPhoto', 'sendVideo']);
+  fs.rmSync(sdir, { recursive: true, force: true });
+  console.log('✓ assistente que age: criar com ✅, situação com imagem + vídeo da última cena, parar, editar');
+
+  /* ── /send: configuração salva (💾 Config) + ideia → ✅ → projeto com aquela configuração ── */
+  assert.deepEqual(sendRequest('faz com o marido traindo https://youtu.be/abc', { id: 'r', name: 'Remix', remix: true }),
+    { action: 'create', idea: 'faz com o marido traindo', name: 'faz com o marido traindo', remixUrl: 'https://youtu.be/abc', configId: 'r', configName: 'Remix' });
+  assert.equal(sendRequest('https://youtu.be/abc', { id: 'r', name: 'Remix', remix: true }).idea, 'remix do vídeo original, mudando os personagens');
+  assert.equal(sendRequest('veja https://x.com/a', { id: 'c', name: 'Doc' }).remixUrl, undefined, 'config normal: o link fica na ideia');
+  const madeC: Array<Record<string, unknown>> = [];
+  const bot3 = new TelegramBot({
+    ...deps,
+    agent: {
+      status: async () => 'x', stop: async () => 'x', resume: async () => 'x', edit: async () => 'x',
+      create: async (a) => { madeC.push(a as never); return { id: 'c1', name: a.name ?? a.idea }; },
+      configs: () => [{ id: 'cfg-doc', name: 'Documentário escuro', detail: 'Doc' }, { id: 'cfg-remix', name: 'Remix novela', remix: true }],
+    },
+  });
+  const kb = () => (calls[calls.length - 1]!.body as { reply_markup?: { inline_keyboard: Array<Array<{ text: string; callback_data: string }>> } }).reply_markup?.inline_keyboard;
+  await bot3.handle(msg(10, '/send'));
+  assert.match(last(), /Escolha a configuração/);
+  assert.deepEqual(kb()!.map((r) => r[0]!.callback_data), ['cf:0', 'cf:1']);
+  assert.match(kb()![1]![0]!.text, /🔁 Remix novela/);
+  await bot3.handle({ update_id: 30, callback_query: { id: 'k1', data: 'cf:0', message: { chat: { id: 10 }, message_id: 11 } } });
+  assert.match(last(), /Documentário escuro\. Agora mande a ideia/);
+  await bot3.handle(msg(10, 'A história do farol abandonado'));
+  assert.match(last(), /Configuração: 💾 Documentário escuro/);
+  assert.equal(madeC.length, 0, 'só cria no ✅');
+  await bot3.handle({ update_id: 31, callback_query: { id: 'k2', data: kb()![0]![0]!.callback_data, message: { chat: { id: 10 }, message_id: 12 } } });
+  assert.equal(madeC[0]?.configId, 'cfg-doc'); assert.equal(madeC[0]?.idea, 'A história do farol abandonado');
+  /* por nome + remix sem link: pede o link e continua esperando */
+  await bot3.handle(msg(10, '/send novela'));
+  assert.match(last(), /Remix novela \(remix\)\. Agora mande o LINK/);
+  await bot3.handle(msg(10, 'troca a mãe pela sogra'));
+  assert.match(last(), /mande o link do vídeo original/);
+  await bot3.handle(msg(10, 'troca a mãe pela sogra https://youtu.be/zz'));
+  assert.match(last(), /Criar REMIX\?[\s\S]*youtu\.be\/zz[\s\S]*Remix novela/);
+  /* /cancelar desiste; a próxima mensagem volta para o assistente */
+  await bot3.handle(msg(10, '/send doc'));
+  await bot3.handle(msg(10, '/cancelar'));
+  assert.match(last(), /cancelado/);
+  await bot3.handle(msg(10, 'oi'));
+  assert.equal(last(), 'eco(telegram-10): oi');
+  console.log('✓ /send: escolhe a configuração salva (botão ou nome), recebe a ideia/link e cria com ✅');
 
   /* ── assistente com memória (portátil, em workspace/assistant) ── */
   const ws = fs.mkdtempSync(path.join(os.tmpdir(), 'forge-tg-'));

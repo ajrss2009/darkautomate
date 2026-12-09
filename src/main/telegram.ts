@@ -1,6 +1,24 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import type { TelegramConfig } from '../shared/types';
+import { createSummary, type AgentAction } from './tg-agent';
+
+/** Situação de um projeto para o chat: legenda + última cena (imagem e vídeo). */
+export interface StatusMsg { caption: string; image?: string; video?: string }
+type CreateAction = Extract<AgentAction, { action: 'create' }>;
+
+/** Ações que o assistente executa pela conversa (o app liga isso em main.ts). */
+export interface AgentDeps {
+  /** ref = id ou nome; vazio = o que está rodando ou o mais recente */
+  status: (ref?: string) => Promise<StatusMsg | string>;
+  create: (a: CreateAction) => Promise<{ id: string; name: string }>;
+  stop: (ref: string) => Promise<string>;
+  resume: (ref: string) => Promise<string>;
+  edit: (ref: string, set: Record<string, unknown>) => Promise<string>;
+  skillName?: (id?: string) => string | undefined;
+  /** configurações salvas (💾 Config) para o /send; remix = a skill dela é de remix (o link vira o vídeo original) */
+  configs?: () => Array<{ id: string; name: string; detail?: string; remix?: boolean }>;
+}
 
 /**
  * BOT DO TELEGRAM (menu lateral "Telegram"): o usuário conversa com o app pelo celular.
@@ -24,7 +42,9 @@ export interface TelegramDeps {
   /** resposta a uma aprovação pendente; false = não havia execução esperando */
   approve: (id: string, ok: boolean) => boolean;
   storyboardPng: (id: string) => Promise<string | undefined>;
-  assistant: (conv: string, text: string) => Promise<string>;
+  assistant: (conv: string, text: string) => Promise<string | { text: string; action?: AgentAction }>;
+  /** ações por conversa (criar com ✅, situação com última cena, parar, retomar, editar) */
+  agent?: AgentDeps;
   log: (l: string) => void;
   /** só para teste */
   fetch?: typeof fetch;
@@ -48,8 +68,22 @@ export function batchLines(args: string): Array<{ name: string; idea: string; sk
   });
 }
 
+/** Texto do /send (ideia, link ou os dois) + configuração escolhida → pedido de criação (função pura). */
+export function sendRequest(text: string, cfg: { id: string; name: string; remix?: boolean }): Extract<AgentAction, { action: 'create' }> {
+  const url = /https?:\/\/\S+/i.exec(text)?.[0];
+  const rest = (cfg.remix && url ? text.replace(url, '') : text).replace(/\s+/g, ' ').trim();
+  const idea = rest || (cfg.remix ? 'remix do vídeo original, mudando os personagens' : text.trim());
+  return { action: 'create', idea, name: (rest || (cfg.remix ? 'Remix' : idea)).slice(0, 60), remixUrl: cfg.remix ? url : undefined, configId: cfg.id, configName: cfg.name };
+}
+
 export class TelegramBot {
   private offset = 0;
+  /** /send: lista de configurações mostrada a cada chat (o botão leva só o índice: callback_data tem 64 bytes) */
+  private cfgPick = new Map<number, Array<{ id: string; name: string; remix?: boolean }>>();
+  /** /send: configuração escolhida esperando a ideia (expira em 30 min) */
+  private awaitingIdea = new Map<number, { cfg: { id: string; name: string; remix?: boolean }; at: number }>();
+  /** pedidos de criação esperando ✅ (token → ação); expiram em 1 h */
+  private pendingCreates = new Map<string, { a: CreateAction; chatId: number; at: number }>();
   private stopped = true;
   private loop?: Promise<void>;
   constructor(private readonly d: TelegramDeps) {}
@@ -90,6 +124,63 @@ export class TelegramBot {
     await this.api(/\.(png|jpe?g|webp)$/i.test(file) && fs.statSync(file).size < 9_500_000 ? 'sendPhoto' : 'sendDocument', fd, 120_000);
   }
 
+  /** Vídeo (mp4 até 49 MB; acima disso o Telegram de bot recusa — manda só o aviso). */
+  async sendVideo(chatId: number, file: string, caption: string) {
+    const size = fs.statSync(file).size;
+    if (size > 49_000_000) { await this.send(chatId, `${caption}\n(vídeo de ${Math.round(size / 1e6)} MB — acima do limite de 50 MB do Telegram)`); return; }
+    const fd = new FormData();
+    fd.append('chat_id', String(chatId));
+    fd.append('caption', caption.slice(0, 1000));
+    fd.append('supports_streaming', 'true');
+    fd.append('video', new Blob([fs.readFileSync(file)]), path.basename(file));
+    await this.api('sendVideo', fd, 300_000);
+  }
+
+  /** Situação: legenda + imagem da última cena + vídeo da última cena (o que existir). */
+  async sendStatus(chatId: number, st: StatusMsg | string) {
+    if (typeof st === 'string') return this.send(chatId, st);
+    const has = (f?: string) => !!f && fs.existsSync(f);
+    if (has(st.image)) await this.sendPhoto(chatId, st.image!, st.caption);
+    else await this.send(chatId, st.caption);
+    if (has(st.video)) {
+      try { await this.sendVideo(chatId, st.video!, '🎞 última cena'); }
+      catch (e) { await this.send(chatId, `(não consegui enviar o vídeo da cena: ${(e as Error).message.slice(0, 120)})`); }
+    }
+  }
+
+  /** Aviso de progresso (25/50/75%): situação com a última cena para todos os chats autorizados. */
+  async notifyProgress(st: StatusMsg) {
+    if (!this.running || !this.cfg?.notify) return;
+    for (const id of this.cfg.allowChats) { try { await this.sendStatus(id, st); } catch (e) { this.d.log(`Telegram: aviso de progresso falhou (${(e as Error).message})`); } }
+  }
+
+  /** /send: configuração escolhida → pede a ideia (ou o link, se for de remix). */
+  private async chooseConfig(chatId: number, c: { id: string; name: string; remix?: boolean }) {
+    this.awaitingIdea.set(chatId, { cfg: c, at: Date.now() });
+    return this.send(chatId, c.remix
+      ? `📦 ${c.name} (remix). Agora mande o LINK do vídeo original — pode vir junto com o que mudar.\n/cancelar para desistir.`
+      : `📦 ${c.name}. Agora mande a ideia do vídeo.\n/cancelar para desistir.`);
+  }
+
+  /** Executa a ação pedida na conversa (criar pede ✅ antes). */
+  async act(chatId: number, a: AgentAction) {
+    const ag = this.d.agent;
+    if (!ag) return this.send(chatId, 'Ações pelo chat não estão disponíveis nesta versão.');
+    switch (a.action) {
+      case 'create': {
+        const now = Date.now();
+        for (const [k, v] of this.pendingCreates) if (now - v.at > 3_600_000) this.pendingCreates.delete(k);
+        const tok = `${now.toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+        this.pendingCreates.set(tok, { a, chatId, at: now });
+        return this.send(chatId, createSummary(a, ag.skillName?.(a.remixUrl ? undefined : a.skillId)), [[{ text: '✅ Criar e rodar', data: `mk:${tok}` }, { text: '❌ Cancelar', data: `mx:${tok}` }]]);
+      }
+      case 'status': return this.sendStatus(chatId, await ag.status(a.project));
+      case 'stop': return this.send(chatId, await ag.stop(a.project));
+      case 'resume': return this.send(chatId, await ag.resume(a.project));
+      case 'edit': return this.send(chatId, await ag.edit(a.project, a.set));
+    }
+  }
+
   /** Para todos os chats autorizados. */
   async broadcast(text: string, buttons?: Array<Array<{ text: string; data: string }>>) {
     for (const id of this.cfg?.allowChats ?? []) { try { await this.send(id, text, buttons); } catch (e) { this.d.log(`Telegram: aviso para ${id} falhou (${(e as Error).message})`); } }
@@ -125,6 +216,30 @@ export class TelegramBot {
     if (u.callback_query) {
       const cq = u.callback_query, chatId = cq.message?.chat.id;
       if (!chatId || !cfg.allowChats.includes(chatId)) return;
+      /* /send: configuração tocada → espera a ideia */
+      const cf = /^cf:(\d+)$/.exec(cq.data ?? '');
+      if (cf) {
+        const pick = this.cfgPick.get(chatId)?.[Number(cf[1])];
+        try { await this.api('answerCallbackQuery', { callback_query_id: cq.id, text: pick ? pick.name.slice(0, 60) : 'lista expirada' }); } catch { /* opcional */ }
+        try { await this.api('editMessageReplyMarkup', { chat_id: chatId, message_id: cq.message!.message_id, reply_markup: { inline_keyboard: [] } }); } catch { /* opcional */ }
+        if (!pick) return this.send(chatId, 'Essa lista expirou. Mande /send de novo.');
+        return this.chooseConfig(chatId, pick);
+      }
+      /* criar projeto pedido na conversa: ✅ cria e roda; ❌ descarta */
+      const mk = /^(mk|mx):(.+)$/.exec(cq.data ?? '');
+      if (mk) {
+        const pend = this.pendingCreates.get(mk[2]!);
+        this.pendingCreates.delete(mk[2]!);
+        try { await this.api('editMessageReplyMarkup', { chat_id: chatId, message_id: cq.message!.message_id, reply_markup: { inline_keyboard: [] } }); } catch { /* opcional */ }
+        if (!pend) { try { await this.api('answerCallbackQuery', { callback_query_id: cq.id, text: 'pedido expirado' }); } catch { /* opcional */ } return this.send(chatId, 'Esse pedido expirou ou já foi usado. Peça de novo.'); }
+        if (mk[1] === 'mx') { try { await this.api('answerCallbackQuery', { callback_query_id: cq.id, text: 'cancelado' }); } catch { /* opcional */ } return this.send(chatId, '❌ Cancelado, nada foi criado.'); }
+        try { await this.api('answerCallbackQuery', { callback_query_id: cq.id, text: 'criando…' }); } catch { /* opcional */ }
+        if (pend.a.remixUrl) await this.send(chatId, '⏬ Baixando o vídeo original e preparando o remix…');
+        try {
+          const p = await this.d.agent!.create(pend.a);
+          return this.send(chatId, `🎬 Criado e em produção: ${p.name}\n${p.id}\nPergunte "como está?" a qualquer momento; aviso em 25%, 50%, 75% e ao terminar.`);
+        } catch (e) { return this.send(chatId, `⚠️ Não consegui criar: ${(e as Error).message.slice(0, 400)}`); }
+      }
       const m = /^(ok|no):(.+)$/.exec(cq.data ?? '');
       let answer = 'ok';
       if (m) {
@@ -149,23 +264,56 @@ export class TelegramBot {
       return;
     }
     const { cmd, args } = parseCommand(msg.text);
+    /* /send em andamento: a próxima mensagem (que não é comando) é a ideia → resumo com ✅ */
+    const waiting = this.awaitingIdea.get(chatId);
+    if (waiting) {
+      this.awaitingIdea.delete(chatId);
+      if (!cmd && Date.now() - waiting.at < 30 * 60_000 && args) {
+        if (waiting.cfg.remix && !/https?:\/\/\S+/i.test(args)) {
+          this.awaitingIdea.set(chatId, { ...waiting, at: Date.now() });
+          return this.send(chatId, 'Essa configuração é de REMIX: mande o link do vídeo original (pode vir junto com o que mudar).');
+        }
+        return this.act(chatId, sendRequest(args, waiting.cfg));
+      }
+      if (cmd === 'cancelar') return this.send(chatId, 'Ok, /send cancelado.');
+    }
     switch (cmd) {
       case 'start': case 'ajuda': case 'help':
         return this.send(chatId, [
           'Dark Automate no Telegram 🎬', '',
-          '/status — o que está rodando agora', '/projetos — últimos projetos',
+          '/status — o que está rodando agora', '/status <id ou nome> — percentual + última cena (imagem e vídeo)',
+          '/projetos — últimos projetos',
           '/novo <ideia> — cria e roda um projeto', '/lote — uma ideia por linha (ou "nome | ideia | skill")',
+          '/send — cria um projeto com uma configuração salva (💾 Config): escolha, mande a ideia e confirme',
           '/storyboard <id> — envia o storyboard', '/aprovar <id> · /reprovar <id> — responde a aprovação',
-          '', 'Ou converse comigo: "lembre que…", "esqueça…", "como está o projeto X?"',
+          '', 'Ou converse comigo:',
+          '• "cria um vídeo de 60 s sobre…" / "faz um remix deste vídeo: <link>" (confirmo com ✅ antes)',
+          '• "como está o projeto X?" · "para o X" · "continua o X" · "tira o limite de tempo do X"',
+          '• "lembre que…", "esqueça…"',
         ].join('\n'));
-      case 'status': {
-        const rows = (await this.d.rows()).filter((r) => r.status === 'running');
+      case 'status': case 'situacao': {
+        if (args && this.d.agent) return this.sendStatus(chatId, await this.d.agent.status(args));
+        const rows = (await this.d.rows()).filter((r) => r.status === 'running' || r.status === 'rodando');
         return this.send(chatId, rows.length ? rows.map((r) => `▶ ${r.name} (${r.id})${r.progress ? ` — ${r.progress}` : ''}`).join('\n') : 'Nada rodando agora.');
       }
       case 'projetos': {
         const rows = (await this.d.rows()).slice(0, 12);
         return this.send(chatId, rows.length ? rows.map((r) => `• ${r.name} — ${r.status ?? 'novo'}${r.progress ? ` (${r.progress})` : ''}\n  ${r.id}`).join('\n') : 'Nenhum projeto ainda.');
       }
+      case 'send': case 'enviar': {
+        const list = this.d.agent?.configs?.() ?? [];
+        if (!list.length) return this.send(chatId, 'Nenhuma configuração salva ainda. No app: Projetos → 💾 Config (no projeto que você quer copiar) → Salvar configuração.');
+        if (args) {
+          const n = (t: string) => t.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+          const hit = list.find((c) => n(c.name) === n(args)) ?? list.find((c) => n(c.name).includes(n(args)));
+          if (hit) return this.chooseConfig(chatId, hit);
+        }
+        const shown = list.slice(0, 30);
+        this.cfgPick.set(chatId, shown);
+        return this.send(chatId, `${args ? `Não achei "${args}". ` : ''}📦 Escolha a configuração do novo projeto:`,
+          shown.map((c, i) => [{ text: `${c.remix ? '🔁 ' : ''}${c.name}${c.detail ? ` · ${c.detail}` : ''}`.slice(0, 60), data: `cf:${i}` }]));
+      }
+      case 'cancelar': return this.send(chatId, 'Nada para cancelar.');
       case 'novo': {
         if (!args) return this.send(chatId, 'Use: /novo <ideia do vídeo>');
         const p = this.d.createProject({ name: args.slice(0, 60), idea: args, skillId: cfg.defaultSkill });
@@ -193,8 +341,15 @@ export class TelegramBot {
       }
       default: {
         if (cmd) return this.send(chatId, `Não conheço /${cmd}. Mande /ajuda.`);
-        const reply = await this.d.assistant(`telegram-${chatId}`, args);
-        return this.send(chatId, reply);
+        try { await this.api('sendChatAction', { chat_id: chatId, action: 'typing' }, 10_000); } catch { /* opcional */ }
+        const r = await this.d.assistant(`telegram-${chatId}`, args);
+        const reply = typeof r === 'string' ? { text: r } : r;
+        if (reply.text) await this.send(chatId, reply.text);
+        if (reply.action) {
+          try { await this.act(chatId, reply.action); }
+          catch (e) { await this.send(chatId, `⚠️ ${(e as Error).message.slice(0, 400)}`); }
+        }
+        return;
       }
     }
   }

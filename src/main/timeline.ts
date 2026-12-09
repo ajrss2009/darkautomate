@@ -82,10 +82,11 @@ export function speechEnd(sceneDir: string): number {
 export const guardsSpeech = (s: Pick<Scene, 'keepSpeech' | 'trimStart'>, fromVideo: boolean): boolean =>
   s.keepSpeech ?? (fromVideo && !s.trimStart);
 
-/** Duração manual que não corta a fala: até o fim da última palavra + 0,12 s, sem passar do áudio. */
+/** Duração manual que não corta a fala: até o fim da última palavra + SPEECH_TAIL (0,2 s), sem passar do áudio. */
+export const SPEECH_TAIL = 0.2;
 export function manualSeconds(durationSec: number, sceneDir: string, audioSeconds = 0): number {
   const end = speechEnd(sceneDir);
-  const need = end > 0 ? Math.min(end + 0.12, audioSeconds > 0 ? audioSeconds : end + 0.12) : 0;
+  const need = end > 0 ? Math.min(end + SPEECH_TAIL, audioSeconds > 0 ? audioSeconds : end + SPEECH_TAIL) : 0;
   return Math.max(durationSec, need);
 }
 
@@ -117,7 +118,7 @@ export async function sceneTiming(ffprobe: string, scene: Scene, sceneDir: strin
     return { frames, seconds: secondsOf(frames), source, ...fp };
   };
   /* duração manual (ex.: remix = duração do plano do original) manda, MAS nunca corta a fala: se a última palavra
-     termina depois, a cena vai até ela (+ 0,12 s, sem passar do áudio). Antes o remix cortava o fim das falas. */
+     termina depois, a cena vai até ela (+ 0,2 s, sem passar do áudio). Antes o remix cortava o fim das falas. */
   if (scene.manualDuration && scene.durationSec) return timing(guardsSpeech(scene, fromVideo) ? manualSeconds(scene.durationSec, sceneDir, audioSeconds) : scene.durationSec, 'manual');
   /* áudio extraído do próprio clipe H3: a cena dura o clipe inteiro (sem a folga de 0,15 s) */
   if (audioSeconds > 0.2) return timing(fromVideo ? audioSeconds : audioSeconds + 0.15, fromVideo ? 'video-audio' : 'audio', fromVideo);
