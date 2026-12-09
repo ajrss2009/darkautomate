@@ -204,8 +204,10 @@ export class ForgeDb {
     ]));
     const prev = scalar(this.db, `SELECT content_hash FROM project WHERE id = ?`, [p.id]) as string | undefined;
     if (prev === hash) {
-      this.db.run(`UPDATE project SET indexed_mtime = ?, updated_at = ? WHERE id = ?`, [o.mtime ?? Date.now(), updated, p.id]);
-      return false;
+      /* conteúdo igual, mas a pasta pode ter reaparecido (disco que voltou / mudou de letra): ressuscita e corrige o dir */
+      const was = this.first<{ deleted_at: string | null; dir: string | null }>(`SELECT deleted_at, dir FROM project WHERE id = ?`, [p.id]);
+      this.db.run(`UPDATE project SET indexed_mtime = ?, updated_at = ?, deleted_at = NULL, dir = ? WHERE id = ?`, [o.mtime ?? Date.now(), updated, relOrAbs(this.workspace, projectDir), p.id]);
+      return !!was && (!!was.deleted_at || was.dir !== relOrAbs(this.workspace, projectDir));
     }
     const seconds = Math.round((p.scenes ?? []).reduce((a, s) => a + (s.durationSec ?? 0), 0) * 100) / 100;
     const stage = (p.scenes ?? []).some((s) => Object.values(s.status).includes('running')) ? 'running'
@@ -471,8 +473,10 @@ export class ForgeDb {
       let mtime = 0;
       try { mtime = fs.statSync(file).mtimeMs; } catch { continue; }
       seen.add(id);
-      const row = this.first<{ id: string; indexed_mtime: number | null }>(`SELECT id, indexed_mtime FROM project WHERE id = ?`, [id]);
-      if (row?.indexed_mtime && mtime <= row.indexed_mtime + 1) continue;
+      const row = this.first<{ id: string; indexed_mtime: number | null; deleted_at: string | null; dir: string | null }>(`SELECT id, indexed_mtime, deleted_at, dir FROM project WHERE id = ?`, [id]);
+      /* só pula se nada mudou E a linha está viva no lugar certo: uma pasta de projetos que sumiu
+         (disco desmontado, letra trocada) marcava tudo como apagado e, com o mtime igual, nunca voltava */
+      if (row?.indexed_mtime && mtime <= row.indexed_mtime + 1 && !row.deleted_at && row.dir === relOrAbs(this.workspace, path.resolve(path.join(dir, id)))) continue;
       try {
         const p = JSON.parse(fs.readFileSync(file, 'utf8')) as Project;
         /* pasta de OUTRO programa (project.json sem id/nome do FilmForge): não é projeto — a lista já ignora; o índice também */
