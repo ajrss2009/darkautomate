@@ -1,5 +1,6 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import { toAbs, toRel } from './relpaths';
 import type { Aspect, Project, Settings, VideoTypeId } from '../shared/types';
 import { cacheKey } from './engine';
 import { readProject, saveProjectFile } from './ops';
@@ -52,7 +53,7 @@ export function deriveProject(s: Settings, id: string, i: DeriveInput): Project 
     const cache: Record<string, string[]> = {};
     for (const st of p.route?.steps ?? []) if (st.kind === 'script') for (const b of st.bindings) cache[cacheKey(p, st, b)] = [dst];
     fs.mkdirSync(path.dirname(cacheFile), { recursive: true });
-    fs.writeFileSync(cacheFile, JSON.stringify(cache, null, 2));
+    fs.writeFileSync(cacheFile, JSON.stringify(toRel(cache, dir), null, 2));
   }
   saveProjectFile(s, p);
   return p;

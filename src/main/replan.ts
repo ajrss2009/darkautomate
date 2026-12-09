@@ -1,5 +1,6 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import { toAbs, toRel } from './relpaths';
 import type { Binding, ExecutorBypass, Project, Route, Settings } from '../shared/types';
 import { CATEGORY_OF, profileSkips } from '../shared/profiles';
 import { getSkill } from './library';
@@ -49,10 +50,10 @@ export function replanScenes(s: Settings, id: string, o: ReplanOptions = {}): Re
   fs.rmSync(path.join(dir, 'kit', 'scenes', 'shots'), { recursive: true, force: true });
   let keptCache = 0;
   if (fs.existsSync(cacheFile)) {
-    const cache = JSON.parse(fs.readFileSync(cacheFile, 'utf8')) as Record<string, string[]>;
+    const cache = toAbs(JSON.parse(fs.readFileSync(cacheFile, 'utf8')) as Record<string, string[]>, dir);
     const keep = Object.fromEntries(Object.entries(cache).filter(([, files]) => files.every((f) => !PLAN_FILE(path.relative(dir, f)))));
     keptCache = Object.keys(keep).length;
-    fs.writeFileSync(cacheFile, JSON.stringify(keep, null, 2));
+    fs.writeFileSync(cacheFile, JSON.stringify(toRel(keep, dir), null, 2));
   }
 
   /* 3) projeto: sem cenas, duração por cena e (opcional) skill atual */

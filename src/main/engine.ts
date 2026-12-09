@@ -5,6 +5,7 @@ import { musicKey, writeMusicSource } from './soundtrack';
 import * as fs from 'node:fs';
 import { shotDurations, shotsWanted } from './free-shots';
 import * as path from 'node:path';
+import { toAbs, toRel } from './relpaths';
 import * as crypto from 'node:crypto';
 import type {
   Binding, EngineEvent, Project, Route, RouteStep, Scene, Settings,
@@ -210,7 +211,7 @@ function emptyPlan(step: RouteStep, files: string[]): boolean {
 }
 
 export function saveProject(projectDir: string, project: Project) {
-  writeJsonAtomic(path.join(projectDir, 'project.json'), project);
+  writeJsonAtomic(path.join(projectDir, 'project.json'), toRel(project, projectDir));
 }
 
 export interface RunOptions {
@@ -293,7 +294,7 @@ export async function runRoute(opts: RunOptions): Promise<{ ok: boolean; error?:
   };
   emit({ t: 'run.start', projectId: project.id });
   const cachePath = path.join(projectDir, 'cache', 'index.json');
-  const cache = readJson<Record<string, string[]>>(cachePath, {});
+  const cache = toAbs(readJson<Record<string, string[]>>(cachePath, {}), projectDir);
   /* etapas refeitas NESTA execução: a montagem/legenda que depende delas não pode vir do cache (clipes novos com a
      mesma chave do projeto — p.ex. durações da canção corrigidas — ficavam fora do vídeo final) */
   const fresh = new Set<string>();
@@ -599,7 +600,7 @@ export async function runRoute(opts: RunOptions): Promise<{ ok: boolean; error?:
   }
 
   function loadScenes() {    const file = path.join(projectDir, 'scenes.json');
-    const raw = readJson<Array<Partial<Scene>>>(file, []);
+    const raw = toAbs(readJson<Array<Partial<Scene>>>(file, []), projectDir);
     let list = Array.isArray(raw) ? raw : [];
     /* Clipe musical = UMA cena em loop. Modelos pequenos às vezes devolvem duas
        variações da mesma cena; manter só a primeira evita gerar dois vídeos. */
@@ -772,7 +773,7 @@ export async function runRoute(opts: RunOptions): Promise<{ ok: boolean; error?:
       if (!files) return false;
       emit({ t: 'log', stepId: step.id, sceneId: scene.id, line: `${step.id}: ${path.basename(files[0]!)} já gerado para esta cena — reaproveitado (a configuração mudou depois)` });
       cache[cacheKey(project, step, bindings[0]!, scene)] = files;
-      try { writeJsonAtomic(cachePath, cache); } catch { /* grava na próxima etapa */ }
+      try { writeJsonAtomic(cachePath, toRel(cache, projectDir)); } catch { /* grava na próxima etapa */ }
     }
     emit({ t: 'step.cache_hit', stepId: step.id, sceneId: scene.id });
     finish(step, scene, files);
@@ -966,7 +967,7 @@ export async function runRoute(opts: RunOptions): Promise<{ ok: boolean; error?:
             fresh.add(step.id);
             if (res.files.length > 0) {
               cache[key] = res.files;
-              writeJsonAtomic(cachePath, cache);
+              writeJsonAtomic(cachePath, toRel(cache, projectDir));
             }
             finish(step, scene, res.files);
             if (step.kind === 'music' && !scene && res.files.length) writeMusicSource(path.join(projectDir, 'out'), { by: 'route', key: musicKey(project) });

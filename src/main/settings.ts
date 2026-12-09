@@ -1,6 +1,7 @@
 ﻿import * as fs from 'node:fs';
 import { FISH_MODELS, GEMINI_TTS_MODELS, GEMINI_TTS_VOICES, GTTS_MODELS, GTTS_VOICES } from './providers';
 import * as path from 'node:path';
+import { toAbs, toRel } from './relpaths';
 import * as crypto from 'node:crypto';
 import type { Agent, Aspect, CastMember, ExecutorProfile, Project, Route, RouteStep, Settings, Skill, StockSource, SubtitleStyle, VideoTypeId, Watermark, Binding, HarnessId } from '../shared/types';
 import { getAgent, getAnyRoute, getFold, getSkill, getType } from './library';
@@ -107,7 +108,7 @@ export function listProjects(s: Settings): Array<Pick<Project, 'id' | 'name' | '
 }
 
 export function loadProject(s: Settings, id: string): Project {
-  return JSON.parse(fs.readFileSync(path.join(projectDirOf(s, id), 'project.json'), 'utf8')) as Project;
+  return toAbs(JSON.parse(fs.readFileSync(path.join(projectDirOf(s, id), 'project.json'), 'utf8')) as Project, projectDirOf(s, id));
 }
 
 export interface NewProjectInput {
@@ -431,6 +432,6 @@ export function createProject(s: Settings, input: NewProjectInput): Project {
   /* clip de venda: copiado para dentro do projeto (portátil) */
   if (input.productClip?.file) project.productClip = copyProductClip(dir, input.productClip);
   if (Number(input.clipCount) > 1) project.clipCount = Math.min(input.skillId === 'shorts-de-video-longo' ? 30 : 10, Math.round(Number(input.clipCount)));
-  fs.writeFileSync(path.join(dir, 'project.json'), JSON.stringify(project, null, 2));
+  fs.writeFileSync(path.join(dir, 'project.json'), JSON.stringify(toRel(project, dir), null, 2));
   return project;
 }

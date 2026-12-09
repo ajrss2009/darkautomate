@@ -1,5 +1,6 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import { toAbs, toRel } from './relpaths';
 import * as crypto from 'node:crypto';
 import type { ExecutorBypass, FinalEffects, Project, Watermark, Wan2gpPost, Route, Scene, SceneEffects, SceneKind, Settings, StepKind } from '../shared/types';
 import { WAN2GP_SMOOTH, WAN2GP_UPSCALE } from '../shared/types';
@@ -28,15 +29,15 @@ export function saveProjectFile(s: Settings, p: Project, o: { scenes?: boolean }
   const dir = projectDirOf(s, p.id);
   p.updatedAt = new Date().toISOString();
   reindex(p);
-  atomicWrite(path.join(dir, 'project.json'), JSON.stringify(p, null, 2));
+  atomicWrite(path.join(dir, 'project.json'), JSON.stringify(toRel(p, dir), null, 2));
   if (o.scenes === false) { indexProjectQuiet(s, p); return; }
   // scenes.json espelha a lista de cenas (fonte lida pelo harness e pela etapa scene_plan)
-  atomicWrite(path.join(dir, 'scenes.json'), JSON.stringify(p.scenes.map((x) => ({
+  atomicWrite(path.join(dir, 'scenes.json'), JSON.stringify(toRel(p.scenes.map((x) => ({
     id: x.id, title: x.title, narration: x.narration, visualIntent: x.visualIntent,
     kind: x.kind, durationSec: x.durationSec, camera: x.camera, notes: x.notes, sfx: x.sfx, sfxCues: x.sfxCues,
     searchTerms: x.searchTerms, manualDuration: x.manualDuration, effects: x.effects, variation: x.variation,
     videoPrompt: x.videoPrompt, speaker: x.speaker, emotion: x.emotion, delivery: x.delivery, userMedia: x.userMedia, clipStart: x.clipStart, clipCrop: x.clipCrop, trimStart: x.trimStart,
-  })), null, 2));
+  })), dir), null, 2));
   indexProjectQuiet(s, p);
 }
 
@@ -156,7 +157,7 @@ export function updateProject(s: Settings, id: string, patch: Partial<Pick<Proje
 }
 
 export function readProject(s: Settings, id: string): Project {
-  const p = JSON.parse(fs.readFileSync(path.join(safeProjectDir(s, id), 'project.json'), 'utf8')) as Project;
+  const p = toAbs(JSON.parse(fs.readFileSync(path.join(safeProjectDir(s, id), 'project.json'), 'utf8')) as Project, safeProjectDir(s, id));
   migrateSceneFx(p);   // filtro/vinheta antigos (por cena/vídeo final) → trechos da timeline
   /* volumes: a trilha/efeitos agora entram a 5% (o padrão antigo, 12–15% da rota, ficava alto demais).
      Vale só para quem nunca escolheu um volume próprio — rotas de música (ex.: lyric video a 100%) ficam como estão. */

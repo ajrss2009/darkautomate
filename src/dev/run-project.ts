@@ -4,6 +4,7 @@
  */
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import { toAbs } from '../main/relpaths';
 import { defaultSettings, projectDirOf } from '../main/settings';
 import { createExecutors } from '../main/executors';
 import { runRoute } from '../main/engine';
@@ -57,7 +58,7 @@ function log(line: string) {
 async function main() {
   const settings = readSettings();
   const dir = projectDirOf(settings, ID);
-  const project = JSON.parse(fs.readFileSync(path.join(dir, 'project.json'), 'utf8')) as Project;
+  const project = toAbs(JSON.parse(fs.readFileSync(path.join(dir, 'project.json'), 'utf8')) as Project, dir);
   process.env.PATH = `${path.join(ROOT, 'tools', 'ffmpeg', 'win')};${process.env.PATH ?? ''}`;
 
   log(`projeto: ${project.name} (${ID})`);

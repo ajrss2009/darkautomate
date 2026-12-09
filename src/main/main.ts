@@ -14,6 +14,7 @@ import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, net, protocol, sa
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { remapDrives } from './relpaths';
 import { pathToFileURL } from 'node:url';
 import type { Binding, ChannelPlatform, EngineEvent, HarnessId, Project, Route, Settings, HarnessBinding, TelegramConfig } from '../shared/types';
 import * as myChannels from './channels';
@@ -276,6 +277,11 @@ function repairStalePaths(s: Settings, def: Settings): boolean {
     }
     if (fixed) { s.projectsDir = fixed; changed = true; }
   }
+  /* disco do app trocou de letra (G: → H:): ffmpeg, python e afins que existem no disco novo passam a apontar para ele */
+  try {
+    const r = remapDrives(s, [process.execPath, projectsDir(s), s.workspace], (f) => { try { return fs.existsSync(f); } catch { return false; } });
+    if (r.changed) { Object.assign(s, r.data); changed = true; console.log(`configurações: ${r.changed} caminho(s) trocados para o disco atual`); }
+  } catch (e) { dumpErr('remap-drives', e); }
   if (s.pluginsDir?.trim() && driveMissing(s.pluginsDir.trim())) { s.pluginsDir = ''; changed = true; }
   return changed;
 }
