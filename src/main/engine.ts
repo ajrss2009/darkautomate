@@ -753,6 +753,32 @@ export async function runRoute(opts: RunOptions): Promise<{ ok: boolean; error?:
     return out;
   }
 
+  /**
+   * CLIPE/IMAGEM JÁ GERADOS desta cena (vídeo → clips/, imagem → frames/): pela chave do cache ou, se a chave mudou
+   * (provedor, parâmetro ou plano regravado depois), por um resultado guardado DESTA cena cujo arquivo existe —
+   * reaproveita em vez de gerar de novo (retomar um lote gastava horas/créditos refazendo clipes prontos).
+   * Chamada ANTES da fila da GPU: cena pronta não espera atrás de uma geração. "Regerar cena" usa noCache.
+   */
+  function reuseSceneMedia(step: RouteStep, scene: Scene, bindings: Binding[]): boolean {
+    const sub = step.kind === 'video' ? 'clips' : step.kind === 'image' ? 'frames' : undefined;
+    if (!sub || opts.noCache || !bindings.length) return false;
+    /* arquivo do usuário na cena ou quadro inicial escolhido (storyboard/continuidade): o caminho normal decide */
+    if (scene.userMedia || (step.kind === 'image' && (scene.firstFrame || scene.continuityFrom))) return false;
+    const ok = (files: string[] | undefined) => !!files?.length && files.every((f) => fs.existsSync(f) && fs.statSync(f).size > 0);
+    let files = bindings.map((b) => cache[cacheKey(project, step, b, scene)]).find(ok);
+    if (!files) {
+      const dir = path.join(sceneDirOf(projectDir, scene), sub) + path.sep;
+      files = Object.values(cache).find((fl) => ok(fl) && fl.every((f) => f.startsWith(dir)));
+      if (!files) return false;
+      emit({ t: 'log', stepId: step.id, sceneId: scene.id, line: `${step.id}: ${path.basename(files[0]!)} já gerado para esta cena — reaproveitado (a configuração mudou depois)` });
+      cache[cacheKey(project, step, bindings[0]!, scene)] = files;
+      try { writeJsonAtomic(cachePath, cache); } catch { /* grava na próxima etapa */ }
+    }
+    emit({ t: 'step.cache_hit', stepId: step.id, sceneId: scene.id });
+    finish(step, scene, files);
+    return true;
+  }
+
   async function runUnit(step: RouteStep, scene?: Scene): Promise<{ ok: boolean; reason?: string; cached?: boolean }> {
     const sceneId = scene?.id;
     let bindings: Binding[] = (scene?.overrides?.[step.id] as Binding[] | undefined) ?? step.bindings;
@@ -837,21 +863,7 @@ export async function runRoute(opts: RunOptions): Promise<{ ok: boolean; error?:
           return { ok: true, cached: true };
         }
       }
-      /* CLIPE/IMAGEM JÁ GERADOS desta cena: a chave mudou (provedor, parâmetro ou plano regravado depois), mas o cache
-         guarda o arquivo gerado para ESTA cena e ele existe — reaproveita em vez de gerar de novo (retomar um lote
-         gastava horas/créditos refazendo clipes prontos). "Regerar cena" usa noCache e não passa por aqui. */
-      const sub = scene && (step.kind === 'video' ? 'clips' : step.kind === 'image' ? 'frames' : undefined);
-      if (scene && sub) {
-        const dir = path.join(sceneDirOf(projectDir, scene), sub) + path.sep;
-        const prev = Object.values(cache).find((files) => files.length > 0 && files.every((f) => f.startsWith(dir) && fs.existsSync(f) && fs.statSync(f).size > 0));
-        if (prev) {
-          emit({ t: 'log', stepId: step.id, sceneId, line: `${step.id}: ${path.basename(prev[0]!)} já gerado para esta cena — reaproveitado (a configuração mudou depois)` });
-          cache[cacheKey(project, step, bindings[0]!, scene)] = prev;
-          emit({ t: 'step.cache_hit', stepId: step.id, sceneId });
-          finish(step, scene, prev);
-          return { ok: true, cached: true };
-        }
-      }
+      if (scene && reuseSceneMedia(step, scene, bindings)) return { ok: true, cached: true };
     }
 
     let lastReason = 'sem tentativas';
@@ -1008,7 +1020,9 @@ export async function runRoute(opts: RunOptions): Promise<{ ok: boolean; error?:
           if (failure || stopping()) return;
           if (st.onlySceneKinds && !st.onlySceneKinds.includes(scene.kind)) continue;
           emit({ t: 'step.queued', stepId: st.id, sceneId: scene.id });
-          const r = await limit.get(st.id)!(() => runUnit(st, scene));
+          /* clipe/imagem pronto não entra na fila da GPU (senão espera atrás de uma geração de minutos) */
+          const pre = reuseSceneMedia(st, scene, (scene.overrides?.[st.id] as Binding[] | undefined) ?? st.bindings);
+          const r = pre ? { ok: true, cached: true } : await limit.get(st.id)!(() => runUnit(st, scene));
           markDone(`${st.id} · ${scene.id}`);
           if (r.ok || st.kind === 'video') await afterStep(st, scene);
           if (r.ok) { /* segue */ }
