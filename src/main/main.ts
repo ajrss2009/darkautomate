@@ -1025,7 +1025,8 @@ function startTelegram(): void {
       createProject: quickProject,
       runProject: (id) => { void startRun(id).catch((e) => console.error(`[Telegram] ${id}: ${(e as Error).message}`)); },
       runBatch: (ids) => {
-        if (batch) { for (const id of ids) void startRun(id).catch(() => {}); return; }
+        /* já há um lote: estes rodam em fila (um por vez), não todos juntos disputando a GPU */
+        if (batch) { void (async () => { for (const id of ids) await startRun(id).catch(() => undefined); })(); return; }
         batch = new BatchRunner((id) => startRun(id), (e) => send(e), (id) => running.get(id)?.abort());
         void batch.run(ids, 1, Math.max(0, Math.min(3, settings.batchRetries ?? 1))).finally(() => { batch = null; });
       },
@@ -1415,6 +1416,10 @@ async function createProjectFull(input0: CreateInput): Promise<Project> {
     if (r.missing.length) (p as Project & { warnings?: string[] }).warnings = [...((p as Project & { warnings?: string[] }).warnings ?? []), `configuração: falta ${r.missing.join('; ')}`];
   }
   if (input.avatarDir) { p.avatarPoses = importAvatarPoses(attachments.userDir(projectDirOf(settings, p.id)), input.avatarDir); ops.saveProjectFile(settings, p); }
+  /* REMIX por link: a thumbnail do vídeo original vira o TEMPLATE da thumbnail (composição, texto, paleta), salvo se
+     o usuário já deu uma referência ou escolheu um modelo de thumbnail no projeto */
+  if (!input.thumbRef?.file && !input.thumbRef?.url && !input.thumbnailTemplate && /remix/i.test(p.skillId ?? '') && /^https?:\/\//i.test(input.refVideoUrl?.trim() ?? ''))
+    input.thumbRef = { url: input.refVideoUrl!.trim(), note: 'template: thumbnail do vídeo original do remix' };
   /* thumbnail de referência (imagem ou link de vídeo): baixa, mede a paleta e anexa; o prompt da thumbnail segue ela */
   if (input.thumbRef?.file || input.thumbRef?.url) {
     try { await prepareThumbRef(settings, p, projectDirOf(settings, p.id), input.thumbRef, AbortSignal.timeout(90_000)); ops.saveProjectFile(settings, p); }

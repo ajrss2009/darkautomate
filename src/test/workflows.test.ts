@@ -1,7 +1,8 @@
 import * as assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { applyVariables, isUiFormat, placeholders } from '../main/comfyui';
+import * as http from 'node:http';
+import { ComfyClient, applyVariables, isUiFormat, placeholders, uploadName } from '../main/comfyui';
 import { fitArea, fitExactAspect, fitSize } from '../main/executors';
 import { ROUTES } from '../main/presets';
 import * as os from 'node:os';
@@ -122,4 +123,31 @@ assert.equal(catw?.capability, 'image'); assert.equal(catw?.label, 'Meu SDXL Ót
 assert.equal(resolveWorkflowPath(dir, sw, 'meu-sdxl-otimo.json'), path.join(wsw, 'workflows', 'meu-sdxl-otimo.json'));
 assert.equal(resolveWorkflowPath(dir, sw, 't2i-basic.json'), path.join(dir, 't2i-basic.json'), 'de fábrica');
 removeUserWorkflow(sw, 'meu-sdxl-otimo.json'); assert.ok(!fs.existsSync(imp.path));
-console.log('workflow tests: OK');
+/* ── dois projetos no mesmo ComfyUI ── */
+{
+  const a = uploadName('/p1/scenes/s01/audio/h3-ref-narration.wav', Buffer.from('voz A'));
+  const b = uploadName('/p2/scenes/s01/audio/h3-ref-narration.wav', Buffer.from('voz B'));
+  assert.notEqual(a, b, 'mesmo nome, conteúdo diferente → nomes diferentes no ComfyUI');
+  assert.equal(a, uploadName('/x/h3-ref-narration.wav', Buffer.from('voz A')), 'mesmo conteúdo → mesmo nome');
+  assert.match(a, /^h3-ref-narration-[0-9a-f]{12}\.wav$/);
+}
+void (async () => {
+  const calls: string[] = [];
+  const srv = http.createServer((req, res) => {
+    let body = ''; req.on('data', (d) => (body += d)); req.on('end', () => {
+      calls.push(`${req.method} ${req.url} ${body}`);
+      if (req.url === '/queue' && req.method === 'GET') { res.end(JSON.stringify({ queue_running: [[1, 'outro']], queue_pending: [[2, 'meu']] })); return; }
+      res.end('{}');
+    });
+  });
+  await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r));
+  const c = new ComfyClient({ id: 't', url: `http://127.0.0.1:${(srv.address() as { port: number }).port}` } as never);
+  await c.cancel('meu');
+  assert.ok(!calls.some((x) => x.startsWith('POST /interrupt')), 'job pendente não interrompe o job do outro projeto');
+  assert.ok(calls.some((x) => x.startsWith('POST /queue') && x.includes('"delete":["meu"]')), 'sai da fila');
+  calls.length = 0;
+  await c.freeMemory();
+  assert.ok(!calls.some((x) => x.startsWith('POST /free')), 'não descarrega modelos com fila ocupada');
+  srv.close();
+  console.log('workflow tests: OK');
+})();

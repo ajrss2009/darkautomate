@@ -29,9 +29,15 @@ export class ComfyClient {
     return (await r.json()) as Json;
   }
 
+  /**
+   * Envia um arquivo para a pasta input do ComfyUI com nome ÚNICO pelo conteúdo (nome-<hash>.ext): o mesmo nome de
+   * arquivo vindo de cenas/projetos diferentes (h3-ref-narration.wav, retrato "martha.png"…) não sobrescreve mais o
+   * do job que ainda espera na fila — antes o job de uma cena podia rodar com a voz/imagem de outra.
+   */
   async upload(file: string): Promise<string> {
+    const data = fs.readFileSync(file);
     const fd = new FormData();
-    fd.append('image', new Blob([fs.readFileSync(file)]), path.basename(file));
+    fd.append('image', new Blob([data]), uploadName(file, data));
     fd.append('overwrite', 'true');
     const r = await fetch(this.url('/upload/image'), { method: 'POST', body: fd, headers: this.headers() });
     if (!r.ok) throw new Error(`upload HTTP ${r.status}: ${await r.text()}`);
@@ -39,10 +45,34 @@ export class ComfyClient {
     return j.subfolder ? `${j.subfolder}/${j.name}` : String(j.name);
   }
 
-  async interrupt() {
-    try { await fetch(this.url('/interrupt'), { method: 'POST', headers: this.headers() }); } catch { /* ignore */ }
+  /** Fila do servidor: ids rodando e pendentes (de qualquer cliente). */
+  async queue(): Promise<{ running: string[]; pending: string[] }> {
+    const r = await fetch(this.url('/queue'), { headers: this.headers(), signal: AbortSignal.timeout(5000) });
+    if (!r.ok) throw new Error(`queue HTTP ${r.status}`);
+    const j = (await r.json()) as Json;
+    const ids = (a: unknown) => (Array.isArray(a) ? a : []).map((e) => String((e as unknown[])?.[1] ?? ''));
+    return { running: ids(j.queue_running), pending: ids(j.queue_pending) };
   }
+  /**
+   * Cancela SÓ este job: pendente → sai da fila; rodando → interrupção. O /interrupt sem alvo parava o que estivesse
+   * rodando no ComfyUI — com dois projetos ao mesmo tempo, cancelar (ou estourar o prazo de) um derrubava a cena do outro.
+   */
+  async cancel(promptId: string) {
+    try {
+      const q = await this.queue();
+      if (q.running.includes(promptId)) {
+        await fetch(this.url('/interrupt'), { method: 'POST', body: JSON.stringify({ prompt_id: promptId }), headers: this.headers({ 'Content-Type': 'application/json' }) });
+      } else if (q.pending.includes(promptId)) {
+        await fetch(this.url('/queue'), { method: 'POST', body: JSON.stringify({ delete: [promptId] }), headers: this.headers({ 'Content-Type': 'application/json' }) });
+      }
+    } catch { /* servidor fora: nada a cancelar */ }
+  }
+  /** Descarrega os modelos só com a fila VAZIA: outro projeto com job na fila não paga o recarregamento. */
   async freeMemory() {
+    try {
+      const q = await this.queue();
+      if (q.running.length || q.pending.length) return;
+    } catch { return; }
     try {
       await fetch(this.url('/free'), { method: 'POST', body: JSON.stringify({ unload_models: true, free_memory: true }),
         headers: this.headers({ 'Content-Type': 'application/json' }) });
@@ -79,7 +109,7 @@ export class ComfyClient {
       });
       ws.on('error', () => { /* progresso é opcional */ });
     } catch { /* sem ws */ }
-    const onAbort = () => { void this.interrupt(); };
+    const onAbort = () => { void this.cancel(promptId); };
     signal.addEventListener('abort', onAbort, { once: true });
     try {
       for (;;) {
@@ -112,6 +142,13 @@ export class ComfyClient {
     fs.mkdirSync(path.dirname(dest), { recursive: true });
     fs.writeFileSync(dest, Buffer.from(await r.arrayBuffer()));
   }
+}
+
+/** Nome do arquivo no ComfyUI: nome original + hash do conteúdo (conteúdo igual = mesmo nome; diferente = outro). Função pura. */
+export function uploadName(file: string, data: Buffer): string {
+  const ext = path.extname(file);
+  const stem = path.basename(file, ext).replace(/[^\w.-]+/g, '_').slice(0, 60) || 'arquivo';
+  return `${stem}-${crypto.createHash('sha1').update(data).digest('hex').slice(0, 12)}${ext}`;
 }
 
 /** Substitui {{var}} em strings e aplica mapping "nodeId.inputs.campo" -> variável. */

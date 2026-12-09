@@ -1928,8 +1928,8 @@ export function sceneVisual(sceneDir: string, kind: Scene['kind']): string | und
 /** Cartão de fallback (título da cena) quando a rota não produziu nenhum visual. */
 async function fallbackCard(ffmpeg: string, scene: Scene, aspect: Aspect, signal?: AbortSignal): Promise<string> {
   const { w, h } = ff.resolution(aspect);
-  const dir = path.join(os.tmpdir(), 'forge-cards');
-  fs.mkdirSync(dir, { recursive: true });
+  /* pasta própria por chamada: dois projetos com a mesma cena (s01) não escrevem o mesmo cartão */
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'forge-cards-'));
   const txt = path.join(dir, `${scene.id}.txt`);
   const png = path.join(dir, `${scene.id}.png`);
   fs.writeFileSync(txt, scene.title || `Cena ${scene.index}`, 'utf8');

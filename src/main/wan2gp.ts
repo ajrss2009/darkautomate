@@ -108,8 +108,11 @@ export class Wan2gpClient {
     }
   }
 
-  private request(msg: Record<string, unknown>, signal?: AbortSignal): Promise<Msg> {
+  /* log: o da requisição que está NA VEZ (as outras esperam na fila); antes o último a pedir tomava o log
+     e as linhas do job de um projeto apareciam no log de outro */
+  private request(msg: Record<string, unknown>, signal?: AbortSignal, log?: (l: string) => void): Promise<Msg> {
     const run = async (): Promise<Msg> => {
+      if (log) this.log = log;
       await this.start();
       if (signal?.aborted) throw new Error('cancelado');
       const id = this.nextId++;
@@ -126,8 +129,7 @@ export class Wan2gpClient {
   }
 
   async generate(modelType: string, settings: Record<string, unknown>, signal: AbortSignal, log: (l: string) => void): Promise<GenerateResult> {
-    this.log = log;
-    const r = await this.request({ op: 'generate', model_type: modelType, settings: wan2gpSafeSettings(settings) }, signal);
+    const r = await this.request({ op: 'generate', model_type: modelType, settings: wan2gpSafeSettings(settings) }, signal, log);
     if (r.cancelled || signal.aborted) throw new Error('cancelado');
     if (!r.ok || !r.files?.length) throw new Error(`Wan2GP: ${(r.errors?.length ? r.errors : [r.error ?? 'sem arquivos gerados']).join('; ')}`);
     return { files: r.files, unknownKeys: r.unknownKeys ?? [] };
@@ -136,8 +138,7 @@ export class Wan2gpClient {
   async availability(): Promise<Wan2gpAvailable[]> { const r = await this.request({ op: 'availability' }); if (!r.ok) throw new Error((r.errors ?? [r.error]).join('; ')); return (r.models ?? []) as Wan2gpAvailable[]; }
   /** Upscale (spatial: flashvsr*2, seedvr2*2, lanczos*2) e/ou fluidez (temporal: rife*2) de um vídeo pronto. */
   async postprocess(source: string, o: { spatial?: string; temporal?: string }, signal: AbortSignal, log: (l: string) => void): Promise<string> {
-    this.log = log;
-    const r = await this.request({ op: 'postprocess', source, spatial: o.spatial ?? '', temporal: o.temporal ?? '' }, signal);
+    const r = await this.request({ op: 'postprocess', source, spatial: o.spatial ?? '', temporal: o.temporal ?? '' }, signal, log);
     if (r.cancelled || signal.aborted) throw new Error('cancelado');
     const f = r.files?.find((x) => /\.(mp4|mov|mkv|webm)$/i.test(x));
     if (!r.ok || !f) throw new Error(`Wan2GP pós-processamento: ${(r.errors?.length ? r.errors : [r.error ?? 'sem arquivo gerado']).join('; ')}`);

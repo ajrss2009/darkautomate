@@ -1946,6 +1946,35 @@ window.SB={get project(){return project;},composeBoard,buildContactPdf,exportPdf
     return {x:r.left+(v.x+1)/2*r.width,y:r.top+(1-v.y)/2*r.height};
   }catch(e){return null;}
 },get current(){return project.current;}};
+/* importa um projeto (JSON do app ou exportado) — chamado pelo carregador do projeto do app */
+function importStudioData(data){
+      try{
+            const boards=data.boards||(data.project&&data.project.boards);
+      if(!Array.isArray(boards)||!boards.length)throw new Error('JSON sem boards');
+      const imported={
+        name:String(data.name||(data.project&&data.project.name)||'Projeto importado'),
+        fps:Number(data.fps)||24,
+        current:clamp(Number(data.current)||0,0,boards.length-1),
+        version:2,demoSeeded:true,
+        view:Object.assign({onion:false,guides:true,grid:true,ref:true,refOpacity:0.92},data.view||{}),
+        boards:boards.map((b,i)=>({
+          id:b.id||uid(),shot:b.shot||((i+1)+'A'),duration:Math.max(300,Number(b.duration)||2400),
+          dialogue:b.dialogue||'',action:b.action||'',notes:b.notes||'',
+          draw:b.draw||'',ref3d:b.ref3d||'',cam:b.cam||null,
+          bubbles:Array.isArray(b.bubbles)?b.bubbles:[],expression:b.expression||'neutro',
+          bubble3d:b.bubble3d||'',bodyType:b.bodyType||'biped',env:b.env||'sala',createdAt:b.createdAt||Date.now()
+        }))
+      };
+      imported.boards.forEach(normalizeBoard);
+      project=imported;
+      histMap.clear();thumbCache.clear();
+      saveNow();renderBoard();renderThumbs();
+      project.boards.forEach((b,i)=>refreshThumb(i));
+      
+      toast('Projeto importado: '+imported.boards.length+' boards');
+      }catch(err){toast('Falha ao importar: '+err.message);}
+    }
+    window.__importStudioData=importStudioData;
 })();
 </script>
 
@@ -1979,33 +2008,3 @@ window.SB={get project(){return project;},composeBoard,buildContactPdf,exportPdf
 </script>
 </body>
 </html>
-
-function importStudioData(data){
-      try{
-            const boards=data.boards||(data.project&&data.project.boards);
-      if(!Array.isArray(boards)||!boards.length)throw new Error('JSON sem boards');
-      const imported={
-        name:String(data.name||(data.project&&data.project.name)||'Projeto importado'),
-        fps:Number(data.fps)||24,
-        current:clamp(Number(data.current)||0,0,boards.length-1),
-        version:2,demoSeeded:true,
-        view:Object.assign({onion:false,guides:true,grid:true,ref:true,refOpacity:0.92},data.view||{}),
-        boards:boards.map((b,i)=>({
-          id:b.id||uid(),shot:b.shot||((i+1)+'A'),duration:Math.max(300,Number(b.duration)||2400),
-          dialogue:b.dialogue||'',action:b.action||'',notes:b.notes||'',
-          draw:b.draw||'',ref3d:b.ref3d||'',cam:b.cam||null,
-          bubbles:Array.isArray(b.bubbles)?b.bubbles:[],expression:b.expression||'neutro',
-          bubble3d:b.bubble3d||'',bodyType:b.bodyType||'biped',env:b.env||'sala',createdAt:b.createdAt||Date.now()
-        }))
-      };
-      imported.boards.forEach(normalizeBoard);
-      project=imported;
-      histMap.clear();thumbCache.clear();
-      saveNow();renderBoard();renderThumbs();
-      project.boards.forEach((b,i)=>refreshThumb(i));
-      
-      toast('Projeto importado: '+imported.boards.length+' boards');
-      }catch(err){toast('Falha ao importar: '+err.message);}
-    }
-    window.__importStudioData=importStudioData;
-    
