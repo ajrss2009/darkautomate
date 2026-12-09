@@ -1,6 +1,29 @@
 {
   "version": "0.0.1",
   "configurations": [
-    { "name": "vendor-static", "runtimeExecutable": "G:/pinokio/bin/miniforge/python.exe", "runtimeArgs": ["-m", "http.server", "8765", "--directory", "vendor"], "port": 8765 }
+    {
+      "name": "vendor-static",
+      "runtimeExecutable": "G:/pinokio/bin/miniforge/python.exe",
+      "runtimeArgs": [
+        "-m",
+        "http.server",
+        "8765",
+        "--directory",
+        "vendor"
+      ],
+      "port": 8765
+    },
+    {
+      "name": "edtest",
+      "runtimeExecutable": "G:/pinokio/bin/miniforge/python.exe",
+      "runtimeArgs": [
+        "-m",
+        "http.server",
+        "8766",
+        "--directory",
+        "C:/Users/ajrss/AppData/Local/Temp/claude/f037b2f1c9ff61a6/134d39be-9095-4f8d-a3b9-c95d88b4d4dc/scratchpad/edtest"
+      ],
+      "port": 8766
+    }
   ]
 }
