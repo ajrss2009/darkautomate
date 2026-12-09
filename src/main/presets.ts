@@ -296,6 +296,23 @@ export const ROUTES: Route[] = ([
     ],
   },
   {
+    id: 'microdrama-serie', name: 'Série de microdrama (episódios que continuam do último quadro)',
+    description: 'Episódio de 1–2 min de série vertical: fórmula escolhida, roteiro gancho → reviravolta → gancho, elenco fixo com uma voz por personagem, quadro e vídeo LOCAIS primeiro (ComfyUI/Wan2GP MiniMax H3) com Snapgen como reserva. Do Ep. 2 em diante a cena 1 começa no último quadro do episódio anterior.',
+    videoTypes: ['micro_drama', 'interactive_story', 'custom'],
+    steps: [
+      step({ id: 'script', kind: 'script', label: 'Roteiro do episódio (gancho → reviravolta → gancho)', scope: 'project', bindings: textChain }),
+      step({ id: 'bible', kind: 'asset_design', label: 'Bíblia do elenco (aparência, figurino, acessório-assinatura, voz)', scope: 'project', dependsOn: ['script'], bindings: textChain }),
+      step({ id: 'sets', kind: 'asset_design', label: 'Locais fixos da série e clima', scope: 'project', dependsOn: ['bible'], bindings: textChain, timeoutSec: 900, onFail: 'skip' }),
+      step({ id: 'scene_plan', kind: 'scene_plan', label: 'Planos do episódio (12–16 por minuto, uma fala por plano)', scope: 'project', dependsOn: ['script', 'bible', 'sets'], bindings: textChain }),
+      step({ id: 'narration', kind: 'narration', label: 'Vozes do elenco (TTS, uma voz por personagem)', scope: 'scene', dependsOn: ['scene_plan'], bindings: castTtsChain, concurrency: 2, params: { multiVoice: true } }),
+      step({ id: 'image', kind: 'image', label: 'Quadro do plano (local → Snapgen)', scope: 'scene', dependsOn: ['scene_plan', 'bible'], onlySceneKinds: ['image', 'video'],
+        bindings: [...imageChain, { type: 'api', provider: 'snapgen', model: 'nano-banana-2' }] }),
+      step({ id: 'video', kind: 'video', label: 'Vídeo do plano (MiniMax H3 local com o elenco → Snapgen)', scope: 'scene', dependsOn: ['image'], onlySceneKinds: ['video'],
+        bindings: [{ type: 'comfyui', server: 'local', workflow: 'minimax-h3-ref2v-cast.json' }, { type: 'wan2gp', template: 'wan2gp-h3-i2v.json' }, { type: 'api', provider: 'snapgen', model: 'muse-ai-video' }, { type: 'api', provider: 'snapgen', model: 'sora-2' }, ...videoChain], timeoutSec: 2400, onFail: 'skip' }),
+      ...tail(['narration', 'image', 'video']),
+    ],
+  },
+  {
     id: 'dorama-voz-clonada', name: 'Dorama / história com fala no vídeo (MiniMax H3 ref2video + voz clonada)',
     description: 'Como o dorama com elenco, mas a FALA sai do próprio vídeo: o MiniMax H3 ref2video recebe o quadro da cena, as folhas/retratos dos personagens e a voz clonada de quem fala (<Audio 1>, pasta voices), e gera imagem + voz com a emoção do plano e os lábios sincronizados. ComfyUI primeiro, Wan2GP de reserva; cena sem voz clonada sai só com as imagens e a narração por TTS entra quando o vídeo vem sem fala.',
     videoTypes: ['micro_drama', 'interactive_story', 'custom'],
@@ -575,6 +592,15 @@ export const ROUTES: Route[] = ([
       step({ id: 'free', kind: 'free', label: 'Podcast PiP + Slideshow (harness)', scope: 'project', dependsOn: ['image'],
         bindings: [{ type: 'harness', harness: 'opencode', model: 'opencode/minimax-m3.1-flash-free' } as never],
         timeoutSec: 7200, retry: { max: 1, backoffMs: 1000 } }),
+    ],
+  },
+  {
+    id: 'shorts-de-video-longo', name: 'Vídeo longo → shorts 9:16 (momentos de impacto)',
+    description: 'Um vídeo longo (16:9) vira N shorts verticais de 10–30 s: transcrição com tempos, a IA escolhe os momentos de maior impacto (frase completa, gancho no começo), o quadro segue o rosto e a legenda grande é queimada. Um MP4 por short em out/shorts (+ títulos e ganchos em shorts.md).',
+    videoTypes: ['custom'],
+    steps: [
+      step({ id: 'shorts', kind: 'edit', label: 'Momentos de impacto → shorts 9:16 seguindo o rosto, com legenda', scope: 'project', bindings: [{ type: 'builtin', tool: 'long-to-shorts' }],
+        timeoutSec: 6 * 3600, retry: { max: 1, backoffMs: 3000 } }),
     ],
   },
   {

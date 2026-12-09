@@ -477,6 +477,19 @@ const CORTES_VIRAIS_LIVES: Skill = {
   outputStyle: '✂️ Gancho 1-3 s · legenda opcional 4 palavras · trilha 8-12% · avatar/narração opcionais · um MP4 por clipe. Live longa, clipe curto: um momento, uma emoção, um gancho.',
 };
 
+/** Vídeo longo 16:9 → N shorts 9:16 nos momentos de impacto (executor nativo: transcrição, escolha, rosto, legenda). */
+const SHORTS_VIDEO_LONGO: Skill = {
+  id: 'shorts-de-video-longo', name: 'Shorts de vídeo longo (16:9 → 9:16, momentos de impacto)', builtin: true,
+  description: 'Cole o link (YouTube etc.) ou anexe o vídeo longo e diga QUANTOS shorts quer (campo "Quantidade de clipes", até 30, ou "8 shorts" na ideia). O app transcreve, escolhe os momentos de maior impacto (10–30 s, frase completa, gancho no começo), reenquadra 9:16 seguindo o rosto e queima a legenda grande. Um MP4 por short em out/shorts, com título e gancho de cada um em shorts.md.',
+  global: 'Shorts para trazer público ao canal: cada corte prende nos 2 primeiros segundos, faz sentido sozinho e termina numa frase completa. Use o áudio e a imagem REAIS do vídeo (nada recriado).',
+  steps: {
+    edit: 'Escolha os momentos pela fala: opinião forte, revelação, história com virada, dado surpreendente, dica concreta, emoção ou humor que fecha. Nada de introdução, agradecimento ou "se inscreva".',
+  },
+  reviewCriteria: 'N shorts de 10–30 s; 9:16 com o rosto enquadrado; legenda legível no terço de baixo; começa em frase que prende e termina em frase completa; áudio original normalizado.',
+  appearance: 'custom', routeId: 'shorts-de-video-longo', aspect: '9:16', durationSec: 30, language: 'pt-BR', presentation: 'mixed', mediaSources: [], scriptEnding: 'next', multiVoice: false, storyboard: false,
+  outputStyle: '✂️ Vídeo longo → N shorts 9:16 (10–30 s) nos momentos de impacto · quadro segue o rosto · legenda grande · gancho no topo nos 2 primeiros segundos · um MP4 por short em out/shorts.',
+};
+
 /** Cortes de Live — link de live → um corte viral curto, montado pelo harness. */
 const CORTES_DE_LIVE: Skill = {
   id: 'cortes-de-live', name: 'Cortes de Live (link → corte viral)', builtin: true, freeform: true,
@@ -603,6 +616,7 @@ const SPECIAL: Skill[] = [
   CUTSCENE_3D_GLB,
   POV_3D_STORY,
   CORTES_DE_LIVE,
+  SHORTS_VIDEO_LONGO,
   MUSICA_NATALINA_RETRO,
   NATAL_RETROFUTURISTA_50,
   NATAL_ANOS_60,

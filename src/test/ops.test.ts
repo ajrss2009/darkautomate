@@ -4,7 +4,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { createProject, defaultSettings, listProjects } from '../main/settings';
 import * as ops from '../main/ops';
-import { BatchRunner } from '../main/batch';
+import { BatchRunner, batchPending, readBatchState, writeBatchState, type BatchState } from '../main/batch';
 import { extractJson, rewriteScenes } from '../main/editor';
 import { runRoute } from '../main/engine';
 import { applyExecutorProfile, applyStepBindings, profileSkips } from '../shared/profiles';
@@ -147,6 +147,19 @@ async function main() {
   const last3 = bev3.filter((e) => e.t === 'batch.update').pop() as Extract<EngineEvent, { t: 'batch.update' }>;
   assert.ok(last3.finished && last3.done === 3 && last3.failed === 1, 'contagem final: só p5 falhou');
   assert.ok(bev3.some((e) => e.t === 'log' && /refazendo 2 projeto/.test(e.line)));
+  // lote que sobrevive a reinício: o andamento vai para o disco e, ao reabrir, só os que faltam rodam
+  {
+    const sf = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'forge-batch-')), 'batch-state.json');
+    const st: BatchState = { ids: ['a', 'b', 'c', 'd'], done: {}, concurrency: 1, retries: 0, startedAt: new Date().toISOString() };
+    writeBatchState(sf, st);
+    const brR = new BatchRunner(async (id) => ({ ok: id !== 'c' }), () => {}, undefined, (job) => { st.done[job.id] = !!job.ok; writeBatchState(sf, st); if (job.id === 'b') brR.cancel(); });
+    await brR.run(st.ids, 1);                      // 'cai' depois de b (como um reinício)
+    const back = readBatchState(sf)!;
+    assert.deepEqual(back.done, { a: true, b: true });
+    assert.deepEqual(batchPending(back), ['c', 'd'], 'retoma só o que falta');
+    assert.deepEqual(batchPending({ ids: ['a', 'c'], done: { a: true, c: false } }), ['c'], 'falhou = refaz');
+    writeBatchState(sf, undefined); assert.equal(readBatchState(sf), undefined, 'fim do lote apaga o estado');
+  }
   // cancelamento
   const br2 =new BatchRunner(async () => { br2.cancel(); return { ok: true }; }, () => {});
   const j2 = await br2.run(['a', 'b', 'c'], 1);

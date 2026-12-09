@@ -562,7 +562,11 @@ export function applyCharacters(s: Settings, p: Project, projectDir: string, ids
   p.characters = frozen;
   const bibleFile = path.join(projectDir, 'assets', 'assets.md');
   fs.mkdirSync(path.dirname(bibleFile), { recursive: true });
-  fs.writeFileSync(bibleFile, mergeBible(fs.existsSync(bibleFile) ? fs.readFileSync(bibleFile, 'utf8') : '', p.characters));
+  /* grava SÓ se mudou: regravar igual deixava a bíblia "mais nova" que o plano de cenas e, ao retomar, o motor
+     refazia refs + plano de cenas (cenas novas = todos os clipes prontos perdiam o cache) */
+  const before = fs.existsSync(bibleFile) ? fs.readFileSync(bibleFile, 'utf8') : '';
+  const merged = mergeBible(before, p.characters);
+  if (merged !== before) fs.writeFileSync(bibleFile, merged);
   return { warnings };
 }
 

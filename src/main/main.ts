@@ -112,7 +112,8 @@ import { detectPythonFilm, ensurePythonDeps, pythonOf, runPythonFilm } from './p
 import { deriveProject, type DeriveInput } from './derive';
 import { voicePreview, type VoicePreviewInput } from './voice-preview';
 import { languageName } from './prompts';
-import { BatchRunner } from './batch';
+import { SERIES_FORMULAS, episodeName, formulaById, nextEpisodeSeries, nextHookOf } from './microdrama-series';
+import { BatchRunner, batchPending, readBatchState, writeBatchState, type BatchJob, type BatchState } from './batch';
 import { prepareReferences } from './references';
 import { importClaudeSkill, type SkillImportInput } from './skill-import';
 import { adaptPlugin, removeAdaptation } from './plugin-adapt';
@@ -978,6 +979,11 @@ const tgAgent: AgentDeps = {
     ac.abort(new Error('parado pelo Telegram'));
     return `⏹ Parando ${r.name}. O que já foi gerado fica no cache: diga "continua o ${r.name}" para retomar.`;
   },
+  nextEpisode: async (ref) => {
+    const r = await tgFind(ref); if (!r) return notFound(ref);
+    try { const x = await createNextEpisode(r.id, { run: true }); return `🔁 ${x.project.name} criado e gerando (começa no último quadro de ${r.name}). Pergunte "/status ${x.project.name}".`; }
+    catch (e) { return `⚠️ ${(e as Error).message}`; }
+  },
   resume: async (ref) => {
     const r = await tgFind(ref); if (!r) return notFound(ref);
     if (running.has(r.id)) return `${r.name} já está rodando. Pergunte "como está?" para ver o progresso.`;
@@ -1027,8 +1033,7 @@ function startTelegram(): void {
       runBatch: (ids) => {
         /* já há um lote: estes rodam em fila (um por vez), não todos juntos disputando a GPU */
         if (batch) { void (async () => { for (const id of ids) await startRun(id).catch(() => undefined); })(); return; }
-        batch = new BatchRunner((id) => startRun(id), (e) => send(e), (id) => running.get(id)?.abort());
-        void batch.run(ids, 1, Math.max(0, Math.min(3, settings.batchRetries ?? 1))).finally(() => { batch = null; });
+        void runBatchPersisted(ids, 1).catch(() => undefined);
       },
       approve: (id, ok) => { const w = approvals.get(id); if (!w) return false; approvals.delete(id); w(ok); send({ t: 'telegram.approved', projectId: id, ok } as never); return true; },
       storyboardPng: (id) => storyboardPng(id),
@@ -1076,6 +1081,50 @@ async function storyboardPng(id: string): Promise<string> {
   const out = path.join(dir, 'out', 'storyboard.png');
   await snapHtml(page, out, { w, h });
   return out;
+}
+
+/* ───────── lote que sobrevive a reinício ─────────
+ * O andamento do lote fica em <userData>/batch-state.json. Fechar o app ou reiniciar o PC no meio: ao abrir de novo,
+ * o lote continua com os projetos que faltam (cada um retoma do cache, do ponto onde parou). Cancelar apaga o arquivo. */
+const batchStateFile = () => path.join(app.getPath('userData'), 'batch-state.json');
+async function runBatchPersisted(ids: string[], concurrency = 1, only?: Only, resumed?: BatchState): Promise<BatchJob[]> {
+  if (batch) throw new Error('já existe um lote em andamento');
+  const st: BatchState = resumed ?? { ids: [...ids], done: {}, concurrency, only, retries: Math.max(0, Math.min(3, settings.batchRetries ?? 1)), startedAt: new Date().toISOString() };
+  writeBatchState(batchStateFile(), st);
+  const runner = new BatchRunner((id) => startRun(id, only), (e) => send(e), (id) => running.get(id)?.abort(),
+    (job) => { st.done[job.id] = !!job.ok; writeBatchState(batchStateFile(), st); });
+  batch = runner;
+  try {
+    const jobs = await runner.run(resumed ? batchPending(st) : ids, concurrency, st.retries);
+    /* terminou (ou foi cancelado): nada a retomar. Fechar o app no meio NÃO chega aqui — o arquivo fica */
+    writeBatchState(batchStateFile(), undefined);
+    return jobs;
+  } finally { batch = null; }
+}
+/** Na abertura: lote interrompido por reinício/fechamento continua sozinho (depois de dar tempo ao ComfyUI/Wan2GP subirem). */
+function resumeInterruptedBatch(delayMs = 45_000): void {
+  const st = readBatchState(batchStateFile());
+  if (!st) return;
+  const pending = batchPending(st).filter((id) => { try { return fs.existsSync(path.join(projectDirOf(settings, id), 'project.json')); } catch { return false; } });
+  if (!pending.length) { writeBatchState(batchStateFile(), undefined); return; }
+  if ((st.resumes ?? 0) >= 5) { writeBatchState(batchStateFile(), undefined); console.warn('[lote] retomado 5 vezes sem terminar: descartado'); return; }
+  st.resumes = (st.resumes ?? 0) + 1;
+  /* cenas já geradas ficam no cache do projeto (gravado a cada cena): a retomada só gera as que faltam */
+  const ready = pending.map((id) => {
+    try {
+      const p = ops.readProject(settings, id);
+      const done = p.scenes.filter((sc) => (sc.artifacts?.['video'] ?? sc.artifacts?.['image'] ?? []).some((x) => fs.existsSync(x))).length;
+      return `${p.name}: ${done}/${p.scenes.length} cenas prontas`;
+    } catch { return id; }
+  });
+  const msg = `lote interrompido (reinício/fechamento): continua em ${Math.round(delayMs / 1000)} s com ${pending.length} de ${st.ids.length} projeto(s), aproveitando as cenas já geradas — ${ready.join(' · ')}`;
+  console.log('[lote] ' + msg);
+  setTimeout(() => {
+    send({ t: 'log', line: '▶ ' + msg } as EngineEvent);
+    void tgBot?.broadcast(`▶ ${msg}`).catch(() => {});
+    if (batch) return;
+    void runBatchPersisted(st.ids, st.concurrency || 1, st.only as Only | undefined, st).catch((e) => console.error('[lote] ' + (e as Error).message));
+  }, delayMs).unref?.();
 }
 
 async function startRun(id: string, only?: Only, noCache = false): Promise<{ ok: boolean; error?: string }> {
@@ -1378,13 +1427,60 @@ function applyProjectConfig(p: Project, cfg: ProjectConfig, password?: string) {
 }
 
 /** Cria um projeto completo (tela Novo projeto e Telegram): link do vídeo é baixado, remix exige o original, anexos, música, referências. */
-type CreateInput = NewProjectInput & { remixMode?: Project['remixMode']; remixSimilarity?: number;cloneEngine?: Project['cloneEngine']; refScriptFile?: string; refVideoFile?: string; refVideoUrl?: string; refScriptUse?: boolean; attachFiles?: string[]; thumbRef?: { file?: string; url?: string; note?: string } };
+type CreateInput = NewProjectInput & { seriesFormula?: string; seriesEpisodes?: number; remixMode?: Project['remixMode']; remixSimilarity?: number;cloneEngine?: Project['cloneEngine']; refScriptFile?: string; refVideoFile?: string; refVideoUrl?: string; refScriptUse?: boolean; attachFiles?: string[]; thumbRef?: { file?: string; url?: string; note?: string } };
+/**
+ * PRÓXIMO EPISÓDIO de uma série: novo projeto com a mesma skill, rota, elenco e vozes; a série avança (+1) com o resumo
+ * e o gancho deixado; o ÚLTIMO QUADRO do episódio anterior (do clipe da última cena, sem legenda queimada; na falta,
+ * do final.mp4) vai para assets/user e abre a cena 1 do novo episódio.
+ */
+async function createNextEpisode(prevId: string, o: { run?: boolean } = {}): Promise<{ project: Project; run?: boolean }> {
+  const prev = ops.readProject(settings, prevId);
+  if (!prev.series) throw new Error('este projeto não é episódio de uma série');
+  const dir = projectDirOf(settings, prevId);
+  const final = path.join(dir, 'out', 'final.mp4');
+  const lastClip = [...prev.scenes].reverse().map((sc) => (sc.artifacts?.['video'] ?? []).find((x) => /\.(mp4|mov|webm|mkv)$/i.test(x) && fs.existsSync(x))).find(Boolean);
+  const src = lastClip ?? (fs.existsSync(final) ? final : undefined);
+  if (!src) throw new Error(`gere o Ep. ${prev.series.episode} até o fim antes do próximo (não há vídeo para tirar o último quadro)`);
+  let script = '';
+  for (const f of ['script.md', path.join('out', 'script.md')]) { try { script = fs.readFileSync(path.join(dir, f), 'utf8'); break; } catch { /* próximo */ } }
+  const n = prev.series.episode + 1;
+  const series = nextEpisodeSeries(prev, script);
+  const hook = nextHookOf(script) ?? prev.series.cliffhanger;
+  const p = await createProjectFull({
+    name: episodeName(prev.series.title, n), videoType: prev.videoType, skillId: prev.skillId, aspect: prev.aspect, targetDurationSec: prev.targetDurationSec,
+    language: prev.language, quality: prev.quality, channelId: prev.channelId, maxProductionMin: prev.maxProductionMin, sceneConcurrency: prev.sceneConcurrency,
+    idea: [`Episódio ${n} da série "${prev.series.title}".`, hook ? `Comece respondendo (só em parte) ao gancho: ${hook}` : '', `Premissa da série: ${prev.idea.replace(/^Episódio \d+ da série[^\n]*\n?/i, '').slice(0, 800)}`].filter(Boolean).join('\n'),
+  } as CreateInput);
+  /* mesma produção: rota (com os executores escolhidos), elenco congelado, vozes, paleta, estilo e legendas */
+  const keep = ['route', 'characters', 'cast', 'narrationVoice', 'palette', 'styleRef', 'subtitles', 'executorBypass', 'h3Speech', 'h3SpeechMode', 'variants', 'thumbnailTemplate', 'plugins', 'memories'] as const;
+  for (const k of keep) if ((prev as unknown as Record<string, unknown>)[k] !== undefined) (p as unknown as Record<string, unknown>)[k] = JSON.parse(JSON.stringify((prev as unknown as Record<string, unknown>)[k]));
+  /* último quadro → abertura do novo episódio */
+  const rel = path.join('assets', 'user', `abertura-ep${n}.png`);
+  const out = path.join(projectDirOf(settings, p.id), rel);
+  fs.mkdirSync(path.dirname(out), { recursive: true });
+  try { await ff.run(settings.ffmpeg, ['-y', '-sseof', '-0.15', '-i', src, '-frames:v', '1', '-update', '1', out]); } catch { /* clipe curto: tenta do fim exato */ }
+  if (!fs.existsSync(out)) await ff.run(settings.ffmpeg, ['-y', '-i', src, '-vf', 'reverse', '-frames:v', '1', out]).catch(() => undefined);
+  p.series = { ...series, openingFrame: fs.existsSync(out) ? rel.split(path.sep).join('/') : undefined };
+  ops.saveProjectFile(settings, p);
+  send({ t: 'log', projectId: p.id, line: `🔁 ${p.name}: continua do último quadro do Ep. ${n - 1}${hook ? ` — gancho: ${hook.slice(0, 140)}` : ''}` } as EngineEvent);
+  if (o.run !== false) void startRun(p.id).catch((e) => console.error(`[série] ${p.id}: ${(e as Error).message}`));
+  return { project: p, run: o.run !== false };
+}
+
 async function createProjectFull(input0: CreateInput): Promise<Project> {
   /* clonar vídeo: o motor escolhido (Viggle 2 / MiniMax H3) decide a skill e a rota */
   const input = cloneEng.withCloneEngine(input0);
   assertSkillAndRoute(input);
   /* link colado no campo do vídeo de referência sem clicar em "Baixar": baixa agora (antes o link era ignorado e o
      remix rodava sem o original — o modelo inventava outra história, "limpa") */
+  /* shorts de vídeo longo: o link pode vir na ideia; sem link nem arquivo anexado não há o que cortar */
+  const isShorts = input.skillId === 'shorts-de-video-longo';
+  if (isShorts && !input.refVideoFile && !input.refVideoUrl?.trim()) {
+    const m = /https?:\/\/\S+/i.exec(input.idea ?? '');
+    if (m) input.refVideoUrl = m[0];
+    else if (!(input.attachFiles ?? []).some((f) => /\.(mp4|mov|mkv|webm|m4v|avi)$/i.test(f)))
+      throw new Error('Shorts de vídeo longo: cole o link do vídeo (na ideia ou em "Vídeo de referência") ou anexe o arquivo do vídeo.');
+  }
   if (!input.refVideoFile && input.refVideoUrl?.trim()) {
     const u = input.refVideoUrl.trim();
     if (!/^https?:\/\/\S+$/i.test(u)) throw new Error(`link do vídeo de referência inválido: ${u}`);
@@ -1395,6 +1491,12 @@ async function createProjectFull(input0: CreateInput): Promise<Project> {
     throw new Error('Remix precisa do vídeo original: escolha o arquivo em "Vídeo de referência" ou cole o link do vídeo (YouTube, TikTok, Instagram…).');
   for (const f of [input.refScriptFile, input.refVideoFile]) if (f && !fs.existsSync(f)) throw new Error(`arquivo de referência não encontrado: ${f}`);
   const p = createProject(settings, input);
+  /* série de microdrama: o projeto nasce como Ep. 1 da série (fórmula escolhida no Novo projeto) */
+  if (p.skillId === 'microdrama-serie' && !p.series) {
+    p.series = { storyId: 'serie-' + p.id, title: p.name.replace(/\s*[—-]\s*Ep\.?\s*\d+\s*$/i, '').trim() || p.name, episode: 1,
+      total: Math.max(1, Math.min(200, Math.round(Number(input.seriesEpisodes) || 10))), formula: formulaById(input.seriesFormula)?.id ?? 'vinganca' };
+    ops.saveProjectFile(settings, p);
+  }
   if (input.attachFiles?.length) { attachments.addAttachments(p, projectDirOf(settings, p.id), input.attachFiles); ops.saveProjectFile(settings, p); }
   /* remix: modo escolhido + o vídeo de referência também vira anexo (as falas são transcritas com tempos) */
   if (/remix/i.test(p.skillId ?? '')) {
@@ -1427,6 +1529,15 @@ async function createProjectFull(input0: CreateInput): Promise<Project> {
   }
   /* thumbnail com modelo de imagem: geradores que recebem a imagem do modelo vão primeiro na etapa de thumbnail */
   if (p.route && thumbStyleImage(settings, p)) { p.route = preferStyleBindings(p.route); ops.saveProjectFile(settings, p); }
+  /* shorts: o vídeo longo vira anexo (transcrito com tempos antes da rota); sem a análise de quadros do remix */
+  if (isShorts && input.refVideoFile) {
+    if (!(p.attachments ?? []).some((a) => a.kind === 'video')) {
+      const [a] = attachments.addAttachments(p, projectDirOf(settings, p.id), [input.refVideoFile]);
+      if (a) attachments.updateAttachment(p, a.file, { use: 'reference', note: 'vídeo longo de origem dos shorts' });
+    }
+    ops.saveProjectFile(settings, p);
+    return p;
+  }
   if (input.refScriptFile || input.refVideoFile) {
     await prepareReferences(settings, p, projectDirOf(settings, p.id), { scriptFile: input.refScriptFile, videoFile: input.refVideoFile }, toolsDir(), AbortSignal.timeout(20 * 60_000));
     /* roteiro importado = O roteiro do vídeo (não só modelo de estilo) */
@@ -2757,6 +2868,8 @@ function registerIpc() {
   });
   h('project:refresh', (id: string) => projectRow(id));
   h('project:create', (input0: CreateInput) => createProjectFull(input0));
+  h('series:formulas', () => SERIES_FORMULAS.map((f) => ({ id: f.id, name: f.name, premise: f.premise })));
+  h('series:next', (id: string, o?: { run?: boolean }) => createNextEpisode(String(id), o ?? {}));
   h('projects:root', () => { fs.mkdirSync(projectsDir(settings), { recursive: true }); return projectsDir(settings); });
   h('projects:open-root', () => { fs.mkdirSync(projectsDir(settings), { recursive: true }); return shell.openPath(projectsDir(settings)); });
   h('project:get', (id: string) => ops.readProject(settings, id));
@@ -3517,10 +3630,9 @@ function registerIpc() {
   h('run:cancel', (id: string) => { running.get(id)?.abort(); return true; });
   h('batch:run', async (ids: string[], concurrency = 1, only?: Only) => {
     if (batch) throw new Error('já existe um lote em andamento');
-    batch = new BatchRunner((id) => startRun(id, only), (e) => send(e), (id) => running.get(id)?.abort());
-    try { return await batch.run(ids, concurrency, Math.max(0, Math.min(3, settings.batchRetries ?? 1))); } finally { batch = null; }
+    return runBatchPersisted(ids, concurrency, only);
   });
-  h('batch:cancel', () => { batch?.cancel(); return true; });
+  h('batch:cancel', () => { batch?.cancel(); writeBatchState(batchStateFile(), undefined); return true; });
 }
 
 /**
@@ -3753,6 +3865,7 @@ app.whenReady().then(async () => {
   createWindow();
   /* bot do Telegram só no app com janela (os modos sem janela não fazem long polling em dobro) */
   try { startTelegram(); } catch (e) { dumpErr('telegram', e); }
+  if (!headless) try { resumeInterruptedBatch(); } catch (e) { dumpErr('lote', e); }
   app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
 });
 app.on('before-quit', () => { try { closeDb(); } catch { /* já fechou */ } Wan2gpClient.shutdownAll(); });

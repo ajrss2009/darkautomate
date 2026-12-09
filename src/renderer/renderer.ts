@@ -68,6 +68,8 @@ interface Forge {
   wan2gpDefaults(m: string): Promise<unknown>;
   listProjects(): Promise<ProjectRow[]>;
   createProject(i: unknown): Promise<Project>;
+  seriesFormulas(): Promise<Array<{ id: string; name: string; premise: string }>>;
+  seriesNext(id: string, o?: { run?: boolean }): Promise<{ project: Project; run?: boolean }>;
   listFolds(): Promise<Array<{ id: string; name: string; angle?: string; skillId?: string }>>;
   getProject(id: string): Promise<Project>;
   updateProject(id: string, patch: unknown): Promise<Project>;
@@ -1187,6 +1189,11 @@ async function renderNew() {
   /* CORTES DE LIVE: quantos clipes distintos a execução entrega (um MP4 por corte) */
   const clipN = h('input', { type: 'number', id: 'np-clips', min: '1', max: '10', step: '1', value: '1', class: 'num', title: 'Cortes de live: quantos cortes distintos sair desta live (1 a 10). Cada um vira um MP4 em out/cortes.' }) as HTMLInputElement;
   const clipBox = h('label', { class: 'inline', id: 'np-clips-box' }, '✂ Quantidade de clipes', clipN);
+  /* série de microdrama: fórmula da série e quantos episódios a temporada terá (o Ep. 1 é este projeto) */
+  const serFormula = h('select', { id: 'np-series-formula', title: 'Fórmula da série: o roteiro de cada episódio segue a premissa, o arco e as reviravoltas dela' }) as HTMLSelectElement;
+  void forge.seriesFormulas().then((list) => serFormula.replaceChildren(...list.map((f) => h('option', { value: f.id, title: f.premise }, f.name)))).catch(() => undefined);
+  const serEps = h('input', { type: 'number', id: 'np-series-eps', min: '1', max: '200', step: '1', value: '10', class: 'num', title: 'Episódios previstos na temporada (o próximo é gerado sob demanda: "Próximo episódio")' }) as HTMLInputElement;
+  const serieBox = h('div', { class: 'row', id: 'np-series-box', style: 'display:none' }, h('label', { class: 'inline' }, '🎬 Fórmula da série', serFormula), h('label', { class: 'inline' }, 'Episódios', serEps));
   /* CONFIGURAÇÃO SALVA: rota com provedores por etapa, vozes, legenda, efeitos… de um projeto anterior */
   const npCfg = h('select', { id: 'np-config', title: 'Usa a configuração completa salva de outro projeto (botão 💾 Config na lista de projetos). Vence a rota e os ajustes escolhidos aqui.' }, h('option', { value: '' }, '— nenhuma —')) as HTMLSelectElement;
   const npCfgPw = h('input', { id: 'np-config-pw', type: 'password', placeholder: 'senha das chaves (se houver)', autocomplete: 'off', style: 'display:none' }) as HTMLInputElement;
@@ -1910,7 +1917,7 @@ async function renderNew() {
     showSkill(); paintTeam(); paintCast(); paintRoutePlan(); paintMusic(); paintVoice();
   });
   route.addEventListener('change', showSkill);
-  const paintClips = () => { clipBox.style.display = /cortes/.test((route as HTMLSelectElement).value) ? '' : 'none'; avatarBox.style.display = /avatar/.test((skill as HTMLSelectElement).value) ? '' : 'none'; };
+  const paintClips = () => { serieBox.style.display = (skill as HTMLSelectElement).value === 'microdrama-serie' ? '' : 'none'; const isShorts = (skill as HTMLSelectElement).value === 'shorts-de-video-longo' || (route as HTMLSelectElement).value === 'shorts-de-video-longo'; clipBox.style.display = isShorts || /cortes/.test((route as HTMLSelectElement).value) ? '' : 'none'; clipN.max = isShorts ? '30' : '10'; if (isShorts && Number(clipN.value) < 2) clipN.value = '5'; clipBox.firstChild!.textContent = isShorts ? '✂ Quantidade de shorts (10–30 s cada)' : '✂ Quantidade de clipes'; avatarBox.style.display = /avatar/.test((skill as HTMLSelectElement).value) ? '' : 'none'; };
   route.addEventListener('change', paintClips); skill.addEventListener('change', () => setTimeout(paintClips, 0)); paintClips();
   /* a rota mudou: as escolhas por etapa eram da rota anterior */
   route.addEventListener('change', () => { if (providers?.steps) { providers = { ...providers, steps: undefined, label: providers.label.replace(/ \+ \d+ etapa.*$/, '') }; } });
@@ -1982,7 +1989,9 @@ async function renderNew() {
       musicSegment: mus.segment(),
       avatarDir: avatarDir || undefined,
       configId: npCfg.value || undefined, configPassword: npCfgPw.value || undefined,
-      clipCount: Number(clipN.value) > 1 ? Math.min(10, Math.round(Number(clipN.value))) : undefined,
+      seriesFormula: (skill as HTMLSelectElement).value === 'microdrama-serie' ? serFormula.value || undefined : undefined,
+      seriesEpisodes: (skill as HTMLSelectElement).value === 'microdrama-serie' ? Number(serEps.value) || 10 : undefined,
+      clipCount: Number(clipN.value) > 1 ? Math.min((skill as HTMLSelectElement).value === 'shorts-de-video-longo' ? 30 : 10, Math.round(Number(clipN.value))) : undefined,
       publishTargets: pub.targets().length ? pub.targets() : undefined,
       publishVisibility: pub.targets().length ? pub.visibility() as 'UNLISTED' : undefined,
       agyAccount: agySel.value || undefined,
@@ -2180,7 +2189,7 @@ async function renderNew() {
       h('label', { title: 'Etapas do Google Flow deste projeto usam esta conta (vence a conta escolhida na etapa da rota)' }, '🌊 Conta do Flow', flowSel),
       h('label', { title: 'Canal de destino (aba Canais). Ao publicar, o vídeo vai para ele — a conta e a marca vêm do canal.' }, '📺 Canal de destino', chSel),
       h('label', { class: 'inline chk', title: 'Acrescenta à rota a etapa "Enviar ao YouTube": ao terminar, o vídeo vai como NÃO LISTADO com título, descrição e thumbnail do SEO (conta Google das Automações)' }, autoUp, '⬆ Enviar ao YouTube ao terminar (não listado)'),
-      pub.el, prod.el, mus.el, clipBox, avatarBox, cfgBox,
+      pub.el, prod.el, mus.el, serieBox, clipBox, avatarBox, cfgBox,
       h('h3', {}, 'Produção'),
       h('div', { class: 'row' },
         h('label', { title: 'Uma execução é interrompida ao atingir este tempo (o que já foi gerado fica em cache).' }, 'Tempo máximo (min)', h('span', { class: 'row' }, maxMin, noLimit.parentElement!)),
@@ -2491,7 +2500,7 @@ async function renderNew() {
       drawer('np-g-style', 'Estilo e imagem', styleSum, styleBox, paletteCard, mixBox, rowOf(scriptStyle)!, rowOf(periodSel), labelOf(promptList)),
       drawer('np-g-audio', 'Áudio e trilha', audioSum, musicBox, labelOf(subsSel), labelOf(subsFont), labelOf(subsKind), labelOf(audioFirstCb), labelOf(codeMusicCb), wmRow),
       drawer('np-g-catalog', 'Diretrizes 11/2026 · disclosure · gerador', () => `${discLabel.value.trim() || 'sem disclosure'}${genOn.checked ? ` · ${genFamily.value}/${genModel.value.trim() || 'sem ID'}` : ''}`, catalogBox),
-      drawer('np-g-prod', 'Produção', prodSum, routePlan, prodRow!, h('div', { class: 'row' }, labelOf(agySel), labelOf(flowSel)), labelOf(autoUp), pub.el, prod.el, mus.el, clipBox, avatarBox, cfgBox,
+      drawer('np-g-prod', 'Produção', prodSum, routePlan, prodRow!, h('div', { class: 'row' }, labelOf(agySel), labelOf(flowSel)), labelOf(autoUp), pub.el, prod.el, mus.el, serieBox, clipBox, avatarBox, cfgBox,
         pickScript.closest('.refbox')?.parentElement as HTMLElement | null, pickAttachFiles.closest('.refbox')?.parentElement as HTMLElement | null,
         rowOf(orch)!, teamInfo),
       drawer('np-g-plugins', 'Plugins e estilos', plugSum, iTeam >= 0 ? kids[iTeam + 1] ?? null : null),
@@ -4809,6 +4818,15 @@ function renderEditor(keepScroll = false) {
           }
           void openStoryboardModal(p.id);
         }) }, `🎞 Storyboard${p.storyboard?.approvedHash ? ' ✓' : ''}`) : null,
+      /* série: o próximo episódio começa no último quadro deste, com o resumo e o gancho deixado */
+      p.series?.formula ? h('button', { id: 'btn-next-episode', class: 'primary', disabled: runningIds.has(p.id),
+        title: `Cria e gera o Ep. ${p.series.episode + 1} de "${p.series.title}": mesma rota, elenco e vozes; a cena 1 começa no último quadro deste episódio`,
+        onclick: () => void guard(async () => {
+          if (!(await askConfirm(`Criar e gerar o Ep. ${p.series!.episode + 1} de "${p.series!.title}" a partir do final deste episódio?`))) return;
+          const r = await forge.seriesNext(p.id, { run: true });
+          toast(`${r.project.name} criado — gerando`);
+          await (window as unknown as { __vilaOpenEditor?: (id?: string) => Promise<void> }).__vilaOpenEditor?.(r.project.id);
+        }) }, `🔁 Próximo episódio (Ep. ${p.series.episode + 1})`) : null,
       h('button', { onclick: () => void forge.openFolder(p.id) }, 'Abrir pasta')),
     progressNode(),
     ...(preflight && preflight.projectId === p.id && preflight.steps.some((s) => s.harness)

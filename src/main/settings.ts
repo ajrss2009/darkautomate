@@ -430,7 +430,7 @@ export function createProject(s: Settings, input: NewProjectInput): Project {
   }
   /* clip de venda: copiado para dentro do projeto (portátil) */
   if (input.productClip?.file) project.productClip = copyProductClip(dir, input.productClip);
-  if (Number(input.clipCount) > 1) project.clipCount = Math.min(10, Math.round(Number(input.clipCount)));
+  if (Number(input.clipCount) > 1) project.clipCount = Math.min(input.skillId === 'shorts-de-video-longo' ? 30 : 10, Math.round(Number(input.clipCount)));
   fs.writeFileSync(path.join(dir, 'project.json'), JSON.stringify(project, null, 2));
   return project;
 }

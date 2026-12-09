@@ -80,7 +80,7 @@ export interface ApiBinding { type: 'api'; provider: string; model: string; voic
  * - lyric-words: grava os tempos da letra de cada cena (audio/words.json) para a cena por código;
  * - frame-thumbnail: thumbnail a partir de um quadro real do final.mp4 + texto do SEO.
  */
-export type BuiltinTool = 'kit-film' | 'silence-trim' | 'subtitles' | 'assemble' | 'library-music' | 'whisper' | 'estimate-words' | 'clip-musical' | 'lyric-song' | 'lyric-words' | 'frame-thumbnail' | 'sfx-code' | 'music-code' | 'youtube-upload' | 'social-publish' | 'wan2gp-showrunner' | 'viggle-remake' | 'media-folder' | 'beat-montage' | 'folder-join' | 'library-refs';
+export type BuiltinTool = 'kit-film' | 'silence-trim' | 'subtitles' | 'assemble' | 'library-music' | 'whisper' | 'estimate-words' | 'clip-musical' | 'lyric-song' | 'lyric-words' | 'frame-thumbnail' | 'sfx-code' | 'music-code' | 'youtube-upload' | 'social-publish' | 'wan2gp-showrunner' | 'viggle-remake' | 'media-folder' | 'beat-montage' | 'folder-join' | 'library-refs' | 'long-to-shorts';
 /** media-folder: imagem/clipe da pasta ou banco de mídia do usuário (bank = id do banco; vazio = todos, na ordem) */
 export interface BuiltinBinding { type: 'builtin'; tool: BuiltinTool; bank?: string }
 /** Pasta / banco de mídia (Provedores): imagens e clipes do usuário usados como provedor de imagem e de vídeo, sem repetir. */
@@ -615,7 +615,9 @@ export interface Project {
   skillMix?: { items: SkillMixItem[]; mode: SkillMixMode; warnings?: string[] };
   skillMixSkills?: Skill[];
   /** episódio de uma série (Biblioteca → Histórias) */
-  series?: { storyId: string; title: string; episode: number; total: number; previously?: string; cliffhanger?: string; arc?: string };
+  series?: { storyId: string; title: string; episode: number; total: number; previously?: string; cliffhanger?: string; arc?: string;
+    /** série de microdrama: fórmula escolhida (microdrama-series.ts), episódio anterior e o último quadro dele (abre a cena 1) */
+    formula?: string; prevProjectId?: string; openingFrame?: string };
   /** estilo visual extraído de uma imagem de referência */
   styleRef?: StyleRef;
   /** fala gerada pelo próprio vídeo do MiniMax H3 (voz, emoção e lábios no vídeo; a narração por TTS fica de reserva) */

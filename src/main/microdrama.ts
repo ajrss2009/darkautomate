@@ -1,4 +1,5 @@
 import type { Skill } from '../shared/types';
+import { BINGE_LOOP, EPISODE_PATTERN, SERIES_FORMULAS } from './microdrama-series';
 
 /*
  * MICRODRAMA e DRAMA em episódios — técnicas de short drama vertical (estrutura em 5 atos, gancho visual de 3 s,
@@ -84,3 +85,26 @@ export const DRAMA_SKILLS: Skill[] = [
     extra: 'SUBGÊNEROS: romance CEO (elevadores, quase-beijos, luxo), vingança (humilhação no ep. 1, revanche pública depois; cliffhangers são revelações), sobrenatural (luar, névoa, olhos brilhando), família (filhos escondidos, testamento, mesa de jantar, corredor de hospital).',
   }),
 ];
+
+/** Série de microdrama: o episódio segue a FÓRMULA escolhida e o próximo continua do último quadro do anterior. */
+const SERIE = drama({
+  id: 'microdrama-serie', name: 'Série de microdrama (episódios 1–2 min, gancho → reviravolta → gancho)', routeId: 'microdrama-serie', durationSec: 75,
+  description: 'Série (vertical 9:16 ou horizontal 16:9 — escolha o formato no Novo projeto) em episódios de 1–2 min no "binge loop": escolha a fórmula (' + SERIES_FORMULAS.map((x) => x.name.split(' (')[0]).join(', ') + '), gere o Ep. 1 e depois "Próximo episódio" — ele começa no ÚLTIMO QUADRO do vídeo anterior, com o resumo e o gancho deixado. Vídeo e imagem locais primeiro (MiniMax H3 / ComfyUI / Wan2GP), Snapgen como reserva.',
+  scene: 'Planos de 3–5 s (12 a 16 por minuto), kind "video", no máximo UMA fala curta por plano (o gancho de abertura e o gancho final SEM fala). "speaker" = quem fala; visualIntent em inglês com o tamanho do plano (close, medium, insert macro, wide), ângulo e movimento (static, slow push-in, tracking), os personagens pelo NOME com a descrição da bíblia (mesmo figurino e o acessório-assinatura), o local com o clima, "cinematic realism, 35mm lens, shallow depth of field, high contrast" e "room below for subtitles". A ÚLTIMA cena é um inserto em macro do gancho e corta seco.',
+  image: 'Quadro-chave cinematográfico no formato do projeto, realismo de lente 35 mm, pouca profundidade de campo, contraste alto, personagens da bíblia (mesmo rosto, figurino e acessório-assinatura); sem texto legível.',
+  video: 'Atuação contida e realista; quem fala move a boca, os outros reagem; câmera com intenção (push-in lento na revelação e no golpe, plano fixo no silêncio, tracking na correria do gancho); sem mudar rostos ou roupas; sem texto na tela.',
+  extra: BINGE_LOOP + '\n' + EPISODE_PATTERN,
+});
+SERIE.steps = { ...SERIE.steps,
+  script: [
+    'Roteiro de UM episódio da série (1–2 min). ANTES de escrever, decida e escreva no topo, entre colchetes: a fórmula + a sua torção, a REVIRAVOLTA do meio e o GANCHO final.',
+    'Formato: cada fala numa linha "NOME: fala" (3 personagens fixos com nomes curtos; no máximo 1 figura oculta). Ações entre colchetes numa linha própria. A PRIMEIRA linha é a ação do gancho (emergência/choque sem fala).',
+    EPISODE_PATTERN, BINGE_LOOP,
+    'Falas de leitura rápida (até ~8 palavras). Termine com a ação do gancho final e, entre colchetes, "[PRÓXIMO EPISÓDIO: …]" com a pergunta que fica aberta.',
+  ].join('\n'),
+  metadata: 'Título "<Série> — Ep. N: <gancho em até 5 palavras>"; descrição curta que termina com "Parte N+1 amanhã — siga para não perder"; tags da fórmula. Conteúdo realista gerado por IA: lembre de marcar como sintético ao publicar.',
+  review: 'Confira: choque sem fala nos 3 primeiros segundos; reviravolta no meio com inserto; gancho final que corta seco; 12–16 planos por minuto; mesmos rostos, figurinos e acessório-assinatura; Ep. 2+ começa na última imagem do anterior.',
+};
+SERIE.outputStyle = '🎬 Série 9:16 ou 16:9 (o formato do projeto) de 1–2 min por episódio: gancho → reviravolta → gancho, 12–16 planos por minuto, elenco fixo.\n🔁 "Próximo episódio" continua do último quadro do vídeo anterior, com resumo e gancho.\n📦 Saída: final.mp4 + legendas + capa + título "Série — Ep. N".';
+DRAMA_SKILLS.push(SERIE);
+

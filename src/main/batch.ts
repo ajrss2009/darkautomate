@@ -1,6 +1,33 @@
+import * as fs from 'node:fs';
 import type { EngineEvent } from '../shared/types';
 
 export interface BatchJob { id: string; ok?: boolean; error?: string; tries?: number }
+
+/**
+ * Lote gravado em disco: se o computador reiniciar (ou o app fechar) no meio, ao abrir de novo o lote CONTINUA
+ * com os projetos que ainda não terminaram bem (cada um retoma do cache, do ponto onde parou).
+ */
+export interface BatchState { ids: string[]; done: Record<string, boolean>; concurrency: number; only?: unknown; retries: number; startedAt: string; updatedAt?: string; resumes?: number }
+
+/** Projetos do lote que ainda faltam (não concluídos com sucesso), na ordem original. Função pura. */
+export function batchPending(st: Pick<BatchState, 'ids' | 'done'>): string[] {
+  return st.ids.filter((id) => st.done[id] !== true);
+}
+
+export function readBatchState(file: string): BatchState | undefined {
+  try {
+    const st = JSON.parse(fs.readFileSync(file, 'utf8')) as BatchState;
+    return Array.isArray(st.ids) && st.ids.length ? { ...st, done: st.done ?? {} } : undefined;
+  } catch { return undefined; }
+}
+export function writeBatchState(file: string, st: BatchState | undefined): void {
+  try {
+    if (!st) { fs.rmSync(file, { force: true }); return; }
+    const tmp = file + '.tmp';
+    fs.writeFileSync(tmp, JSON.stringify({ ...st, updatedAt: new Date().toISOString() }, null, 2));
+    fs.renameSync(tmp, file);
+  } catch { /* sem disco: o lote segue, só não retoma */ }
+}
 
 /**
  * Fila de projetos com concorrência configurável (padrão 1: uma GPU / um harness por vez).
@@ -16,7 +43,10 @@ export class BatchRunner {
     private runOne: (id: string) => Promise<{ ok: boolean; error?: string }>,
     private emit: (e: EngineEvent) => void,
     cancelOne?: (id: string) => void,
+    /** chamado ao fim de cada projeto (para gravar o andamento do lote) */
+    private onJob?: (job: BatchJob) => void,
   ) { this.cancelOne = cancelOne; }
+  get isCancelled() { return this.cancelled; }
 
   async run(ids: string[], concurrency = 1, retries = 0): Promise<BatchJob[]> {
     const jobs: BatchJob[] = ids.map((id) => ({ id }));
@@ -39,6 +69,7 @@ export class BatchRunner {
             job.ok = r.ok; job.error = r.error;
           } catch (e) { job.ok = false; job.error = (e as Error).message; }
           this.active.delete(job.id); running.delete(job.id);
+          try { this.onJob?.(job); } catch { /* só registro */ }
           if (job.tries === 1) done++;
           if (job.ok && job.tries > 1) failed--;
           else if (!job.ok && job.tries === 1) failed++;

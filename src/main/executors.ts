@@ -58,6 +58,7 @@ import { castApiVoice, charactersInScene, injectCastRefs, portraitFile, portrait
 import { addH3Speech, deliveryEnglish, dropRefAudio, h3AudioRef, h3DubRef, h3Language, h3Mode, h3SpokenText, refPadSec, h3SpeechScene, isH3Video, sceneSpeech, speechWindow } from './speech-emotion';
 import { styleNegative } from './style-ref';
 import * as pyFilm from './python-film';
+import { longToShorts } from './long-shorts-run';
 import * as sceneReview from './scene-review';
 import { thumbStyleImage } from './thumb-ref';
 import { editParamsFromRef, ensureCutTimes } from './references';
@@ -2947,6 +2948,12 @@ const builtinExec = (o: ExecutorOptions): Executor => async (c) => {
   if (tool === 'beat-montage') return beatMontage(c);
   if (tool === 'lyric-words') return lyricWords(c);
   if (tool === 'frame-thumbnail') return frameThumbnail(c);
+  /* vídeo longo 16:9 → N shorts 9:16 nos momentos de maior impacto, seguindo o rosto */
+  if (tool === 'long-to-shorts') {
+    const r = await longToShorts({ settings: c.settings, project: c.project, projectDir: c.projectDir, outDir: c.outDir, toolsDir: o.toolsDir ?? path.resolve(__dirname, '../../tools'),
+      textChain: pyFilm.textBindingsOf(c.project.route), signal: c.signal, log: c.log });
+    return { files: r.files };
+  }
   if (tool === 'wan2gp-showrunner') {
     /* o Showrunner do Wan2GP produz o vídeo inteiro (plano, elenco, tomadas, revisão e montagem) e o FilmForge traz o final */
     if (!c.settings.wan2gp?.root) throw new Error('Showrunner: configure a pasta do Wan2GP em Configurações → Wan2GP');

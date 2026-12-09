@@ -12,6 +12,7 @@ import { mixPrompt } from './skill-mix';
 import { productCtaPrompt } from './clone-business';
 import { emotionInstruction, h3SpeechScene, isH3Video } from './speech-emotion';
 import { seriesBlock } from './story-import';
+import { seriesFormulaBlock } from './microdrama-series';
 import { styleBlock, styleVisual } from './style-ref';
 import { headlineFirst, styleImagePrompt, thumbRefPrompt, thumbStyleImage } from './thumb-ref';
 import type { ExecContext } from './engine';
@@ -1202,7 +1203,7 @@ export function buildPromptMarked(c: ExecContext): string {
   const channel = p.channelId && !NO_IDENTITY_KINDS.has(c.step.kind) ? (c.settings.channels ?? []).find((x) => x.id === p.channelId) : undefined;
   const skill = [skillText(p, c.step), userStyles(p), identityPrompt(channel, c.step.kind), projectPalettePrompt(p.palette, c.step.kind),
     charactersPrompt(p, c.step.kind, c.scene), mixPrompt(p, c.step.kind), productCtaPrompt(channel?.products, c.step.kind),
-    seriesBlock(p, c.step.kind), styleBlock(p, c.step.kind)].filter(Boolean).join('\n');
+    seriesBlock(p, c.step.kind), seriesFormulaBlock(p, c.step.kind), styleBlock(p, c.step.kind)].filter(Boolean).join('\n');
   const extra = [workerText(p, c.step), briefText(c.projectDir, c.step.kind), referenceText(p, c.step.kind), avatarPrompt(p.avatarPoses, path.join(c.projectDir, 'assets', 'user'), c.step.kind),
     sceneImageText(c), sceneRigText(c),
     attachmentsText(p, c.projectDir, c.step.kind, c.scene, (c.step.kind === 'code_scene' || c.step.kind === 'motion_graphics') && c.sceneDir ? path.dirname(primaryFile(c.step.kind, c)) : undefined)].filter(Boolean).join('\n');

@@ -15,6 +15,8 @@ export interface AgentDeps {
   stop: (ref: string) => Promise<string>;
   resume: (ref: string) => Promise<string>;
   edit: (ref: string, set: Record<string, unknown>) => Promise<string>;
+  /** série: cria e gera o próximo episódio a partir do final deste */
+  nextEpisode?: (ref: string) => Promise<string>;
   skillName?: (id?: string) => string | undefined;
   /** configurações salvas (💾 Config) para o /send; remix = a skill dela é de remix (o link vira o vídeo original) */
   configs?: () => Array<{ id: string; name: string; detail?: string; remix?: boolean }>;
@@ -285,6 +287,7 @@ export class TelegramBot {
           '/projetos — últimos projetos',
           '/novo <ideia> — cria e roda um projeto', '/lote — uma ideia por linha (ou "nome | ideia | skill")',
           '/send — cria um projeto com uma configuração salva (💾 Config): escolha, mande a ideia e confirme',
+          '/proximo <id ou nome> — série: gera o próximo episódio a partir do final deste',
           '/storyboard <id> — envia o storyboard', '/aprovar <id> · /reprovar <id> — responde a aprovação',
           '', 'Ou converse comigo:',
           '• "cria um vídeo de 60 s sobre…" / "faz um remix deste vídeo: <link>" (confirmo com ✅ antes)',
@@ -295,6 +298,11 @@ export class TelegramBot {
         if (args && this.d.agent) return this.sendStatus(chatId, await this.d.agent.status(args));
         const rows = (await this.d.rows()).filter((r) => r.status === 'running' || r.status === 'rodando');
         return this.send(chatId, rows.length ? rows.map((r) => `▶ ${r.name} (${r.id})${r.progress ? ` — ${r.progress}` : ''}`).join('\n') : 'Nada rodando agora.');
+      }
+      case 'proximo': case 'próximo': case 'episodio': {
+        if (!this.d.agent?.nextEpisode) return this.send(chatId, 'Séries não disponíveis.');
+        if (!args) return this.send(chatId, 'Diga qual episódio continuar: /proximo <id ou nome do episódio>');
+        return this.send(chatId, await this.d.agent.nextEpisode(args));
       }
       case 'projetos': {
         const rows = (await this.d.rows()).slice(0, 12);

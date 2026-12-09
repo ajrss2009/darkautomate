@@ -715,6 +715,13 @@ export async function runRoute(opts: RunOptions): Promise<{ ok: boolean; error?:
       if (!sc.emotion && pv.emotion) sc.emotion = pv.emotion;
       if (!sc.delivery && pv.delivery) sc.delivery = pv.delivery;
     }
+    /* SÉRIE: o episódio 2+ abre no último quadro do episódio anterior (cena 1 = continuação; a imagem da cena é pulada) */
+    const op = project.series?.openingFrame;
+    const first = project.scenes[0];
+    if (op && first && !first.firstFrame && (project.series?.episode ?? 1) > 1) {
+      const abs = path.isAbsolute(op) ? op : path.join(projectDir, op);
+      if (fs.existsSync(abs)) { first.firstFrame = op; emit({ t: 'log', line: `🎞 série: a cena ${first.id} começa no último quadro do Ep. ${project.series!.episode - 1}` }); }
+    }
     emit({ t: 'log', line: `scenes.json carregado: ${project.scenes.length} cenas` });
   }
 
@@ -827,6 +834,21 @@ export async function runRoute(opts: RunOptions): Promise<{ ok: boolean; error?:
           if (older) { emit({ t: 'log', stepId: step.id, line: `"${older}" é mais nova que o resultado guardado → ${step.id} refeita (sem cache)` }); break; }
           emit({ t: 'step.cache_hit', stepId: step.id, sceneId });
           finish(step, scene, hit);
+          return { ok: true, cached: true };
+        }
+      }
+      /* CLIPE/IMAGEM JÁ GERADOS desta cena: a chave mudou (provedor, parâmetro ou plano regravado depois), mas o cache
+         guarda o arquivo gerado para ESTA cena e ele existe — reaproveita em vez de gerar de novo (retomar um lote
+         gastava horas/créditos refazendo clipes prontos). "Regerar cena" usa noCache e não passa por aqui. */
+      const sub = scene && (step.kind === 'video' ? 'clips' : step.kind === 'image' ? 'frames' : undefined);
+      if (scene && sub) {
+        const dir = path.join(sceneDirOf(projectDir, scene), sub) + path.sep;
+        const prev = Object.values(cache).find((files) => files.length > 0 && files.every((f) => f.startsWith(dir) && fs.existsSync(f) && fs.statSync(f).size > 0));
+        if (prev) {
+          emit({ t: 'log', stepId: step.id, sceneId, line: `${step.id}: ${path.basename(prev[0]!)} já gerado para esta cena — reaproveitado (a configuração mudou depois)` });
+          cache[cacheKey(project, step, bindings[0]!, scene)] = prev;
+          emit({ t: 'step.cache_hit', stepId: step.id, sceneId });
+          finish(step, scene, prev);
           return { ok: true, cached: true };
         }
       }
