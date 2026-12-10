@@ -282,6 +282,9 @@ export async function applyWatermark(ffmpeg: string, video: string, wm: Watermar
  * transição, que acontece sobre o começo da próxima cena. O áudio é a concatenação
  * original dos segmentos — a duração total não muda.
  */
+/** Cenas por bloco na montagem com transições (linha de comando curta e poucos decodificadores abertos). */
+export const CONCAT_CHUNK = 30;
+
 export async function concatWithTransitions(ffmpeg: string, segs: Array<{ file: string; seconds: number; transition?: FxTransition; transitionSec?: number }>, out: string, signal?: AbortSignal) {
   const tr = (i: number) => {
     const s = segs[i]!;
@@ -289,6 +292,26 @@ export async function concatWithTransitions(ffmpeg: string, segs: Array<{ file: 
     return Math.min(Math.max(0.2, s.transitionSec ?? 0.6), 2, segs[i + 1]!.seconds * 0.8);
   };
   if (!segs.some((_, i) => tr(i) > 0)) return concat(ffmpeg, segs.map((s) => s.file), out, signal);
+  /* Muitas cenas (ex.: 198): um "-i" por cena + o grafo de xfade passam do limite de linha de comando do Windows
+     (spawn ENAMETOOLONG) e abrem centenas de decodificadores de uma vez. Monta em blocos com as transições
+     internas e depois junta os blocos — a transição da última cena de cada bloco vira a transição entre blocos
+     (o tpad dela preserva a duração, igual ao caminho direto). */
+  if (segs.length > CONCAT_CHUNK) {
+    const parts: Array<{ file: string; seconds: number; transition?: FxTransition; transitionSec?: number }> = [];
+    try {
+      for (let k = 0; k * CONCAT_CHUNK < segs.length; k++) {
+        const chunk = segs.slice(k * CONCAT_CHUNK, (k + 1) * CONCAT_CHUNK);
+        const file = out.replace(/\.\w+$/, `.part${String(k).padStart(2, '0')}.mp4`);
+        await concatWithTransitions(ffmpeg, chunk, file, signal);
+        const last = chunk[chunk.length - 1]!;
+        parts.push({ file, seconds: chunk.reduce((a, s) => a + s.seconds, 0), transition: last.transition, transitionSec: last.transitionSec });
+      }
+      await concatWithTransitions(ffmpeg, parts, out, signal);
+    } finally {
+      for (const p of parts) fs.rmSync(p.file, { force: true });
+    }
+    return;
+  }
   const audio = out.replace(/\.\w+$/, '.audio.m4a');
   const list = out + '.txt';
   fs.writeFileSync(list, segs.map((s) => `file '${s.file.replace(/'/g, "'\\''")}'`).join('\n'));
