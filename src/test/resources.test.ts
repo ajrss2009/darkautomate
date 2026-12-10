@@ -1,4 +1,5 @@
 import * as assert from 'node:assert/strict';
+import { toAbs } from '../main/relpaths';
 import * as fs from 'node:fs';
 import * as http from 'node:http';
 import * as os from 'node:os';
@@ -151,7 +152,7 @@ async function main() {
   assert.equal(v.idea, 'dentes'); assert.deepEqual(v.plugins, ['x']); assert.equal(v.derivedFrom?.id, src.id);
   const vd = projectDirOf(s, v.id);
   assert.equal(fs.readFileSync(path.join(vd, 'script.md'), 'utf8'), '# Roteiro pronto');
-  const cache = JSON.parse(fs.readFileSync(path.join(vd, 'cache', 'index.json'), 'utf8')) as Record<string, string[]>;
+  const cache = toAbs(JSON.parse(fs.readFileSync(path.join(vd, 'cache', 'index.json'), 'utf8')) as Record<string, string[]>, vd);
   const st = v.route!.steps.find((x) => x.kind === 'script')!;
   assert.deepEqual(cache[cacheKey(v, st, st.bindings[0]!)], [path.join(vd, 'script.md')], 'roteiro marcado como pronto (não é reescrito)');
   assert.ok(v.route!.steps.some((x) => x.kind === 'sfx') && v.route!.steps.find((x) => x.kind === 'music')!.bindings[0]!.type === 'builtin', 'stickman: efeitos e trilha programáticos');

@@ -212,6 +212,23 @@ export function guideFrame(s: Pick<Settings, 'ffmpeg'>, frame: string): string |
   return fs.existsSync(g) ? g : undefined;
 }
 
+/** Filtro que tira a retícula (pontos Ben-Day) de quadrinho impresso: média de área funde os pontos em cor chapada. */
+export const DESCREEN_VF = 'scale=400:-2:flags=area,gblur=sigma=1,scale=1120:-2:flags=lanczos,unsharp=5:5:0.7:5:5:0';
+
+/**
+ * Painel de HQ antiga (anos 1950) para o H3: a retícula impressa — milhares de pontinhos — virava LUZES, brilhos e
+ * partículas no vídeo. Vai uma cópia sem retícula (cor chapada, contornos preservados). Não dá para resolver pelo
+ * prompt: com CFG 1 o H3 desenha o que a frase cita ("sem pontos de luz" gerava pontos de luz).
+ */
+export function descreenPanel(s: Pick<Settings, 'ffmpeg'>, file: string): string {
+  const out = file.replace(/\.[^.\\/]+$/, '') + '.descreen.jpg';
+  try {
+    const fresh = fs.existsSync(out) && fs.statSync(out).mtimeMs >= fs.statSync(file).mtimeMs;
+    if (!fresh) spawnSync(resolveBin(s.ffmpeg), ['-y', '-v', 'error', '-i', file, '-vf', DESCREEN_VF, '-q:v', '3', out], { timeout: 30_000, windowsHide: true });
+  } catch { /* sem ffmpeg: vai o original */ }
+  return fs.existsSync(out) ? out : file;
+}
+
 /** Painel de composição: arquivo anexado citado na cena (página da HQ / quadro do storyboard). */
 function panelFile(p: Project, projectDir: string, scene: Pick<Scene, 'panel' | 'userMedia'> & { id?: string }): string | undefined {
   const want = (scene.panel ?? scene.userMedia ?? '').trim();
@@ -343,6 +360,7 @@ export function ref2vPictures(s: Settings, p: Project, projectDir: string, scene
      (test-remix-3, s01). Vai um GUIA DESFOCADO: posições, distância, ângulo, luz e cor — sem rosto nenhum. */
   const isOrig = !!pf && /[\\/]targets[\\/]p\d+\.jpg$/i.test(pf);
   if (pf && isOrig) pf = guideFrame(s, pf);
+  else if (pf) pf = descreenPanel(s, pf);
   if (pf && files.length < 9) { pictures.push({ role: 'panel', name: scene.panelNote ?? 'panel', retention: isOrig ? 'weak_reference' : 'partially_preserved', ...(isOrig ? { note: 'original-frame' } : {}) }); files.push(pf); }
   const wardrobe = cast.map((ch) => {
     const sw = sceneOutfit(scene, ch.name);
