@@ -285,54 +285,83 @@ export async function applyWatermark(ffmpeg: string, video: string, wm: Watermar
 /** Cenas por bloco na montagem com transições (linha de comando curta e poucos decodificadores abertos). */
 export const CONCAT_CHUNK = 30;
 
-export async function concatWithTransitions(ffmpeg: string, segs: Array<{ file: string; seconds: number; transition?: FxTransition; transitionSec?: number }>, out: string, signal?: AbortSignal) {
-  const tr = (i: number) => {
-    const s = segs[i]!;
-    if (i >= segs.length - 1 || !s.transition || s.transition === 'none') return 0;
-    return Math.min(Math.max(0.2, s.transitionSec ?? 0.6), 2, segs[i + 1]!.seconds * 0.8);
-  };
-  if (!segs.some((_, i) => tr(i) > 0)) return concat(ffmpeg, segs.map((s) => s.file), out, signal);
-  /* Muitas cenas (ex.: 198): um "-i" por cena + o grafo de xfade passam do limite de linha de comando do Windows
-     (spawn ENAMETOOLONG) e abrem centenas de decodificadores de uma vez. Monta em blocos com as transições
-     internas e depois junta os blocos — a transição da última cena de cada bloco vira a transição entre blocos
-     (o tpad dela preserva a duração, igual ao caminho direto). */
-  if (segs.length > CONCAT_CHUNK) {
-    const parts: Array<{ file: string; seconds: number; transition?: FxTransition; transitionSec?: number }> = [];
-    try {
-      for (let k = 0; k * CONCAT_CHUNK < segs.length; k++) {
-        const chunk = segs.slice(k * CONCAT_CHUNK, (k + 1) * CONCAT_CHUNK);
-        const file = out.replace(/\.\w+$/, `.part${String(k).padStart(2, '0')}.mp4`);
-        await concatWithTransitions(ffmpeg, chunk, file, signal);
-        const last = chunk[chunk.length - 1]!;
-        parts.push({ file, seconds: chunk.reduce((a, s) => a + s.seconds, 0), transition: last.transition, transitionSec: last.transitionSec });
-      }
-      await concatWithTransitions(ffmpeg, parts, out, signal);
-    } finally {
-      for (const p of parts) fs.rmSync(p.file, { force: true });
-    }
-    return;
-  }
-  const audio = out.replace(/\.\w+$/, '.audio.m4a');
-  const list = out + '.txt';
-  fs.writeFileSync(list, segs.map((s) => `file '${s.file.replace(/'/g, "'\\''")}'`).join('\n'));
-  await run(ffmpeg, ['-y', '-f', 'concat', '-safe', '0', '-i', list, '-vn', '-c:a', 'aac', '-b:a', '192k', audio], signal);
-  fs.rmSync(list, { force: true });
+type ConcatSeg = { file: string; seconds: number; transition?: FxTransition; transitionSec?: number; inputArgs?: string[] };
+
+/** Duração efetiva da transição que sai da cena i (0 = corte seco). */
+function transitionOut(segs: ConcatSeg[], i: number): number {
+  const s = segs[i]!;
+  if (i >= segs.length - 1 || !s.transition || s.transition === 'none') return 0;
+  return Math.min(Math.max(0.2, s.transitionSec ?? 0.6), 2, segs[i + 1]!.seconds * 0.8);
+}
+
+/** Grafo de vídeo: cada cena com transição ganha o último quadro congelado (tpad) e a próxima entra por cima (xfade). */
+function xfadeGraph(segs: ConcatSeg[]): { graph: string; out: string } {
   const parts: string[] = [];
-  segs.forEach((_, i) => parts.push(`[${i}:v]settb=AVTB,setpts=PTS-STARTPTS${tr(i) ? `,tpad=stop_mode=clone:stop_duration=${tr(i).toFixed(3)}` : ''}[v${i}]`));
+  segs.forEach((_, i) => { const d = transitionOut(segs, i); parts.push(`[${i}:v]settb=AVTB,setpts=PTS-STARTPTS${d ? `,tpad=stop_mode=clone:stop_duration=${d.toFixed(3)}` : ''}[v${i}]`); });
   let cur = 'v0', acc = 0;
   for (let i = 1; i < segs.length; i++) {
     acc += segs[i - 1]!.seconds;
-    const d = tr(i - 1);
+    const d = transitionOut(segs, i - 1);
     const next = `x${i}`;
     parts.push(d > 0
       ? `[${cur}][v${i}]xfade=transition=${segs[i - 1]!.transition}:duration=${d.toFixed(3)}:offset=${acc.toFixed(3)}[${next}]`
       : `[${cur}][v${i}]concat=n=2:v=1:a=0[${next}]`);
     cur = next;
   }
-  const inputs = segs.flatMap((s) => ['-i', s.file]);
-  await run(ffmpeg, ['-y', ...inputs, '-i', audio, '-filter_complex', parts.join(';'), '-map', `[${cur}]`, '-map', `${segs.length}:a`,
-    '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-pix_fmt', 'yuv420p', '-c:a', 'copy', '-shortest', out], signal);
-  fs.rmSync(audio, { force: true });
+  return { graph: parts.join(';'), out: cur };
+}
+
+const X264 = ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-pix_fmt', 'yuv420p'];
+
+/** Áudio contínuo de todas as cenas (a transição é só visual: a duração total não muda). */
+async function concatAudio(ffmpeg: string, segs: ConcatSeg[], audio: string, signal?: AbortSignal) {
+  const list = audio + '.txt';
+  fs.writeFileSync(list, segs.map((s) => `file '${s.file.replace(/'/g, "'\\''")}'`).join('\n'));
+  try { await run(ffmpeg, ['-y', '-f', 'concat', '-safe', '0', '-i', list, '-vn', '-c:a', 'aac', '-b:a', '192k', audio], signal); }
+  finally { fs.rmSync(list, { force: true }); }
+}
+
+export async function concatWithTransitions(ffmpeg: string, segs: ConcatSeg[], out: string, signal?: AbortSignal) {
+  if (!segs.some((_, i) => transitionOut(segs, i) > 0)) return concat(ffmpeg, segs.map((s) => s.file), out, signal);
+  const audio = out.replace(/\.\w+$/, '.audio.m4a');
+  await concatAudio(ffmpeg, segs, audio, signal);
+  try {
+    if (segs.length <= CONCAT_CHUNK) {
+      const g = xfadeGraph(segs);
+      await run(ffmpeg, ['-y', ...segs.flatMap((s) => [...(s.inputArgs ?? []), '-i', s.file]), '-i', audio, '-filter_complex', g.graph,
+        '-map', `[${g.out}]`, '-map', `${segs.length}:a`, ...X264, '-c:a', 'copy', '-shortest', out], signal);
+      return;
+    }
+    /* Muitas cenas (ex.: 198): um "-i" por cena + o grafo inteiro passam do limite de linha de comando do Windows
+       (spawn ENAMETOOLONG); e juntar BLOCOS longos com xfade faz o ffmpeg enfileirar minutos de quadros na memória
+       (17+ min sem terminar). Então: blocos de vídeo independentes, cada um JÁ COM a transição de entrada — ela só usa
+       o último quadro da cena anterior (congelado) e o começo da primeira cena do bloco — e os blocos se juntam por
+       cópia (sem recodificar), com o áudio contínuo por baixo. Mesmo resultado do caminho direto. */
+    const files: string[] = [];
+    try {
+      for (let a = 0; a < segs.length; a += CONCAT_CHUNK) {
+        const chunk: ConcatSeg[] = segs.slice(a, a + CONCAT_CHUNK);
+        const enter = a > 0 ? transitionOut(segs, a - 1) : 0;
+        /* entrada: o fim da cena anterior (último ~0,1 s) vira o quadro congelado da transição; conta 0 s na linha do tempo */
+        const lead: ConcatSeg[] = enter > 0 ? [{ ...segs[a - 1]!, seconds: 0, transitionSec: enter, inputArgs: ['-sseof', '-0.1'] }] : [];
+        const all = [...lead, ...chunk];
+        const g = xfadeGraph(all);
+        const file = out.replace(/\.\w+$/, `.part${String(files.length).padStart(2, '0')}.mp4`);
+        files.push(file);
+        await run(ffmpeg, ['-y', ...all.flatMap((s) => [...(s.inputArgs ?? []), '-i', s.file]), '-filter_complex', g.graph,
+          '-map', `[${g.out}]`, '-an', ...X264, file], signal);
+      }
+      const list = out + '.parts.txt';
+      fs.writeFileSync(list, files.map((f) => `file '${f.replace(/'/g, "'\\''")}'`).join('\n'));
+      try {
+        await run(ffmpeg, ['-y', '-f', 'concat', '-safe', '0', '-i', list, '-i', audio, '-map', '0:v', '-map', '1:a', '-c', 'copy', '-shortest', '-movflags', '+faststart', out], signal);
+      } finally { fs.rmSync(list, { force: true }); }
+    } finally {
+      for (const f of files) fs.rmSync(f, { force: true });
+    }
+  } finally {
+    fs.rmSync(audio, { force: true });
+  }
 }
 
 /**
