@@ -212,8 +212,15 @@ export function guideFrame(s: Pick<Settings, 'ffmpeg'>, frame: string): string |
   return fs.existsSync(g) ? g : undefined;
 }
 
-/** Filtro que tira a retícula (pontos Ben-Day) de quadrinho impresso: média de área funde os pontos em cor chapada. */
+/**
+ * Filtro que tira a retícula (pontos Ben-Day) de quadrinho impresso, conforme o tamanho da imagem:
+ *  - página/quadro escaneado GRANDE (> 700 px): média de área numa redução funde os pontos em cor chapada;
+ *  - quadro PEQUENO (≤ 700 px, recorte de página): a retícula já virou pontinhos de 1–2 px — amplia 4× e uma mediana
+ *    apaga os pontinhos soltos sem apagar contorno, rosto e texto (mediana mais forte destruía os rostos).
+ */
 export const DESCREEN_VF = 'scale=400:-2:flags=area,gblur=sigma=1,scale=1120:-2:flags=lanczos,unsharp=5:5:0.7:5:5:0';
+export const DESCREEN_SMALL_VF = 'scale=iw*4:-2:flags=bicubic,median=radius=3,scale=1120:-2:flags=lanczos,unsharp=5:5:0.6:5:5:0';
+export const descreenFilter = (width?: number): string => (width && width <= 700 ? DESCREEN_SMALL_VF : DESCREEN_VF);
 
 /**
  * Painel de HQ antiga (anos 1950) para o H3: a retícula impressa — milhares de pontinhos — virava LUZES, brilhos e
@@ -221,10 +228,11 @@ export const DESCREEN_VF = 'scale=400:-2:flags=area,gblur=sigma=1,scale=1120:-2:
  * prompt: com CFG 1 o H3 desenha o que a frase cita ("sem pontos de luz" gerava pontos de luz).
  */
 export function descreenPanel(s: Pick<Settings, 'ffmpeg'>, file: string): string {
-  const out = file.replace(/\.[^.\\/]+$/, '') + '.descreen.jpg';
+  /* ".descreen2": o filtro mudou (quadro pequeno) — cópias antigas não servem */
+  const out = file.replace(/\.[^.\\/]+$/, '') + '.descreen2.jpg';
   try {
     const fresh = fs.existsSync(out) && fs.statSync(out).mtimeMs >= fs.statSync(file).mtimeMs;
-    if (!fresh) spawnSync(resolveBin(s.ffmpeg), ['-y', '-v', 'error', '-i', file, '-vf', DESCREEN_VF, '-q:v', '3', out], { timeout: 30_000, windowsHide: true });
+    if (!fresh) spawnSync(resolveBin(s.ffmpeg), ['-y', '-v', 'error', '-i', file, '-vf', descreenFilter(imageDims(file)?.w), '-q:v', '3', out], { timeout: 30_000, windowsHide: true });
   } catch { /* sem ffmpeg: vai o original */ }
   return fs.existsSync(out) ? out : file;
 }
