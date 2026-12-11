@@ -640,8 +640,19 @@ export async function runRoute(opts: RunOptions): Promise<{ ok: boolean; error?:
       ensureCutTimes(project);
       const shots = remixTargets(project.refVideo?.edit, Number(project.refVideo?.durationSec) || 0).map((t) => t.dur);
       if (shots?.length && list.length === shots.length) {
-        list = list.map((s, i) => (s.manualDuration ? s : { ...s, durationSec: shots[i], manualDuration: true, keepSpeech: true }));
+        /* a fala ADAPTADA tem de caber: plano curto do original (2,6 s) com 12 palavras cortava o diálogo no meio —
+           a cena cresce até a fala caber (máx. 15 s, limite do H3); falas que já cabem mantêm o ritmo do original */
+        const wps = (project.skill?.formatDna?.wpm ?? 156) / 60;
+        const grown: string[] = [];
+        list = list.map((s, i) => {
+          if (s.manualDuration) return s;
+          const need = s.narration?.trim() ? estimateSpeechSec(s.narration, wps) : 0;
+          const dur = Math.min(15, Math.max(shots[i]!, need));
+          if (dur > shots[i]! + 0.05) grown.push(`${s.id ?? i + 1} ${shots[i]!.toFixed(1)}→${dur.toFixed(1)} s`);
+          return { ...s, durationSec: Math.round(dur * 100) / 100, manualDuration: true, keepSpeech: true };
+        });
         emit({ t: 'log', line: `remix: durações das ${shots.length} cenas = planos do original (${shots.map((x) => x.toFixed(1)).join(' · ')} s)` });
+        if (grown.length) emit({ t: 'log', line: `remix: ${grown.length} cena(s) alongada(s) para a fala caber inteira: ${grown.join(' · ')}` });
       } else if (shots?.length) emit({ t: 'log', line: `⚠ remix: ${list.length} cenas no plano × ${shots.length} planos no original — durações mantidas` });
     }
     const prevScenes = new Map(project.scenes.map((x) => [x.id, x]));
