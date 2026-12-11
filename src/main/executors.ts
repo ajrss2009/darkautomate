@@ -43,6 +43,7 @@ import { stepTimeoutSec } from './timeouts';
 import { flowGenerate } from './flow';
 import * as sfx from './sfx';
 import { moodFor, renderCodeMusic } from './codemusic';
+import { briefKeywords, briefLog, musicBrief, wantsScore } from './music-brief';
 import { youtubeUpload, uploadMeta } from './youtube-upload';
 import { resolveWorkflowPath } from './workflow-import';
 import { appendPublish } from './channels';
@@ -969,8 +970,16 @@ function commonVars(c: ExecContext, side: { maxSide?: number; multiple?: number;
     music_seconds: clamp(Math.round(total), 10, 360),
     style: `Instrumental background music for a ${vt?.label ?? 'video'} video, no vocals. ${c.project.idea}`.slice(0, 600),
     lyrics: '[Instrumental]',
+    ...scoreVars(c, total),
     ...songVars(c),
   };
+}
+
+/** Trilha sonora de história/remix: estilo e estrutura do briefing musical (época, pedido do usuário, arco das cenas). */
+function scoreVars(c: ExecContext, total: number): Record<string, string | number> {
+  if (c.step.kind !== 'music' || c.scene || c.project.musicMode === 'song' || !wantsScore(c.project)) return {};
+  const br = musicBrief(c.project, total);
+  return { style: [br.style, c.project.musicStyle].filter(Boolean).join(', ').slice(0, 600), lyrics: br.lyrics };
 }
 
 /** Canção com letra (lyric video, música com lipsync): estilo e letra do script.md (TITLE/STYLE/LYRICS) em vez da trilha instrumental. */
@@ -1026,6 +1035,7 @@ const comfyExec = (o: ExecutorOptions): Executor => async (c) => {
   const instrumentalWf = c.step.kind === 'music' && b.workflow === 'yue2-text2music.json' && c.project.musicMode !== 'song' && fs.existsSync(path.join(o.workflowsDir, 'yue2-instrumental.json'));
   const wfFile = instrumentalWf ? 'yue2-instrumental.json' : b.workflow;
   if (instrumentalWf) c.log('música instrumental: usando yue2-instrumental.json (sem voz)');
+  if (c.step.kind === 'music' && !c.scene && c.project.musicMode !== 'song' && wantsScore(c.project)) { const br = musicBrief(c.project); c.log(`trilha sonora: ${br.style.slice(0, 220)}… — arco: ${briefLog(br)}`); }
   const wfPath = resolveWorkflowPath(o.workflowsDir, c.settings, wfFile);
   if (!fs.existsSync(wfPath)) throw new Error(`workflow não encontrado: ${wfFile}`);
   const wf = JSON.parse(fs.readFileSync(wfPath, 'utf8'));
@@ -2776,7 +2786,15 @@ const builtinExec = (o: ExecutorOptions): Executor => async (c) => {
     if (list.length === 0) { c.log('biblioteca de músicas vazia (coloque arquivos em library/music)'); return { files: [] }; }
     const wanted = String((c.step.params as Record<string, unknown> | undefined)?.file ?? '').trim();
     const byName = wanted ? (list.find((f) => f === wanted) ?? list.find((f) => f.toLowerCase().includes(wanted.toLowerCase()))) : undefined;
-    const pick = byName ?? list[parseInt(crypto.createHash('md5').update(c.project.id).digest('hex').slice(0, 6), 16) % list.length]!;
+    /* história/remix: a faixa cujo nome mais combina com o briefing musical (época, instrumentos, climas) — não sorteio */
+    const byBrief = !byName && wantsScore(c.project) ? (() => {
+      const kw = briefKeywords(musicBrief(c.project));
+      const score = (f: string) => kw.filter((w) => f.toLowerCase().includes(w)).length;
+      const best = [...list].sort((a, b) => score(b) - score(a))[0];
+      if (best && score(best) > 0) { c.log(`trilha da biblioteca pelo briefing: ${best}`); return best; }
+      return undefined;
+    })() : undefined;
+    const pick = byName ?? byBrief ?? list[parseInt(crypto.createHash('md5').update(c.project.id).digest('hex').slice(0, 6), 16) % list.length]!;
     const dest = path.join(c.outDir, 'music' + path.extname(pick));
     fs.copyFileSync(path.join(dir, pick), dest);
     return { files: [dest] };

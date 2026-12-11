@@ -6,6 +6,7 @@ import type { Project, Settings } from '../shared/types';
 import * as ff from './ffmpeg';
 import { pluginsRoot } from './plugins';
 import { pythonCandidates } from './whisper-install';
+import { musicBrief, wantsScore } from './music-brief';
 
 /**
  * Trilha PROGRAMÁTICA: música escrita em código, sem modelo de IA nem banco de músicas.
@@ -28,6 +29,13 @@ export function moodFor(p: Project, params: Record<string, unknown> = {}): Mood 
   if (/tens|suspens|mist[eé]r|investiga|sombri|dark|thriller|dossi/.test(txt)) return 'darksynth';
   if (/lo-?fi|chill|estud/.test(txt)) return 'lofi';
   if (/8-?bit|chiptune|pixel/.test(txt)) return 'chiptune';
+  /* história/remix: o clima dominante do arco das cenas (tensão/mistério → darksynth; o resto → ambiente, nunca marimba) */
+  if (wantsScore(p)) {
+    const secs = musicBrief(p).sections;
+    const tense = secs.filter((s) => s.intensity >= 2).reduce((a, s) => a + s.to - s.from, 0);
+    const all = secs.reduce((a, s) => a + s.to - s.from, 0) || 1;
+    return tense / all >= 0.5 ? 'darksynth' : 'ambient';
+  }
   if (/synthwave|80s|retr[oô]/.test(txt)) return 'synthwave';
   /* DNA do formato: o BPM medido/descrito escolhe o clima de andamento mais próximo */
   const bpm = p.skill?.formatDna?.music?.bpm;

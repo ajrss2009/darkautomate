@@ -166,6 +166,10 @@ export function readProject(s: Settings, id: string): Project {
     /* a rota que define um volume baixo (ex.: quadrinhos a 2%) vence o padrão de 5% */
     if (!routeMusic.length) p.musicVolume = 0.05;
     else if (Math.max(...routeMusic) <= 0.2) p.musicVolume = Math.max(...routeMusic);
+    /* história/remix com falas (quadrinho, microdrama, dorama, remix): a trilha fica a 2%, bem abaixo das vozes */
+    const story = /quadrinho|hist[oó]ria|novel|drama|dorama|story|comic|storyboard|remix/i.test(`${p.skillId ?? p.skill?.id ?? ''} ${p.routeId ?? p.route?.id ?? ''}`);
+    const lines = !(p.scenes?.length) || p.scenes.some((x) => String(x.narration ?? '').trim());
+    if (story && lines && p.musicMode !== 'song' && (p.musicVolume ?? 1) <= 0.2) p.musicVolume = 0.02;
   }
   if (p.sfxVolume === undefined) p.sfxVolume = 0.05;
   return p;
