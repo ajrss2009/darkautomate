@@ -1,0 +1,9 @@
+{
+  "_doc": "Krea 2 Turbo (int8) + LoRA Niji V1.safetensors (gatilho nk7style), sem refinador de prompt. Retratos e figurinos no estilo Niji realista.",
+  "maxSide": 1344,
+  "multiple": 16,
+  "outputNode": "29",
+  "vars": {},
+  "label": "Krea 2 Niji (V1)",
+  "capability": "image"
+}

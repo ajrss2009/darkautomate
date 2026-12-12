@@ -55,6 +55,9 @@ function main() {
   assert.equal(cfg.project.route!.steps[0]!.bindings[0]!.type, 'harness', 'rota com o provedor de cada etapa');
   assert.equal((cfg.project.finalEffects as { filter: string }).filter, 'technicolor');
   assert.ok(!('idea' in cfg.project) && !('scenes' in cfg.project) && !('attachments' in cfg.project) && !('id' in cfg.project), 'sem conteúdo');
+  assert.deepEqual(cfg.input, { title: 'Natal', idea: 'ideia' }, 'título e prompt de entrada vão junto (fora de project)');
+  assert.equal(exportProjectConfig(s, p, { withInput: false }).input, undefined, 'desmarcado: sem título e prompt');
+  assert.deepEqual(configProjectFields(cfg).name, undefined, 'aplicar não troca o título por padrão');
   assert.deepEqual(cfg.providers.api.map((x) => x.id), ['openai'], 'só a API usada');
   assert.ok(cfg.providers.api[0]!.apiKey.startsWith('pw1:'));
   assert.deepEqual(cfg.providers.comfyServers.map((x) => x.id), ['local']);
@@ -67,6 +70,8 @@ function main() {
   assert.equal(listProjectConfigs(s).length, 2);
   assert.equal(listProjectConfigs(s)[0]!.route, 'Rota Natal');
   const back = readProjectConfig(s, saved.id);
+  assert.equal(back.input?.idea, 'ideia', 'o arquivo salvo guarda o prompt');
+  assert.equal(listProjectConfigs(s)[0]!.input?.title, 'Natal');
 
   /* em outra máquina, sem nada: cria o que falta, com as chaves (senha) */
   const blank = { workspace: ws, providers: [], harnesses: {}, comfyServers: [], mediaBanks: [] } as unknown as Settings;

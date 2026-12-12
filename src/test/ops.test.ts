@@ -196,3 +196,19 @@ async function main() {
   console.log('ops/editor/batch tests: OK');
 }
 main().catch((e) => { console.error(e); process.exit(1); });
+
+/* scenes.json igual não é regravado: a data fica a mesma e a trilha não é refeita só porque o projeto foi salvo */
+{
+  const { writeIfChanged } = require('../main/ops') as typeof import('../main/ops');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ff-wic-'));
+  const f = path.join(dir, 'scenes.json');
+  writeIfChanged(f, '[1]');
+  const t0 = fs.statSync(f).mtimeMs;
+  fs.utimesSync(f, new Date(t0 - 60_000), new Date(t0 - 60_000));
+  const old = fs.statSync(f).mtimeMs;
+  writeIfChanged(f, '[1]');
+  assert.equal(fs.statSync(f).mtimeMs, old, 'conteúdo igual: arquivo intocado');
+  writeIfChanged(f, '[2]');
+  assert.equal(fs.readFileSync(f, 'utf8'), '[2]', 'conteúdo novo: grava');
+  fs.rmSync(dir, { recursive: true, force: true });
+}

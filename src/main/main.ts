@@ -1496,6 +1496,12 @@ async function createProjectFull(input0: CreateInput): Promise<Project> {
   if (/remix/i.test(input.skillId ?? '') && !input.refVideoFile)
     throw new Error('Remix precisa do vídeo original: escolha o arquivo em "Vídeo de referência" ou cole o link do vídeo (YouTube, TikTok, Instagram…).');
   for (const f of [input.refScriptFile, input.refVideoFile]) if (f && !fs.existsSync(f)) throw new Error(`arquivo de referência não encontrado: ${f}`);
+  /* configuração salva com título e prompt de entrada: preenche o que veio vazio */
+  if (input.configId) {
+    const ci = readProjectConfig(settings, input.configId).input;
+    if (ci && !input.idea?.trim() && ci.idea.trim()) input.idea = ci.idea;
+    if (ci && !input.name?.trim() && ci.title.trim()) input.name = ci.title;
+  }
   const p = createProject(settings, input);
   /* série de microdrama: o projeto nasce como Ep. 1 da série (fórmula escolhida no Novo projeto) */
   if (p.skillId === 'microdrama-serie' && !p.series) {
@@ -2773,9 +2779,9 @@ function registerIpc() {
     return { file: r.filePaths[0], secrets: b.secrets, providers: settings.providers.length };
   });
   /* ── configuração COMPLETA do projeto (rota com provedores por etapa, vozes, legenda, efeitos…) + os provedores que usa ── */
-  h('projcfg:save', async (id: string, o: { name?: string; password?: string; toFile?: boolean } = {}) => {
+  h('projcfg:save', async (id: string, o: { name?: string; password?: string; toFile?: boolean; withInput?: boolean } = {}) => {
     const p = ops.readProject(settings, id);
-    const cfg = saveProjectConfig(settings, exportProjectConfig(settings, p, { name: o.name, password: o.password || undefined }));
+    const cfg = saveProjectConfig(settings, exportProjectConfig(settings, p, { name: o.name, password: o.password || undefined, withInput: o.withInput }));
     let file: string | undefined;
     if (o.toFile) {
       const r = await dialog.showSaveDialog(win!, { title: 'Exportar configuração do projeto', defaultPath: path.join(app.getPath('documents'), `${cfg.id}.ffproject.json`), filters: [{ name: 'Configuração de projeto', extensions: ['json'] }] });
@@ -2791,9 +2797,12 @@ function registerIpc() {
     const c = readProjectConfig(settings, r.filePaths[0]);
     return saveProjectConfig(settings, { ...c, id: '' }).id;
   });
-  h('projcfg:apply', (id: string, cfgId: string, password?: string) => {
+  h('projcfg:apply', (id: string, cfgId: string, password?: string, withInput?: boolean) => {
     const p = ops.readProject(settings, id);
-    const r = applyProjectConfig(p, readProjectConfig(settings, cfgId), password || undefined);
+    const cfg = readProjectConfig(settings, cfgId);
+    const r = applyProjectConfig(p, cfg, password || undefined);
+    /* título e prompt de entrada só quando pedido (por padrão o projeto mantém os seus) */
+    if (withInput && cfg.input) { if (cfg.input.title.trim()) p.name = cfg.input.title; if (cfg.input.idea.trim()) p.idea = cfg.input.idea; }
     ops.saveProjectFile(settings, p);
     return r;
   });

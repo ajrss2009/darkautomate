@@ -58,8 +58,17 @@ export async function ensureFlowBrowser(s: Settings, id: string, log: (l: string
 }
 export const flowDebugDir = (s: Settings, id: string) => path.join(paths(s, id).dir, 'flow-debug');
 /** Projeto do Flow usado pela automação desta conta (reaproveitado nas próximas gerações). */
-export const flowProjectOf = (s: Settings, id: string) => { try { const u = fs.readFileSync(path.join(paths(s, id).dir, 'flow-project.txt'), 'utf8').trim(); return /^https?:\/\/[\w.:-]+\/project\//.test(u) ? u : undefined; } catch { return undefined; } };
-export const setFlowProject = (s: Settings, id: string, url: string) => { try { fs.writeFileSync(path.join(paths(s, id).dir, 'flow-project.txt'), url, 'utf8'); } catch { /* ignora */ } };
+/* UM PROJETO DO FLOW POR PROJETO DO APP: o projeto único da conta acumulava centenas de imagens, e a grade recarregava
+   itens antigos aos poucos (até 75 s depois do pedido) — retratos trocados (ISOLDE recebeu o LORIAN de outra execução).
+   Com a chave (id do projeto do app), cada projeto tem o seu; sem chave (telas avulsas), o da conta como antes. */
+const projMap = (s: Settings, id: string) => path.join(paths(s, id).dir, 'flow-projects.json');
+const readMap = (s: Settings, id: string): Record<string, string> => { try { return JSON.parse(fs.readFileSync(projMap(s, id), 'utf8')) as Record<string, string>; } catch { return {}; } };
+export const flowProjectOf = (s: Settings, id: string, key?: string) => {
+  if (key) { const u = readMap(s, id)[key]; return u && /^https?:\/\/[\w.:-]+\/project\//.test(u) ? u : undefined; }
+  try { const u = fs.readFileSync(path.join(paths(s, id).dir, 'flow-project.txt'), 'utf8').trim(); return /^https?:\/\/[\w.:-]+\/project\//.test(u) ? u : undefined; } catch { return undefined; } };
+export const setFlowProject = (s: Settings, id: string, url: string, key?: string) => {
+  if (key) { const m = readMap(s, id); m[key] = url; try { fs.writeFileSync(projMap(s, id), JSON.stringify(m, null, 1), 'utf8'); } catch { /* ignora */ } return; }
+  try { fs.writeFileSync(path.join(paths(s, id).dir, 'flow-project.txt'), url, 'utf8'); } catch { /* ignora */ } };
 
 export const autoRoot = (s: Settings) => path.join(s.workspace, 'automations');
 export const accountDir = (s: Settings, id: string) => {

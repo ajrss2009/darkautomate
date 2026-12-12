@@ -305,7 +305,7 @@ export interface GeneratorProfile {
 }
 /** Contrato de prompt por formato (catálogo XXXI–XXXIII): campos obrigatórios antes de gastar crédito. */
 export type PromptFormat = 'microdrama' | 'dramatizado' | 'dossie' | 'trailer' | 'ugc' | 'musica' | 'inserto';
-export interface SubtitleStyle { burn: boolean; position: 'bottom' | 'middle' | 'top'; size: number; color: string; box: boolean; kind?: SubtitleKind; /** cor de destaque (bold/karaoke/neon) */ accent?: string; /** família da fonte (vazio = a padrão do tipo de legenda) */ font?: string }
+export interface SubtitleStyle { burn: boolean; position: 'bottom' | 'middle' | 'top' | 'instagram'; size: number; color: string; box: boolean; kind?: SubtitleKind; /** cor de destaque (bold/karaoke/neon) */ accent?: string; /** família da fonte (vazio = a padrão do tipo de legenda) */ font?: string }
 /** Fontes que uma skill mista pode mesclar: motion graphics/código, bancos de mídia e vídeo/imagem por IA (MiniMax etc.). */
 export type MixSource = 'motion' | 'stock' | 'ai';
 
@@ -547,6 +547,7 @@ export interface Project {
   skillId?: string;                    // skill escolhida (= tipo de vídeo)
   scriptStyle?: string;                // estilo de roteiro (opcional, definido pelo usuário)
   videoStyle?: string;                 // estilo de vídeo (opcional, definido pelo usuário)
+  visualStyle?: string;                // estilo visual escolhido (realista, niji-realista, anime, cartoon, 3d): entra no começo do videoStyle
   /** estilo de ÉPOCA (texto + LoRAs de imagem e vídeo): id de period-style.ts, 'none' ou ausente/'auto' (detecta pela história) */
   period?: string;
   /** cenários cuja IMAGEM gera partículas/pontos de luz no MiniMax H3 (detectado pela revisão visual): vão só por texto */
@@ -993,6 +994,8 @@ export interface FormatDna {
 export interface LibraryCharacter {
   /** como o retrato foi gerado: bicho de verdade ou personagem (refaz o retrato quando a regra muda) */
   portraitKind?: 'real-animal' | 'character';
+  /** Estilo em que o retrato foi gerado (photo, niji, anime, cartoon, 3d): projeto de outro estilo gera de novo. */
+  portraitStyle?: string;
   id: string;
   name: string;
   /** o que é: personagem (padrão), cenário (local fixo) ou objeto (prop) */

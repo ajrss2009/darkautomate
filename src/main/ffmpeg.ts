@@ -479,9 +479,11 @@ const assColor = (hex: string) => { const m = /^#?([0-9a-f]{6})$/i.exec(hex.trim
 /** force_style do libass a partir do estilo da legenda (tamanho em px de um quadro de 1080 linhas). */
 export function subtitleForceStyle(st: SubtitleStyle): string {
   const align = st.position === 'top' ? 8 : st.position === 'middle' ? 5 : 2;
+  /* Instagram: base do texto a ~29% da altura (texto a cerca de 1/3 abaixo do meio) (acima da legenda e dos botões do Reels); PlayResY padrão do libass = 288 */
+  const marginV = st.position === 'instagram' ? Math.round(288 * 0.29) : 24;
   const size = Math.max(8, Math.round((st.size || 46) * 288 / 1080));
   const font = subtitleFontName(st.font);
-  return [`Fontsize=${size}`, `PrimaryColour=${assColor(st.color || '#ffffff')}`, `Alignment=${align}`, 'MarginV=24',
+  return [`Fontsize=${size}`, `PrimaryColour=${assColor(st.color || '#ffffff')}`, `Alignment=${align}`, `MarginV=${marginV}`,
     ...(font ? [`Fontname=${font}`] : []),
     st.box ? 'BorderStyle=3,Outline=1,BackColour=&H80000000' : 'BorderStyle=1,Outline=2,Shadow=0'].join(',');
 }
@@ -747,7 +749,8 @@ export function buildAss(words: SubWord[], st: SubtitleStyle, size: { w: number;
   const fs = kind === 'word' ? Math.round(base * 1.6) : kind === 'bold' || kind === 'highlight' || kind === 'comic' ? Math.round(base * (tall ? 1.05 : 1.25)) : kind === 'minimal' ? Math.round(base * 0.8) : base;
   const color = assColor(st.color || '#ffffff'), accent = assColor(st.accent || (kind === 'neon' ? '#00e5ff' : '#ffe14d'));
   const align = st.position === 'top' ? 8 : st.position === 'middle' ? 5 : 2;
-  const marginV = st.position === 'middle' ? 0 : Math.round(H * (tall ? (st.position === 'top' ? 0.12 : 0.16) : 0.07));
+  /* instagram: base do texto a ~29% da altura (texto a cerca de 1/3 abaixo do meio) no vertical (altura das legendas dos dramas curtos; fora da área da legenda/botões do Reels) */
+  const marginV = st.position === 'middle' ? 0 : Math.round(H * (st.position === 'instagram' ? (tall ? 0.29 : 0.25) : tall ? (st.position === 'top' ? 0.12 : 0.16) : 0.07));
   const font = subtitleFontName(st.font) || (kind === 'bold' || kind === 'word' || kind === 'highlight' || kind === 'comic' ? 'Arial Black' : kind === 'typewriter' ? 'Courier New' : 'Arial');
   const ol = (k: number) => Math.max(1, Math.round(fs * k));
   /* Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding */

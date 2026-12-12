@@ -51,6 +51,23 @@ export function userMusicTags(text: string | undefined): string[] {
 }
 
 /** Paleta da época/formato: o "som" do filme. */
+/** GÊNERO da história (lido da ideia, das cenas e do elenco): instrumentação no clima dela, não só "orquestral". */
+const GENRES: Array<{ re: RegExp; tags: string }> = [
+  { re: /feiti[cç]|magia|m[aá]gic|\balmas?\b|esp[ií]rito|ritual|necro|bruxa|\bmagos?\b|feiticeir|maldi[cç]|vampir|sorcer|spell|\bsouls?\b|ghost|witch|curse|g[oó]tic|gothic|fantasia|fantasy|receptáculo|vessel/gi,
+    tags: 'gothic fantasy score, dark romantic strings, haunting choir pads, harp and celesta' },
+  { re: /terror|horror|assombr|dem[oô]ni|possess|haunt|demon|monstro|monster/gi, tags: 'dark horror ambience, dissonant strings, low drones' },
+  { re: /\bnaves?\b|espacia|alien|rob[oô]|futur|cyber|android|space ?ship|galax/gi, tags: 'sci-fi atmosphere, analog synths, pulsing arpeggios' },
+  { re: /\blutas?\b|tiroteio|persegui|explos|batalha|\bfight|chase|battle|\bguns?\b|espada|sword/gi, tags: 'driving percussion, staccato strings, epic brass hits' },
+  { re: /detetive|\bcrimes?\b|assassin|m[aá]fia|investiga|noir|detective|murder/gi, tags: 'noir crime score, brushed drums, muted trumpet, tense bass' },
+  { re: /romance|apaixon|beij|namor|casamento|noiva|\blove\b|kiss|wedding/gi, tags: 'romantic piano and warm strings' },
+  { re: /com[eé]dia|engra[cç]ad|piada|hil[aá]ri|funny|comedy/gi, tags: 'playful pizzicato, light woodwinds, quirky percussion' },
+];
+export function genreOf(p: Project): string {
+  const text = [p.name, p.idea, p.videoStyle, ...(p.scenes ?? []).flatMap((s) => [s.title, s.narration, (s as { setting?: string }).setting, (s as { location?: string }).location, s.visualIntent]),
+    ...(p.characters ?? []).map((c) => `${c.name} ${(c as { look?: string }).look ?? ''}`)].filter(Boolean).join(' ');
+  return GENRES.map((g) => ({ g, n: (text.match(g.re) ?? []).length })).filter((x) => x.n >= 2).sort((a, b) => b.n - a.n).slice(0, 2).map((x) => x.g.tags).join(', ');
+}
+
 function paletteOf(p: Project): string {
   const per = projectPeriod(p);
   if (per?.id === 'anos50') return '1950s Hollywood film score, lush orchestral strings, piano, muted trumpet, noir jazz touches';
@@ -109,6 +126,7 @@ export function musicBrief(p: Project, totalSec?: number): MusicBrief {
   const style = [
     'instrumental film soundtrack, no vocals',
     user.length ? user.join(', ') : '',
+    genreOf(p),
     paletteOf(p),
     moods.join(', '),
     'one recurring main theme, sparse arrangement that leaves room for dialogue',

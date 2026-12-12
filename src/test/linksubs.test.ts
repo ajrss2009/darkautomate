@@ -88,3 +88,13 @@ async function main() {
   console.log('linksubs tests: OK');
 }
 main().catch((e) => { console.error(e); process.exit(1); });
+
+/* posição Instagram: base do texto a ~21% da altura no vertical (altura das legendas dos dramas curtos, acima da UI do Reels) */
+{
+  const ws = [{ w: 'Você', start: 0, end: 0.4 }, { w: 'consegue', start: 0.4, end: 1 }];
+  const ass = buildAss(ws, { burn: true, position: 'instagram', size: 46, color: '#ffffff', box: false, kind: 'classic' }, { w: 1080, h: 1920 });
+  const style = ass.split('\n').find((l) => l.startsWith('Style: Main'))!;
+  const f = style.split(',');
+  assert.equal(f[18], '2', 'instagram: alinhado embaixo no centro');
+  assert.equal(f[21], String(Math.round(1920 * 0.29)), 'instagram: margem de 29% da altura');
+}

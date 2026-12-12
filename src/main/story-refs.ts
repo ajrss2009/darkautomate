@@ -11,7 +11,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import type { Binding, Project, Scene, Settings } from '../shared/types';
 import type { ExecContext, ExecResult, Executor } from './engine';
-import { applyCharacters, charDir, charFile, findByName, generateReferenceImage, getCharacter, isRealAnimal, listCharacters, lookSpecies, referenceFile } from './characters';
+import { portraitStyleOf, NIJI_PHOTO, NIJI_PHOTO_STYLE, SEMI_REAL, SEMI_REAL_STYLE, STYLE_WORDS, styleKind, type StyleKind, applyCharacters, charDir, charFile, findByName, generateReferenceImage, getCharacter, isRealAnimal, listCharacters, lookSpecies, referenceFile } from './characters';
 import { createHash } from 'node:crypto';
 import { characterSheet } from './prompts';
 import { attachmentPath, characterPhoto } from './attachments';
@@ -31,12 +31,18 @@ export function storyStyle(p: Pick<Project, 'videoStyle' | 'skill' | 'idea'> & P
   /* vídeo do H3: estilo curto do The Boss (o texto de época fica só nos retratos) */
   const per = o.video ? undefined : projectPeriod(p);
   const base = storyStyleBase(p);
+  /* estilo desenhado/estilizado: da época só o figurino (o "film grain, classic film look" puxava foto) */
+  if (per && styleKind(base) !== 'photo') return `${base}, period-accurate hairstyles, clothing and props`;
   return per ? `${base}, ${per.prompt}` : base;
 }
 function storyStyleBase(p: Pick<Project, 'videoStyle' | 'skill' | 'idea'>): string {
   const s = `${p.videoStyle ?? ''} ${p.skill?.id ?? ''}`.toLowerCase();
-  if (/anime|cartoon|2d/.test(s)) return 'Cinematic 2D-animated style, clean line art, consistent character design';
-  if (/3d|cg/.test(s)) return 'Cinematic 3D CG animation style, soft global illumination';
+  /* Niji realista: vem antes de "anime" (o pedido costuma citar anime junto) */
+  if (SEMI_REAL.test(s) && NIJI_PHOTO.test(s)) return `Cinematic ${NIJI_PHOTO_STYLE}, consistent character faces, short drama framing`;
+  if (SEMI_REAL.test(s)) return `Cinematic ${SEMI_REAL_STYLE}, consistent character design, not a cartoon, no flat cel shading, no line art`;
+  if (/\banime\b|\bmanga\b/.test(s)) return 'Cinematic modern 2D anime style, clean line art, cel shading, consistent character design, never photorealistic';
+  if (/cartoon|2d/.test(s)) return 'Cinematic 2D cartoon animation style, bold outlines, flat colors, consistent character design, never photorealistic';
+  if (/\b3d\b|\bcgi?\b/.test(s)) return 'Cinematic 3D CG animation style, stylized characters, soft global illumination, never photorealistic';
   return 'Cinematic live-action, photorealistic, shallow depth of field, natural film grain, rich color grading';
 }
 
@@ -60,11 +66,17 @@ function duplicateOf(s: Settings, item: ReturnType<typeof getCharacter>): string
 /** Ferramenta interna library-refs (etapa da rota, escopo projeto). */
 export async function libraryRefsTool(c: ExecContext, executors: Partial<Record<Binding['type'], Executor>>): Promise<ExecResult> {
   const prm = (c.step.params ?? {}) as Record<string, unknown>;
-  const chain: Binding[] = Array.isArray(prm['imageBindings']) && (prm['imageBindings'] as unknown[]).length
+  const KREA_NIJI = { type: 'comfyui', server: 'local', workflow: NIJI_PHOTO.test(c.project.videoStyle ?? '') ? 'krea2-niji-foto-t2i.json' : 'krea2-niji-t2i.json' } as Binding;
+  const baseChain: Binding[] = Array.isArray(prm['imageBindings']) && (prm['imageBindings'] as unknown[]).length
     ? prm['imageBindings'] as Binding[]
     : projectPeriod(c.project)?.imageLora
       ? [{ type: 'comfyui', server: 'local', workflow: 'z-image-turbo-t2i.json' } as Binding, { type: 'flow' } as Binding]
       : [{ type: 'flow' } as Binding, { type: 'comfyui', server: 'local', workflow: 'z-image-turbo-t2i.json' } as Binding];
+  /* Niji realista: retratos e figurinos no Krea 2 com a LoRA Niji (V1.safetensors, gatilho nk7style) ANTES de tudo,
+     mesmo quando a rota fixa outra lista (o Flow saía foto e travava); os da rota ficam de reserva */
+  const niji = SEMI_REAL.test(c.project.videoStyle ?? '');
+  const chain: Binding[] = niji ? [KREA_NIJI, ...baseChain.filter((b) => !/^krea2-niji/.test((b as { workflow?: string }).workflow ?? ''))] : baseChain;
+  if (niji) c.log(`estilo ${NIJI_PHOTO.test(c.project.videoStyle ?? '') ? 'Niji realista' : 'Niji semi-realista'}: retratos e figurinos no Krea 2 + LoRA Niji (${(KREA_NIJI as { workflow?: string }).workflow})`);
   const style = storyStyle(c.project);
   { const per = projectPeriod(c.project); if (per) c.log(`estilo de época: ${per.label}${per.imageLora ? ` — retratos no Z-Image com a LoRA ${per.imageLora.file}` : ''}${per.videoLora ? `; vídeo com a LoRA ${per.videoLora.file}` : ''}`); }
   const ids = (c.project.characters ?? []).map((x) => x.id);
@@ -78,13 +90,17 @@ export async function libraryRefsTool(c: ExecContext, executors: Partial<Record<
     /* retrato deste projeto gerado com a regra antiga (bicho de verdade × personagem): refaz */
     const kindNow = isRealAnimal(item.look) ? 'real-animal' : 'character';
     const stale = have && (item.tags ?? []).includes(c.project.id) && lookSpecies(item.look) !== 'human' && item.portraitKind !== kindNow;
+    /* retrato feito em OUTRO estilo visual (ex.: Niji realista × Microdrama realista): gera de novo neste estilo */
+    const styleNow = portraitStyleOf(style);
+    const otherStyle = !!have && !stale && !!item.portraitStyle && item.portraitStyle !== styleNow;
+    if (otherStyle) c.log(`referência de ${item.name}: retrato no estilo ${item.portraitStyle}, o projeto é ${styleNow} — gerando de novo`);
     if (stale) c.log(`referência de ${item.name}: retrato no estilo errado (${item.portraitKind ?? 'antigo'} → ${kindNow}) — gerando de novo`);
-    if (have && item.portrait && !stale) { files.push(have); continue; }
+    if (have && item.portrait && !stale && !otherStyle) { files.push(have); continue; }
     let ok = false;
     for (const b of chain) {
       if (!executors[b.type]) continue;
       try {
-        item = await generateReferenceImage(c.settings, executors, id, b, style, c.log);
+        item = await generateReferenceImage(c.settings, executors, id, b, style, c.log, c.project.id);
         /* o Flow às vezes devolve uma mídia antiga do projeto (ex.: o retrato de outro personagem):
            imagem idêntica à de outro item da biblioteca é rejeitada e a próxima opção é tentada */
         const dup = duplicateOf(c.settings, item);
@@ -451,8 +467,8 @@ async function outfitRefs(c: ExecContext, executors: Partial<Record<Binding['typ
         const exec = executors[b.type]; if (!exec) continue;
         const withRef = b.type === 'flow' && !!base;
         const prompt = withRef
-          ? `The SAME person as in the attached reference picture (${name}: identical face, hair, skin, age and body), now wearing ${outfit}. One single full-body figure, front view, standing, neutral expression, plain light grey studio background, soft even light, sharp focus, photorealistic. Only the clothing changes. Style: ${style}.`
-          : `Full-body studio photograph of ${name} standing alone in the center of the frame: ${identity}, wearing ${outfit}${pc.look && /\b\d{1,3}[- ]year[- ]old\b/i.test(pc.look) ? '' : ''}. A single front-facing full-body figure filling the frame from head to feet, neutral expression, plain empty light grey backdrop around the figure, soft even studio light, sharp focus, photorealistic, cinematic. Style: ${style}.`;
+          ? `The SAME person as in the attached reference picture (${name}: identical face, hair, skin, age and body), now wearing ${outfit}. One single full-body figure, front view, standing, neutral expression, plain light grey studio background, soft even light, sharp focus, ${styleKind(style) === 'photo' ? 'photorealistic' : STYLE_WORDS[styleKind(style) as Exclude<StyleKind, 'photo'>]}. Only the clothing changes. Style: ${style}.`
+          : `Full-body studio ${styleKind(style) === 'photo' ? 'photograph' : 'portrait'} of ${name} standing alone in the center of the frame: ${identity}, wearing ${outfit}${pc.look && /\b\d{1,3}[- ]year[- ]old\b/i.test(pc.look) ? '' : ''}. A single front-facing full-body figure filling the frame from head to feet, neutral expression, plain empty light grey backdrop around the figure, soft even studio light, sharp focus, ${styleKind(style) === 'photo' ? 'photorealistic, cinematic' : STYLE_WORDS[styleKind(style) as Exclude<StyleKind, 'photo'>]}. Style: ${style}.`;
         try {
           const img = await genOutfitImage(c, exec, b, prompt, name, withRef ? base : undefined);
           fs.mkdirSync(path.dirname(dst), { recursive: true }); fs.copyFileSync(img, dst);

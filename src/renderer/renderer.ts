@@ -1,3 +1,4 @@
+import { VISUAL_STYLES } from '../shared/visual-styles';
 import type { Agent, Attachment, Binding, CastMember, EngineEvent, ExecutorProfile, FxSegment, Project, Route, Scene, SceneKind, Settings, Skill, StockSource, SubtitleStyle, ThumbnailTemplate, TrackState } from '../shared/types';
 import { KIND_LABEL as KIND_LABEL_NP } from './library-ui';
 import { LANGUAGES, renderRoutesLib, renderSettings, renderSkills, openSkillFromVideos, type Ctx } from './library-ui';
@@ -52,7 +53,7 @@ interface Forge {
   sceneClearMedia(id: string, sceneId: string): Promise<unknown>;
   scenePrompts(id: string, sceneId: string): Promise<unknown>; sceneUseFile(id: string, sceneId: string, file?: string): Promise<unknown>;
   projectConfigList(): Promise<unknown>; projectConfigSave(id: string, o?: unknown): Promise<unknown>; projectConfigImportFile(): Promise<unknown>;
-  projectConfigApply(id: string, cfgId: string, password?: string): Promise<unknown>; projectConfigDelete(id: string): Promise<unknown>;
+  projectConfigApply(id: string, cfgId: string, password?: string, withInput?: boolean): Promise<unknown>; projectConfigDelete(id: string): Promise<unknown>;
   meta(): Promise<{ videoTypes: Array<{ id: string; label: string; defaultAspect: string; defaultDurationSec: number; sceneKind?: SceneKind }>; routes: Route[]; skills: Skill[]; agents: Agent[]; thumbnails: ThumbnailTemplate[]; voices: Array<{ name: string; path: string }>; profiles?: ExecutorProfile[]; sfxLibrary?: SfxItem[] }>;
   migrateLanguage(id: string, o: { language: string; visuals?: boolean; run?: boolean }): Promise<{ project: Project; run?: { ok: boolean; error?: string } }>;
   deriveProject(id: string, i: Record<string, unknown>): Promise<Project>;
@@ -1197,8 +1198,18 @@ async function renderNew() {
   /* CONFIGURAÇÃO SALVA: rota com provedores por etapa, vozes, legenda, efeitos… de um projeto anterior */
   const npCfg = h('select', { id: 'np-config', title: 'Usa a configuração completa salva de outro projeto (botão 💾 Config na lista de projetos). Vence a rota e os ajustes escolhidos aqui.' }, h('option', { value: '' }, '— nenhuma —')) as HTMLSelectElement;
   const npCfgPw = h('input', { id: 'np-config-pw', type: 'password', placeholder: 'senha das chaves (se houver)', autocomplete: 'off', style: 'display:none' }) as HTMLInputElement;
-  void guard(() => forge.projectConfigList() as Promise<Array<{ id: string; name: string; secrets: string; route?: string }>>).then((l) => { for (const c of l ?? []) npCfg.append(h('option', { value: c.id, 'data-secrets': c.secrets }, `${c.name}${c.route ? ` · ${c.route}` : ''}${c.secrets === 'encrypted' ? ' · 🔐' : ''}`)); });
-  npCfg.addEventListener('change', () => { npCfgPw.style.display = npCfg.selectedOptions[0]?.getAttribute('data-secrets') === 'encrypted' ? '' : 'none'; });
+  const cfgInputs = new Map<string, { title: string; idea: string }>();
+  void guard(() => forge.projectConfigList() as Promise<Array<{ id: string; name: string; secrets: string; route?: string; input?: { title: string; idea: string } }>>).then((l) => { for (const c of l ?? []) { if (c.input) cfgInputs.set(c.id, c.input); npCfg.append(h('option', { value: c.id, 'data-secrets': c.secrets }, `${c.name}${c.route ? ` · ${c.route}` : ''}${c.input?.idea.trim() ? ' · 📝' : ''}${c.secrets === 'encrypted' ? ' · 🔐' : ''}`)); } });
+  npCfg.addEventListener('change', () => void (async () => {
+    npCfgPw.style.display = npCfg.selectedOptions[0]?.getAttribute('data-secrets') === 'encrypted' ? '' : 'none';
+    /* configuração com título e prompt de entrada: preenche os campos (pergunta antes de trocar o que já foi digitado) */
+    const ci = cfgInputs.get(npCfg.value); if (!ci) return;
+    const n = name as HTMLInputElement, d = idea as HTMLTextAreaElement;
+    const typed = (n.value.trim() && ci.title.trim() && n.value !== ci.title) || (d.value.trim() && ci.idea.trim() && d.value !== ci.idea);
+    if (typed && !await askConfirm('Trocar o título e o prompt digitados pelos da configuração salva?', { danger: false, ok: 'Trocar' })) return;
+    if (ci.title.trim()) { n.value = ci.title; n.dispatchEvent(new Event('input')); }
+    if (ci.idea.trim()) { d.value = ci.idea; d.dispatchEvent(new Event('input')); }
+  })());
   const cfgBox = h('div', { class: 'row', id: 'np-config-box' }, h('strong', {}, '💾 Configuração salva'), npCfg, npCfgPw);
   /* AVATAR REATIVO: pasta com as poses em PNG (avatar_neutro.png, avatar_surpreso.png…) */
   let avatarDir = '';
@@ -1227,6 +1238,9 @@ async function renderNew() {
     ...(favRoutes.length ? [h('optgroup', { label: 'Todas as rotas' }, ...meta.routes.filter((r) => !r.favorite).map(routeOpt))] : meta.routes.map(routeOpt))) as HTMLSelectElement;
   const scriptStyle = h('textarea', { id: 'np-script-style', rows: '3', placeholder: 'Opcional. Ex.: tom bem-humorado, frases curtas, começar com uma pergunta provocativa, falar em 2ª pessoa ("você")…' });
   const videoStyle = h('textarea', { id: 'np-video-style', rows: '3', placeholder: 'Opcional. Ex.: paleta azul e laranja, traço grosso, câmera sempre em movimento lento, sem texto na tela…' });
+  /* ESTILO VISUAL das histórias (realista, Niji realista, anime, cartoon, 3D): entra no começo do Estilo de vídeo */
+  const visualSel = h('select', { id: 'np-visual-style', title: 'Aparência de retratos, cenários e vídeo em toda skill de história (quadrinho → vídeo, dorama, microdrama, remix…). Prevalece sobre a aparência descrita na skill.' },
+    h('option', { value: '' }, '— padrão da skill —'), ...VISUAL_STYLES.map((v) => h('option', { value: v.id, title: v.hint }, `${v.label} — ${v.hint}`))) as HTMLSelectElement;
   const musicStyle = h('textarea', { id: 'np-music-style', rows: '2', placeholder: 'Opcional (clipes musicais). Ex.: lo-fi, chill, vinil, café, noturno, instrumental.' });
   const musicMode = h('select', { id: 'np-music-mode' }, ...[['instrumental', 'Instrumental'], ['song', 'Canção (com letra)']].map(([v, l]) => h('option', { value: v }, l))) as HTMLSelectElement;
   /* coletânea: o usuário estima a duração mínima e máxima (minutos) e o tamanho de cada faixa */
@@ -1258,7 +1272,10 @@ async function renderNew() {
     ...SUBTITLE_FONTS.map((f) => h('option', { value: f.id }, f.label))) as HTMLSelectElement;
   const subsKind = h('select', { id: 'np-subs-kind', title: 'Estilo da legenda (o do canal/skill quando vazio)' },
     h('option', { value: '' }, 'estilo do canal/skill'), ...SUB_KINDS.map(([v, l]) => h('option', { value: v }, l))) as HTMLSelectElement;
-  const paintSubs = () => { const off = subsSel.value === 'off'; subsFont.disabled = off; subsKind.disabled = off; };
+  /* posição da legenda já na criação: 📱 Instagram = base do texto a ~21% da altura, acima da legenda e dos botões do Reels */
+  const subsPos = h('select', { id: 'np-subs-pos', title: 'Posição da legenda no vídeo (📱 Instagram: na altura das legendas dos dramas curtos, fora da área dos botões do Reels)' },
+    ...[['', 'embaixo (padrão)'], ['instagram', '📱 Instagram (altura dos dramas curtos)'], ['middle', 'no meio'], ['top', 'em cima']].map(([v, l]) => h('option', { value: v }, l))) as HTMLSelectElement;
+  const paintSubs = () => { const off = subsSel.value === 'off'; subsFont.disabled = off; subsKind.disabled = off; subsPos.disabled = off; };
   subsSel.addEventListener('change', paintSubs); paintSubs();
   /* MARCA D'ÁGUA no projeto novo (o editor continua podendo mudar): texto da marca em cima do vídeo final */
   const wmOn = h('input', { type: 'checkbox', id: 'np-wm' }) as HTMLInputElement;
@@ -1958,10 +1975,10 @@ async function renderNew() {
         evidence: genEvidence.value as 'provider' | 'host' | 'marketplace' | 'unknown',
       } : undefined,
       prompt_format: (fmtSel.value || undefined) as never,
-      thumbnailTemplate: thumbId || undefined, scriptStyle: scriptStyle.value.trim() || undefined, videoStyle: videoStyle.value.trim() || undefined,
+      thumbnailTemplate: thumbId || undefined, scriptStyle: scriptStyle.value.trim() || undefined, videoStyle: videoStyle.value.trim() || undefined, visualStyle: visualSel.value || undefined,
       musicStyle: musicStyle.value.trim() || undefined, musicMode: musicMode.value as 'instrumental' | 'song', musicMinMin: Number(musMin.value) || undefined, musicMaxMin: Number(musMax.value) || undefined, musicTrackSec: Number(musTrack.value) || undefined, waveform: waveform.value as import('../shared/types').WaveformStyle, waveformColor: waveColor.value, perTrackLoop: perTrackLoop.checked,
       refScriptFile: refScript, refVideoFile: refVideo, refVideoUrl: !refVideo && refVidUrl.value.trim() ? refVidUrl.value.trim() : undefined, refScriptUse: !!refScript && scriptUse.checked, remixMode: remixModeSel.value as 'same' | 'new-lines' | 'new-story', remixSimilarity: Number(remixSim.value),cloneEngine: cloneEngineSel.value as 'viggle' | 'h3' | 'h3swap', attachFiles: attachFiles.length ? [...attachFiles] : undefined,
-      subtitles: subsSel.value as 'off' | 'srt' | 'burn', subtitleFont: subsFont.value || undefined, subtitleKind: (subsKind.value || undefined) as SubtitleStyle['kind'],
+      subtitles: subsSel.value as 'off' | 'srt' | 'burn', subtitleFont: subsFont.value || undefined, subtitleKind: (subsKind.value || undefined) as SubtitleStyle['kind'], subtitlePosition: (subsPos.value || undefined) as SubtitleStyle['position'] | undefined,
       audioFirst: audioFirstCb.checked, codeMusic: codeMusicCb.checked || undefined,
       storyboard: storyCb.checked ? { enabled: true, approval: storyApproveCb.checked, sketches: storyApproveCb.checked && sketchMode.value ? { mode: sketchMode.value as 'sketch' | 'frame' | 'both', count: Number(sketchCount.value) || 2 } : undefined } : undefined,
       characterIds: pickedChars.size ? [...pickedChars] : undefined,
@@ -2030,9 +2047,9 @@ async function renderNew() {
     kind: 'filmforge-project-template', version: 1, savedAt: new Date().toISOString(),
     name: name.value.trim(), idea: idea.value.trim(), skillId: skill.value, routeId: route.value,
     aspect: aspect.value, targetDurationSec: Number(dsec.value) || 60, quality: quality.value, profile: profile.value, language: lang.value,
-    scriptStyle: scriptStyle.value, videoStyle: videoStyle.value, musicStyle: musicStyle.value, musicMode: musicMode.value,
+    scriptStyle: scriptStyle.value, videoStyle: videoStyle.value, visualStyle: visualSel.value, musicStyle: musicStyle.value, musicMode: musicMode.value,
     musicMinMin: musMin.value, musicMaxMin: musMax.value, musicTrackSec: musTrack.value, waveform: waveform.value, waveformColor: waveColor.value,
-    codeMusic: codeMusicCb.checked, audioFirst: audioFirstCb.checked, subtitles: subsSel.value, subtitleFont: subsFont.value, subtitleKind: subsKind.value,
+    codeMusic: codeMusicCb.checked, audioFirst: audioFirstCb.checked, subtitles: subsSel.value, subtitleFont: subsFont.value, subtitleKind: subsKind.value, subtitlePosition: subsPos.value,
     freeEngine: npFreeEngine.value, thumbnailTemplate: thumbId || undefined,
     palette: palOn.checked ? { video: palVideo.value(), thumbnail: palThumb.value() } : undefined,
     pluginIds: pluginBoxes.filter((x) => x.cb.checked).map((x) => x.k.id), pluginStyles: { ...pluginStyles },
@@ -2088,10 +2105,10 @@ async function renderNew() {
     if (t['skillId']) { skill.value = String(t['skillId']); skill.dispatchEvent(new Event('change')); }
     if (t['routeId']) { route.value = String(t['routeId']); route.dispatchEvent(new Event('change')); }
     set(aspect, t['aspect']); set(dsec, t['targetDurationSec']); set(quality, t['quality']); set(profile, t['profile']); set(lang, t['language']);
-    set(scriptStyle, t['scriptStyle']); set(videoStyle, t['videoStyle']); set(musicStyle, t['musicStyle']); set(musicMode, t['musicMode']);
+    set(scriptStyle, t['scriptStyle']); set(videoStyle, t['videoStyle']); set(visualSel, t['visualStyle']); set(musicStyle, t['musicStyle']); set(musicMode, t['musicMode']);
     set(musMin, t['musicMinMin']); set(musMax, t['musicMaxMin']); set(musTrack, t['musicTrackSec']); set(waveform, t['waveform']); set(waveColor, t['waveformColor']);
     codeMusicCb.checked = !!t['codeMusic']; audioFirstCb.checked = !!t['audioFirst'];
-    set(subsSel, t['subtitles']); set(subsFont, t['subtitleFont']); set(subsKind, t['subtitleKind']); paintSubs();
+    set(subsSel, t['subtitles']); set(subsFont, t['subtitleFont']); set(subsKind, t['subtitleKind']); set(subsPos, t['subtitlePosition']); paintSubs();
     set(npFreeEngine, t['freeEngine']);
     if (t['thumbnailTemplate']) thumbId = String(t['thumbnailTemplate']);
     const pal = t['palette'] as { video?: unknown; thumbnail?: unknown } | undefined;
@@ -2167,6 +2184,7 @@ async function renderNew() {
       voiceBox,
       castBox,
       h('h3', {}, 'Estilo e referências (opcionais)'),
+      h('div', { class: 'row' }, h('label', { class: 'grow' }, '🎨 Estilo visual', visualSel)),
       h('div', { class: 'row' }, h('label', { class: 'grow' }, 'Estilo de roteiro', scriptStyle), h('label', { class: 'grow' }, 'Estilo de vídeo', videoStyle)),
       h('label', { class: 'grow', title: 'Histórias e clipes musicais: cada linha guia uma cena, na ordem' }, '📝 Lista de prompts (guia o roteiro)', promptList),
       h('div', { class: 'row' }, h('label', { title: 'Anos 50 — Technicolor: retratos e cenários no Z-Image com a LoRA Technicolor' }, '🎞 Estilo de época', periodSel)),
@@ -2198,6 +2216,7 @@ async function renderNew() {
         /* estes dois são movidos para a gaveta "Áudio e trilha" junto do seletor de legendas */
         h('label', { title: 'Fonte da legenda — a mesma família no .ass gravado no vídeo e na prévia' }, 'Fonte da legenda', subsFont),
         h('label', { title: 'Estilo (tarja, karaokê, palavra por palavra, neon…) — vazio usa o do canal/skill' }, 'Estilo da legenda', subsKind),
+        h('label', { title: 'Posição da legenda (📱 Instagram: altura das legendas dos dramas curtos)' }, 'Posição da legenda', subsPos),
         h('label', { class: 'inline chk', title: 'Gera a narração e a transcrição de TODAS as cenas primeiro (rápido, em paralelo) e depois os clipes. A duração total sai logo e a GPU local não alterna entre o modelo de voz e o de vídeo a cada cena.' }, audioFirstCb, '🎙 Narrar todas as cenas primeiro'),
         h('label', { class: 'inline chk', title: 'Trilha sintetizada por código, sem IA e offline, com a duração exata do vídeo e o clima da skill. Vale para qualquer rota; a trilha da rota fica de reserva.' }, codeMusicCb, '🎼 Trilha por código'),
         h('label', { class: 'inline chk', title: 'Depois do plano de cenas, monta o storyboard (um quadro por cena: tempo, ato, visual, câmera, narração e efeitos) em out/storyboard.html.' }, storyCb, '🎞 Criar storyboard'),
@@ -2423,7 +2442,8 @@ async function renderNew() {
             audioCard('No vídeo', 'gravadas na imagem', () => subsSel.value === 'burn', () => { subsSel.value = 'burn'; })),
           h('div', { class: 'row' },
             h('label', { title: 'Fonte da legenda (a mesma no .ass do vídeo final)' }, 'Fonte', mirrorSelect(subsFont, SUBTITLE_FONTS.map((f) => [f.id, f.label] as [string, string]))),
-            h('label', { title: 'Estilo da legenda (vazio usa o do canal/skill)' }, 'Estilo', mirrorSelect(subsKind, [['', 'estilo do canal/skill'], ...SUB_KINDS as Array<[string, string]>]))),
+            h('label', { title: 'Estilo da legenda (vazio usa o do canal/skill)' }, 'Estilo', mirrorSelect(subsKind, [['', 'estilo do canal/skill'], ...SUB_KINDS as Array<[string, string]>])),
+            h('label', { title: 'Posição da legenda (📱 Instagram: altura das legendas dos dramas curtos)' }, 'Posição', mirrorSelect(subsPos, [['', 'embaixo (padrão)'], ['instagram', '📱 Instagram (altura dos dramas curtos)'], ['middle', 'no meio'], ['top', 'em cima']] as Array<[string, string]>))),
           h('div', { class: 'muted small' }, `paleta: ${palOn.checked ? 'fixa' : 'automática'} · estilo de imagem: ${styleRef ? 'com referência' : 'sem referência'} (muda na gaveta Estilo e imagem)`));
       } else {
         if (!ttMark.parentNode && titleThumbCard.parentNode) titleThumbCard.before(ttMark);
@@ -2498,7 +2518,7 @@ async function renderNew() {
         rowOf(name)!, titleBox, idea.closest('label') as HTMLElement, rowOf(skill)!, info, episodeBox, rowOf(aspect)!, titleThumbCard),
       drawer('np-g-cast', 'Elenco e voz', castSum, charsBox, castBox, voiceBox, foldBox),
       drawer('np-g-style', 'Estilo e imagem', styleSum, styleBox, paletteCard, mixBox, rowOf(scriptStyle)!, rowOf(periodSel), labelOf(promptList)),
-      drawer('np-g-audio', 'Áudio e trilha', audioSum, musicBox, labelOf(subsSel), labelOf(subsFont), labelOf(subsKind), labelOf(audioFirstCb), labelOf(codeMusicCb), wmRow),
+      drawer('np-g-audio', 'Áudio e trilha', audioSum, musicBox, labelOf(subsSel), labelOf(subsFont), labelOf(subsKind), labelOf(subsPos), labelOf(audioFirstCb), labelOf(codeMusicCb), wmRow),
       drawer('np-g-catalog', 'Diretrizes 11/2026 · disclosure · gerador', () => `${discLabel.value.trim() || 'sem disclosure'}${genOn.checked ? ` · ${genFamily.value}/${genModel.value.trim() || 'sem ID'}` : ''}`, catalogBox),
       drawer('np-g-prod', 'Produção', prodSum, routePlan, prodRow!, h('div', { class: 'row' }, labelOf(agySel), labelOf(flowSel)), labelOf(autoUp), pub.el, prod.el, mus.el, serieBox, clipBox, avatarBox, cfgBox,
         pickScript.closest('.refbox')?.parentElement as HTMLElement | null, pickAttachFiles.closest('.refbox')?.parentElement as HTMLElement | null,
@@ -3103,6 +3123,8 @@ async function openProjectConfigDialog(p: ProjectRow) {
   const name = h('input', { id: 'pcfg-name', class: 'grow', value: `Configuração de ${p.name}` }) as HTMLInputElement;
   const pw = h('input', { id: 'pcfg-pw', type: 'password', placeholder: 'Senha (opcional): inclui as chaves de API cifradas', autocomplete: 'new-password', class: 'grow' }) as HTMLInputElement;
   const toFile = h('input', { type: 'checkbox', id: 'pcfg-file' }) as HTMLInputElement;
+  const withInput = h('input', { type: 'checkbox', id: 'pcfg-input' }) as HTMLInputElement; withInput.checked = true;
+  const applyInput = h('input', { type: 'checkbox', id: 'pcfg-apply-input' }) as HTMLInputElement;
   const out = h('div', { id: 'pcfg-out' });
   const list = ((await guard(() => forge.projectConfigList() as Promise<Array<{ id: string; name: string; createdAt: string; fromProject?: string; secrets: string; route?: string; skill?: string }>>)) ?? []);
   const pick = h('select', { id: 'pcfg-pick' }, h('option', { value: '' }, list.length ? '— escolha uma configuração salva —' : '— nenhuma salva ainda —'),
@@ -3112,13 +3134,14 @@ async function openProjectConfigDialog(p: ProjectRow) {
   const bg = h('div', { class: 'modal-bg', id: 'project-config-modal', onclick: (e) => { if (e.target === bg) close(); } },
     h('div', { class: 'modal regenbox' },
       h('div', { class: 'row' }, h('h3', {}, `💾 Configuração de "${p.name}"`), h('span', { class: 'sp' }), h('button', { onclick: close }, '✕')),
-      h('p', { class: 'muted' }, 'Salva TUDO o que é configuração: rota com o provedor e o modelo de cada etapa, skill, formato, duração, idioma, vozes e elenco, legenda, efeitos e acabamento, música e volumes, publicação, marca d\'água — e os provedores que a rota usa (APIs, servidores ComfyUI, Wan2GP, harnesses, contas do Flow, bancos de mídia). Não leva o conteúdo (ideia, cenas, anexos).'),
+      h('p', { class: 'muted' }, 'Salva TUDO o que é configuração: rota com o provedor e o modelo de cada etapa, skill, formato, duração, idioma, vozes e elenco, legenda, efeitos e acabamento, música e volumes, publicação, marca d\'água — e os provedores que a rota usa (APIs, servidores ComfyUI, Wan2GP, harnesses, contas do Flow, bancos de mídia). Cenas e anexos ficam de fora; o título e o prompt de entrada vão junto se marcado abaixo.'),
       h('h4', {}, 'Salvar'),
       h('div', { class: 'row' }, h('label', { class: 'grow' }, 'Nome', name)),
       h('div', { class: 'row' }, pw),
+      h('label', { class: 'inline chk' }, withInput, 'Incluir o título e o prompt de entrada'),
       h('label', { class: 'inline chk' }, toFile, 'Também exportar para um arquivo (.ffproject.json)'),
       h('div', { class: 'row actions' }, h('span', { class: 'sp' }), h('button', { class: 'primary', id: 'pcfg-save', onclick: () => void guard(async () => {
-        const r = (await forge.projectConfigSave(p.id, { name: name.value, password: pw.value || undefined, toFile: toFile.checked })) as { id: string; name: string; file?: string; providers: number };
+        const r = (await forge.projectConfigSave(p.id, { name: name.value, password: pw.value || undefined, toFile: toFile.checked, withInput: withInput.checked })) as { id: string; name: string; file?: string; providers: number };
         out.replaceChildren(h('div', { class: 'tag done' }, `✓ "${r.name}" salva com ${r.providers} provedor(es)${pw.value ? ' e chaves cifradas' : ' (sem chaves)'}${r.file ? ` · arquivo: ${r.file}` : ''}`));
         toast('Configuração do projeto salva');
       }) }, '💾 Salvar configuração')),
@@ -3127,10 +3150,11 @@ async function openProjectConfigDialog(p: ProjectRow) {
         const id = (await forge.projectConfigImportFile()) as string | null; if (id) { close(); toast('Configuração importada'); void openProjectConfigDialog(p); }
       }) }, '📂 Importar arquivo…')),
       h('div', { class: 'row' }, pw2),
+      h('label', { class: 'inline chk' }, applyInput, 'Também trocar o título e o prompt deste projeto pelos da configuração'),
       h('div', { class: 'row actions' }, h('span', { class: 'sp' }), h('button', { id: 'pcfg-apply', onclick: () => void guard(async () => {
         if (!pick.value) { toast('Escolha uma configuração.', true); return; }
-        if (!await askConfirm('Aplicar a configuração neste projeto? Rota, vozes, legenda, efeitos e demais ajustes passam a ser os dela (ideia, cenas e anexos ficam).', { danger: false, ok: 'Aplicar' })) return;
-        const r = (await forge.projectConfigApply(p.id, pick.value, pw2.value || undefined)) as { added: string[]; missing: string[] };
+        if (!await askConfirm('Aplicar a configuração neste projeto? Rota, vozes, legenda, efeitos e demais ajustes passam a ser os dela (cenas e anexos ficam' + (applyInput.checked ? '; título e prompt passam a ser os dela).' : ', assim como título e prompt).'), { danger: false, ok: 'Aplicar' })) return;
+        const r = (await forge.projectConfigApply(p.id, pick.value, pw2.value || undefined, applyInput.checked)) as { added: string[]; missing: string[] };
         out.replaceChildren(h('div', { class: 'tag done' }, '✓ Configuração aplicada'), ...(r.added.length ? [h('div', { class: 'muted' }, `Provedores adicionados: ${r.added.join(', ')}`)] : []), ...r.missing.map((m) => h('div', { class: 'tag running' }, `⚠ Falta: ${m}`)));
         toast('Configuração aplicada'); void renderProjects();
       }) }, '✅ Aplicar neste projeto'),
@@ -4007,8 +4031,8 @@ function subtitlesCard(p: Project): HTMLElement {
   const st = { ...subStyle(p) };
   const burn = h('input', { type: 'checkbox', id: 'sub-burn' }) as HTMLInputElement; burn.checked = st.burn;
   /* posição: 3 botões (embaixo / meio / em cima) */
-  let position: 'bottom' | 'middle' | 'top' = st.position;
-  const posBtns = ([['top', '⬆ Em cima'], ['middle', '⏺ Meio'], ['bottom', '⬇ Embaixo']] as const).map(([v, label]) =>
+  let position: 'bottom' | 'middle' | 'top' | 'instagram' = st.position;
+  const posBtns = ([['top', '⬆ Em cima'], ['middle', '⏺ Meio'], ['instagram', '📱 Instagram'], ['bottom', '⬇ Embaixo']] as const).map(([v, label]) =>
     h('button', { class: `small${position === v ? ' on' : ''}`, 'data-sub-pos': v, onclick: () => { position = v; posBtns.forEach((b) => b.classList.toggle('on', b.dataset['subPos'] === v)); save(); } }, label) as HTMLButtonElement);
   const kind = h('select', { id: 'sub-kind' }, ...SUB_KINDS.map(([v, label]) => h('option', { value: v }, label))) as HTMLSelectElement;
   kind.value = st.kind ?? (st.box ? 'box' : 'classic');

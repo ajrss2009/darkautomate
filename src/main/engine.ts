@@ -176,6 +176,22 @@ export function sceneProject(project: Project, scene?: Scene): Project {
 /** Etapas que juntam o que as anteriores produziram (legenda, montagem): refeitas quando uma dependência foi refeita. */
 export const REASSEMBLE_KINDS = new Set<string>(['subtitles', 'edit']);
 
+/**
+ * TRILHA: YuE 2 no ComfyUI antes do Wan2GP em qualquer rota (o Wan2GP/ACE falhava por falta de RAM e a trilha caía na
+ * música por código). Rota com Wan2GP e sem YuE ganha o yue2-text2music.json à frente. Ordem do resto mantida. Função pura.
+ */
+export function preferComfyMusic(step: Pick<RouteStep, 'kind'>, bindings: Binding[]): Binding[] {
+  if (step.kind !== 'music') return bindings;
+  const isWan = (b: Binding) => b.type === 'wan2gp';
+  if (!bindings.some(isWan)) return bindings;
+  const isYue = (b: Binding) => b.type === 'comfyui' && /yue/i.test((b as { workflow?: string }).workflow ?? '');
+  const yue = bindings.filter(isYue);
+  const lead = yue.length ? yue : [{ type: 'comfyui', server: 'local', workflow: 'yue2-text2music.json' } as Binding];
+  const rest = bindings.filter((b) => !isYue(b));
+  const at = rest.findIndex(isWan);
+  return [...rest.slice(0, at), ...lead, ...rest.slice(at)];
+}
+
 export function cacheKey(project: Project, step: RouteStep, binding: Binding, scene?: Scene): string {
   const h = crypto.createHash('sha256');
   h.update(JSON.stringify({
@@ -799,6 +815,7 @@ export async function runRoute(opts: RunOptions): Promise<{ ok: boolean; error?:
       const isCode = (b: Binding) => b.type === 'builtin' && b.tool === 'music-code';
       bindings = [{ type: 'builtin', tool: 'music-code' }, ...bindings.filter((b) => !isCode(b))];
     }
+    bindings = preferComfyMusic(step, bindings);
     const sceneDir = scene ? sceneDirOf(projectDir, scene) : undefined;
     if (sceneDir) fs.mkdirSync(sceneDir, { recursive: true });
     if (scene) scene.status[step.id] = 'running';

@@ -1,5 +1,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import * as os from 'node:os';
+import { createHash } from 'node:crypto';
 import WebSocket from 'ws';
 
 /*
@@ -74,6 +76,29 @@ const PAGE_HELPERS = String.raw`
   const inputs = () => [...document.querySelectorAll('textarea, [contenteditable=true], [contenteditable=""], input[type=text]')].filter(vis);
   const medias = () => [...document.querySelectorAll('video, img')].filter((m) => { const r = m.getBoundingClientRect(); const src = m.currentSrc || m.src || (m.querySelector && m.querySelector('source') && m.querySelector('source').src) || ''; return Math.max(r.width, r.height) >= 120 && Math.min(r.width, r.height) >= 60 && src && !/^data:image\/svg|\.svg(\?|$)|googleusercontent\.com\/a\/|avatar|logo/i.test(src); }).map((m) => ({ tag: m.tagName === 'IMG' && /miniatura do v[ií]deo|video thumbnail|thumbnail of (the )?video|generated video/i.test(m.alt || '') ? 'vthumb' : m.tagName.toLowerCase(), src: m.currentSrc || m.src || (m.querySelector('source') || {}).src, w: m.naturalWidth || m.videoWidth || 0, h: m.naturalHeight || m.videoHeight || 0 }));
 `;
+
+/* IMAGENS JÁ BAIXADAS: a grade do Flow recarrega itens antigos aos poucos, às vezes 20 s depois do pedido. O conteúdo
+   (sha1) de todo resultado entregue fica guardado; um "resultado" idêntico a um já baixado é item antigo, nunca a geração nova.
+   No teste niji o mesmo retrato antigo (rapaz de fones) veio duas vezes, em pedidos de ALBRECHT e de ISOLDE. */
+const SEEN_FILE = path.join(os.tmpdir(), 'filmforge-flow-seen.json');
+const sha1 = (b: Buffer) => createHash('sha1').update(b).digest('hex');
+interface Seen { h: string; s?: number[] }
+function seenList(): Seen[] { try { const v = JSON.parse(fs.readFileSync(SEEN_FILE, 'utf8')); return Array.isArray(v) ? v.map((x) => (typeof x === 'string' ? { h: x } : x)) : []; } catch { return []; } }
+/** O conteúdo já foi entregue antes? Mesmo arquivo (sha1) ou, no app, a mesma imagem reduzida a 16×16 (outra compressão). */
+export function flowSeenBefore(b: Buffer): boolean {
+  const h = sha1(b), list = seenList();
+  if (list.some((x) => x.h === h)) return true;
+  const sig = graySig(b);
+  return !!sig && list.some((x) => !!x.s && sameSig(sig, x.s, 6));
+}
+export function rememberFlowResult(b: Buffer): void {
+  const h = sha1(b), sig = graySig(b);
+  const all = seenList().filter((x) => x.h !== h); all.push({ h, ...(sig ? { s: sig.map((v) => Math.round(v)) } : {}) });
+  try { fs.writeFileSync(SEEN_FILE, JSON.stringify(all.slice(-2000))); } catch { /* sem disco: segue */ }
+}
+
+/** Tempo mínimo entre o envio e o resultado: mídia "nova" antes disso não é desta geração. */
+export const FLOW_MIN_GEN_MS = 14_000;
 
 /** Estado da página: login, campo de prompt, mídias atuais (para detectar as novas). */
 const PROBE = `(() => { ${PAGE_HELPERS}
@@ -410,6 +435,7 @@ export async function flowGenerate(job: FlowJob): Promise<string> {
     }
     if (!sent) { await dbg('pedido não enviado'); throw new Error('o Flow não aceitou o envio do pedido (a seta não respondeu)'); }
     job.log(`Flow: pedido enviado ao agente ("${flowPrompt(job).slice(0, 80)}…") — aguardando a geração…`);
+    const sentAt = Date.now();
     /* o balão do pedido mostra as referências anexadas logo após o envio: o que aparece nos primeiros segundos não é o
        resultado (a geração demora mais) — entra na lista do que ignorar */
     if (refsOk) {
@@ -442,6 +468,14 @@ export async function flowGenerate(job: FlowJob): Promise<string> {
       /* a grade carrega itens ANTIGOS aos poucos (rolagem/lazy load): eles aparecem "novos" sem ser o resultado. Só vale a
          mídia na orientação pedida (9:16 em pé, 16:9 deitada) — no teste dark54 3 de 5 cenas pegaram imagens antigas deitadas */
       const fresh = ms.find((m) => !before.has(m.src) && (job.media === 'video' ? m.tag === 'video' : m.tag === 'img') && orientationOk(flowAspect(job.media, job.aspect), m.w, m.h));
+      /* nenhuma geração fica pronta em menos de ~15 s: o que "aparece" antes disso é item antigo carregado aos poucos ou o
+         resultado atrasado do pedido ANTERIOR. No teste niji, ALBRECHT pegou um retrato antigo (11 s) e LORIAN pegou o de
+         ALBRECHT (7 s) — os dois em 9:16, então a orientação não filtrava. Entra na lista do que ignorar. */
+      if (fresh && Date.now() - sentAt < FLOW_MIN_GEN_MS) {
+        for (const m of ms) if (!before.has(m.src)) before.add(m.src);
+        job.log('Flow: mídia surgiu cedo demais para ser o resultado (item antigo da grade) — ignorada');
+        continue;
+      }
       if (fresh) { src = fresh.src; break; }
       /* LAYOUT NOVO: o vídeo pronto aparece só como capa ("Miniatura do vídeo gerada"); o <video> surge ao abrir o card */
       const thumb = job.media === 'video' ? ms.find((m) => m.tag === 'vthumb' && !before.has(m.src)) : undefined;
@@ -517,6 +551,10 @@ export async function flowGenerate(job: FlowJob): Promise<string> {
       job.log('Flow: a imagem nova é a referência anexada, não o resultado — ignorada, aguardando a imagem gerada');
       before.add(src); got = undefined; continue;
     }
+    if (gotBuf && flowSeenBefore(gotBuf)) {
+      job.log('Flow: esta imagem já foi baixada antes (item antigo da grade) — ignorada, aguardando a imagem gerada');
+      before.add(src); got = undefined; continue;
+    }
     break;
     }
     if (!got) throw new Error(`o Flow gerou, mas o download falhou: ${lastErr}`);
@@ -524,6 +562,7 @@ export async function flowGenerate(job: FlowJob): Promise<string> {
     const out = job.dest.replace(/\.\w+$/, ext);
     fs.mkdirSync(path.dirname(out), { recursive: true });
     fs.writeFileSync(out, Buffer.from(got.data, 'base64'));
+    rememberFlowResult(Buffer.from(got.data, 'base64'));
     job.log(`Flow: ${(fs.statSync(out).size / 1048576).toFixed(1)} MB baixados (${got.type || ext})`);
     return out;
   } catch (e) {

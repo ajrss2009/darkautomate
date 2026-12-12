@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import type { Project } from '../shared/types';
-import { briefKeywords, musicBrief, userMusicTags, wantsScore } from '../main/music-brief';
+import { briefKeywords, genreOf, musicBrief, userMusicTags, wantsScore } from '../main/music-brief';
 
 const sc = (id: string, durationSec: number, emotion: string, title = '') => ({ id, durationSec, emotion, title, narration: 'fala', kind: 'video' });
 const p = {
@@ -32,4 +32,9 @@ assert.match(b.lyrics, /^\[intro\]\n\[instrumental\]/);
 assert.match(b.sections[0]!.tags, /suspenseful/);
 assert.ok(briefKeywords(b).includes('piano') && !briefKeywords(b).includes('that'));
 
+/* gênero da história: fantasia gótica (alma, ritual, feiticeiro) puxa coral e harpa; sem sinal claro, nada */
+const goth = { name: 'Teste', idea: 'O feiticeiro abre o receptáculo e guia a alma do marido', scenes: [{ title: 'Ritual', narration: 'Uma alma é atraída pela vida.' }] } as unknown as Project;
+assert.match(genreOf(goth), /gothic fantasy/);
+assert.match(musicBrief({ ...goth, skillId: 'quadrinho-video-dialogos', scenes: [{ id: 's1', title: 'Ritual', narration: 'Uma alma é atraída pela vida.', durationSec: 8 }] } as unknown as Project).style, /gothic fantasy score/);
+assert.equal(genreOf({ name: 'Aula', idea: 'Como funciona um motor', scenes: [] } as unknown as Project), '');
 console.log('music-brief ok');

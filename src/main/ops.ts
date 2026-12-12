@@ -21,6 +21,12 @@ function atomicWrite(file: string, data: string) {
   catch { fs.copyFileSync(tmp, file); fs.rmSync(tmp, { force: true }); }
 }
 
+/** Grava só se o conteúdo mudou (mantém a data do arquivo — o motor compara datas para saber o que refazer). */
+export function writeIfChanged(file: string, data: string) {
+  try { if (fs.readFileSync(file, 'utf8') === data) return; } catch { /* não existe: grava */ }
+  atomicWrite(file, data);
+}
+
 /**
  * Grava o projeto. `scenes: false` não toca no scenes.json — use DURANTE uma execução: o motor é quem carrega as
  * cenas depois do plano, e espelhar a lista da memória (ainda vazia) apagava o plano recém-escrito pela IA.
@@ -31,8 +37,9 @@ export function saveProjectFile(s: Settings, p: Project, o: { scenes?: boolean }
   reindex(p);
   atomicWrite(path.join(dir, 'project.json'), JSON.stringify(toRel(p, dir), null, 2));
   if (o.scenes === false) { indexProjectQuiet(s, p); return; }
-  // scenes.json espelha a lista de cenas (fonte lida pelo harness e pela etapa scene_plan)
-  atomicWrite(path.join(dir, 'scenes.json'), JSON.stringify(toRel(p.scenes.map((x) => ({
+  /* scenes.json espelha a lista de cenas (fonte lida pelo harness e pela etapa scene_plan). Só regrava quando o conteúdo
+     muda: regravar igual deixava o arquivo "mais novo" que a trilha e o motor refazia a música (ex.: só a legenda mudou) */
+  writeIfChanged(path.join(dir, 'scenes.json'), JSON.stringify(toRel(p.scenes.map((x) => ({
     id: x.id, title: x.title, narration: x.narration, visualIntent: x.visualIntent,
     kind: x.kind, durationSec: x.durationSec, camera: x.camera, notes: x.notes, sfx: x.sfx, sfxCues: x.sfxCues,
     searchTerms: x.searchTerms, manualDuration: x.manualDuration, effects: x.effects, variation: x.variation,

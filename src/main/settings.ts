@@ -1,4 +1,5 @@
-﻿import * as fs from 'node:fs';
+﻿import { composeVideoStyle, visualStyleById } from '../shared/visual-styles';
+import * as fs from 'node:fs';
 import { FISH_MODELS, GEMINI_TTS_MODELS, GEMINI_TTS_VOICES, GTTS_MODELS, GTTS_VOICES } from './providers';
 import * as path from 'node:path';
 import { toAbs, toRel } from './relpaths';
@@ -115,7 +116,7 @@ export interface NewProjectInput {
   name: string; idea: string; videoType: VideoTypeId; aspect?: Aspect; targetDurationSec?: number;
   language?: string; routeId?: string; quality?: Project['quality']; profile?: Profile | 'default';
   typeId?: string; skillId?: string; presentation?: 'generated' | 'mixed'; mediaSources?: StockSource[]; thumbnailTemplate?: string;
-  scriptStyle?: string; videoStyle?: string;
+  scriptStyle?: string; videoStyle?: string; visualStyle?: string;
   musicStyle?: string;
   musicMode?: 'instrumental' | 'song';
   waveform?: import('../shared/types').WaveformStyle;
@@ -184,6 +185,8 @@ export interface NewProjectInput {
   subtitleFont?: string;
   /** tipo/estilo da legenda escolhido no Novo projeto (ausente = o do canal/skill) */
   subtitleKind?: SubtitleStyle['kind'];
+  /** posição da legenda escolhida no Novo projeto (ausente = embaixo) */
+  subtitlePosition?: SubtitleStyle['position'];
   /** narrar todas as cenas antes dos clipes (ausente = padrão das Configurações) */
   audioFirst?: boolean;
   /** trilha sonora por código (vence a da rota) */
@@ -333,7 +336,8 @@ export function createProject(s: Settings, input: NewProjectInput): Project {
     presentation: input.presentation ?? ctype?.presentation ?? skill?.presentation ?? 'generated',
     mediaSources: input.mediaSources ?? ctype?.mediaSources ?? skill?.mediaSources ?? [],
     skillId: skill?.id,
-    scriptStyle: input.scriptStyle?.trim() || undefined, videoStyle: input.videoStyle?.trim() || undefined,
+    scriptStyle: input.scriptStyle?.trim() || undefined, videoStyle: composeVideoStyle(input.visualStyle, input.videoStyle),
+    visualStyle: visualStyleById(input.visualStyle)?.id,
     musicStyle: musicRoute ? input.musicStyle?.trim() || undefined : undefined,
     musicMode: !musicRoute ? undefined : input.musicMode === 'song' ? 'song' : input.musicMode === 'instrumental' ? 'instrumental' : undefined,
     waveform: musicRoute ? input.waveform : undefined,
@@ -375,7 +379,8 @@ export function createProject(s: Settings, input: NewProjectInput): Project {
     subtitles: ['off', 'srt', 'burn'].includes(String(input.subtitles)) ? input.subtitles : (s.defaults?.subtitles ?? 'off'),
     subtitleStyle: { ...DEFAULT_SUBTITLES, burn: (input.subtitles ?? s.defaults?.subtitles) === 'burn',
       ...(subtitleFontName(input.subtitleFont) ? { font: subtitleFontName(input.subtitleFont) } : {}),
-      ...(input.subtitleKind ? { kind: input.subtitleKind, box: input.subtitleKind === 'box' } : {}) },
+      ...(input.subtitleKind ? { kind: input.subtitleKind, box: input.subtitleKind === 'box' } : {}),
+      ...(['bottom', 'middle', 'top', 'instagram'].includes(String(input.subtitlePosition)) ? { position: input.subtitlePosition } : {}) },
     audioFirst: typeof input.audioFirst === 'boolean' ? input.audioFirst : undefined,
     thumbnailTemplate: input.thumbnailTemplate ?? (input.channelId ? (s.channels ?? []).find((c) => c.id === input.channelId?.trim())?.thumbnailTemplate : undefined) ?? skill?.thumbnailTemplate,
     pluginStyles: input.pluginStyles && Object.keys(input.pluginStyles).length ? { ...input.pluginStyles } : undefined,

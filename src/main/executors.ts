@@ -38,6 +38,8 @@ import { avQaLine, checkAv, conformAv } from './av-qa';
 import { checkThumb, thumbQaLine } from './thumb-qa';
 import { getVideoType } from './presets';
 import { ensureWhisper } from './whisper-install';
+/** Chave do projeto do Flow: a história (referências geradas para ela levam flowKey). */
+const flowKeyOf = (p: { id: string; flowKey?: string }) => p.flowKey ?? p.id;
 import { accountPaths, agyEnvForProject, DEFAULT_FLOW_URL, ensureFlowBrowser, flowAccount, flowProjectOf, setFlowProject } from './automations';
 import { stepTimeoutSec } from './timeouts';
 import { flowGenerate } from './flow';
@@ -1115,6 +1117,19 @@ const comfyExec = (o: ExecutorOptions): Executor => async (c) => {
       else if (injectModelLora(graph as Record<string, { class_type?: string; inputs?: Record<string, unknown> }>, lora)) c.log(`estilo de época (${per.label}): LoRA ${lora.file} ${lora.strength}`);
     }
   }
+  /* NIJI REALISTA: estilo do projeto cita niji → LoRA CROWN Niji no MiniMax H3 (se estiver no ComfyUI) */
+  if (libChars.SEMI_REAL.test(`${c.project.videoStyle ?? ''}`) && !/clone|swap/i.test(`${c.project.skillId ?? ''} ${b.workflow ?? ''}`)
+    && graphFamily(graph as Record<string, { class_type?: string; inputs?: Record<string, unknown> }>) === 'h3') {
+    let names: string[] = [];
+    try { const info = await client.objectInfo() as Record<string, { input?: { required?: { lora_name?: unknown[] } } }>; const l = info['LoraLoaderModelOnly']?.input?.required?.lora_name?.[0]; if (Array.isArray(l)) names = l as string[]; } catch { /* sem lista */ }
+    const file = names.find((n) => libChars.NIJI_LORA.test(n));
+    if (!file) c.log('estilo Niji realista: LoRA CROWN Niji não está no ComfyUI (models/loras) — segue só com o prompt');
+    else { 
+      /* Niji realista = o visual da própria LoRA CROWN (foto com pele de porcelana); a cara de pintura vinha dos retratos */
+      const strength = 0.8;
+      if (injectModelLora(graph as Record<string, { class_type?: string; inputs?: Record<string, unknown> }>, { file, strength })) c.log(`estilo ${libChars.NIJI_PHOTO.test(`${c.project.videoStyle ?? ''}`) ? 'Niji realista' : 'Niji semi-realista'}: LoRA ${file} ${strength}`);
+    }
+  }
   /* prompt num nó separado (ex.: "Prompt"/PrimitiveStringMultiline do workflow do usuário): o texto vai para dentro do nó
      MiniMax, para a fala e as referências poderem ser inseridas — o resto do workflow fica idêntico */
   for (const n of Object.values(graph as Record<string, { class_type?: string; inputs?: Record<string, unknown> }>)) {
@@ -1856,7 +1871,7 @@ const flowExecFor = (_o: ExecutorOptions) => async (c: ExecContext, accountId?: 
     const noText = k === 'thumbnail' || media !== 'image' ? '' : ' Sem nenhuma letra, palavra, rótulo, legenda, número ou marca d\'água na imagem (no text, no letters, no labels, no captions).';
     saveScenePrompt(c, prompt + onlyHer + noText, `Google Flow (${media})`);
     const gen = (extra = '') => flowGenerate({ port, flowUrl: c.settings.automations?.flowUrl?.trim() || DEFAULT_FLOW_URL, prompt: prompt + onlyHer + extra + noText, media, dest, timeoutSec: Math.max(60, c.step.timeoutSec - 30), downloadsDir: accountPaths(c.settings, acc.id).downloads, refs: refs.length ? refs : undefined,
-      aspect: k === 'thumbnail' ? THUMB_ASPECT : c.project.aspect, seconds: c.scene?.durationSec, model: b.model, projectUrl: flowProjectOf(c.settings, acc.id), onProject: (u) => setFlowProject(c.settings, acc.id, u),
+      aspect: k === 'thumbnail' ? THUMB_ASPECT : c.project.aspect, seconds: c.scene?.durationSec, model: b.model, projectUrl: flowProjectOf(c.settings, acc.id, flowKeyOf(c.project)), onProject: (u) => setFlowProject(c.settings, acc.id, u, flowKeyOf(c.project)),
       signal: c.signal, log: c.log, debugDir: path.join(c.sceneDir ?? c.outDir, 'flow-debug') });
     let got = await gen();
     /* conferência por visão: mesmo com a referência e a instrução, o Flow às vezes desenha OUTRA pessoa (um rapaz na cena 4
@@ -2766,7 +2781,7 @@ const builtinExec = (o: ExecutorOptions): Executor => async (c) => {
     ff.writeSrtFromWords(file, words, size.h > size.w ? 4 : 6);
     const ass = file.replace(/\.srt$/i, '.ass');
     fs.writeFileSync(ass, ff.buildAss(words, st, size));
-    c.log(`legendas: ${words.length} palavras · tipo ${ff.subtitleKind(st)} · ${st.position === 'top' ? 'em cima' : st.position === 'middle' ? 'no meio' : 'embaixo'}`);
+    c.log(`legendas: ${words.length} palavras · tipo ${ff.subtitleKind(st)} · ${st.position === 'top' ? 'em cima' : st.position === 'middle' ? 'no meio' : st.position === 'instagram' ? 'altura Instagram' : 'embaixo'}`);
     /* QA DE SINCRONIA: mede o início de cada cue no stem de narração (o áudio que vai ao ar) */
     if (stem && words.length) {
       try {
@@ -3110,7 +3125,7 @@ async function viggleRemake(c: ExecContext, o: ExecutorOptions): Promise<ExecRes
     const dest = path.join(c.outDir, 'viggle-frame-edit.png');
     c.log(`Flow: editando o quadro original${refs.length > 1 ? ` com ${refs.length - 1} referência(s)` : ''}…`);
     const got = await flowGenerate({ port, flowUrl: c.settings.automations?.flowUrl?.trim() || DEFAULT_FLOW_URL, prompt: frameEditPrompt(c.project.idea, mode, refs.slice(1).map((r) => r.name)),
-      media: 'image', dest, timeoutSec: 900, refs, aspect: c.project.aspect, projectUrl: flowProjectOf(c.settings, acc.id), onProject: (u) => setFlowProject(c.settings, acc.id, u),
+      media: 'image', dest, timeoutSec: 900, refs, aspect: c.project.aspect, projectUrl: flowProjectOf(c.settings, acc.id, flowKeyOf(c.project)), onProject: (u) => setFlowProject(c.settings, acc.id, u, flowKeyOf(c.project)),
       signal: c.signal, log: c.log, debugDir: path.join(c.outDir, 'flow-debug') });
     if (got !== dest) { await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-i', got, '-frames:v', '1', dest], c.signal); fs.rmSync(got, { force: true }); }
     edited = dest;

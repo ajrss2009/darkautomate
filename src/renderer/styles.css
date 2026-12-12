@@ -218,6 +218,7 @@ nav button svg, .ico svg { width:18px; height:18px; flex:none; }
 .stage .cap.box { background:rgba(0,0,0,.62); text-shadow:none; }
 .stage .cap.pos-top { top:8px; bottom:auto; }
 .stage .cap.pos-middle { top:50%; bottom:auto; transform:translateY(-50%); }
+.stage .cap.pos-instagram { bottom:29%; top:auto; }
 /* tipos de legenda (prévia do .ass da montagem) */
 .stage .cap.k-classic { text-shadow:-2px -2px 0 #000, 2px -2px 0 #000, -2px 2px 0 #000, 2px 2px 0 #000; }
 .stage .cap.k-bold, .stage .cap.k-word { font-family:'Arial Black', Arial, sans-serif; font-weight:900; letter-spacing:.5px; text-shadow:-3px -3px 0 #000, 3px -3px 0 #000, -3px 3px 0 #000, 3px 3px 0 #000, 0 4px 6px rgba(0,0,0,.6); }

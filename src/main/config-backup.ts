@@ -75,6 +75,8 @@ const CONTENT_KEYS = new Set(['id', 'name', 'idea', 'scenes', 'createdAt', 'upda
 export interface ProjectConfig {
   format: typeof PROJECT_CONFIG_FORMAT; version: 1; id: string; name: string; createdAt: string; fromProject?: string; secrets: 'encrypted' | 'omitted';
   project: Partial<Project>;
+  /** Entrada do projeto (título e prompt/ideia): opcional; um projeto novo criado com a configuração já nasce com elas. */
+  input?: { title: string; idea: string };
   providers: {
     api: ProviderConfig[]; comfyServers: NonNullable<Settings['comfyServers']>; wan2gp?: Settings['wan2gp']; harnesses: Partial<Settings['harnesses']>;
     flowAccounts: Array<{ id: string; label?: string; email?: string }>; mediaBanks: MediaBank[]; executorProfile?: unknown;
@@ -83,7 +85,7 @@ export interface ProjectConfig {
 
 const bindingsOf = (p: Partial<Project>): Binding[] => (p.route?.steps ?? []).flatMap((s) => s.bindings ?? []);
 
-export function exportProjectConfig(s: Settings, p: Project, o: { name?: string; password?: string } = {}): ProjectConfig {
+export function exportProjectConfig(s: Settings, p: Project, o: { name?: string; password?: string; withInput?: boolean } = {}): ProjectConfig {
   const project = Object.fromEntries(Object.entries(p).filter(([k]) => !CONTENT_KEYS.has(k))) as Partial<Project>;
   const bs = bindingsOf(p);
   const apiIds = new Set(bs.filter((b) => b.type === 'api').map((b) => (b as { provider: string }).provider));
@@ -97,6 +99,7 @@ export function exportProjectConfig(s: Settings, p: Project, o: { name?: string;
   return {
     format: PROJECT_CONFIG_FORMAT, version: 1, id: '', name: o.name?.trim() || `Configuração de ${p.name}`, createdAt: new Date().toISOString(), fromProject: p.name,
     secrets: o.password ? 'encrypted' : 'omitted', project,
+    input: o.withInput === false ? undefined : { title: p.name ?? '', idea: p.idea ?? '' },
     providers: {
       api: (s.providers ?? []).filter((x) => apiIds.has(x.id)).map((x) => ({ ...x, apiKey: seal(x.apiKey) })),
       comfyServers: (s.comfyServers ?? []).filter((x) => comfyIds.has(x.id)).map((x) => (x.token ? { ...x, token: seal(x.token) } : x)),
@@ -157,10 +160,10 @@ export function saveProjectConfig(s: Settings, cfg: ProjectConfig): ProjectConfi
   fs.writeFileSync(path.join(dirOf(s), `${id}.json`), JSON.stringify(out, null, 2));
   return out;
 }
-export function listProjectConfigs(s: Settings): Array<Pick<ProjectConfig, 'id' | 'name' | 'createdAt' | 'fromProject' | 'secrets'> & { route?: string; skill?: string }> {
+export function listProjectConfigs(s: Settings): Array<Pick<ProjectConfig, 'id' | 'name' | 'createdAt' | 'fromProject' | 'secrets' | 'input'> & { route?: string; skill?: string }> {
   if (!fs.existsSync(dirOf(s))) return [];
   return fs.readdirSync(dirOf(s)).filter((f) => f.endsWith('.json')).flatMap((f) => {
-    try { const c = JSON.parse(fs.readFileSync(path.join(dirOf(s), f), 'utf8')) as ProjectConfig; return [{ id: c.id, name: c.name, createdAt: c.createdAt, fromProject: c.fromProject, secrets: c.secrets, route: c.project.route?.name, skill: c.project.skill?.name }]; } catch { return []; }
+    try { const c = JSON.parse(fs.readFileSync(path.join(dirOf(s), f), 'utf8')) as ProjectConfig; return [{ id: c.id, name: c.name, createdAt: c.createdAt, fromProject: c.fromProject, secrets: c.secrets, input: c.input, route: c.project.route?.name, skill: c.project.skill?.name }]; } catch { return []; }
   }).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 }
 export function readProjectConfig(s: Settings, idOrFile: string): ProjectConfig {

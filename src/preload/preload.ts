@@ -21,7 +21,7 @@ contextBridge.exposeInMainWorld('forge', {
   projectConfigList: () => call('projcfg:list'),
   projectConfigDelete: (id: string) => call('projcfg:delete', id),
   projectConfigImportFile: () => call('projcfg:import-file'),
-  projectConfigApply: (id: string, cfgId: string, password?: string) => call('projcfg:apply', id, cfgId, password),
+  projectConfigApply: (id: string, cfgId: string, password?: string, withInput?: boolean) => call('projcfg:apply', id, cfgId, password, withInput),
   portableImport: () => call('portable:import'),
   portableOpen: () => call('portable:open'),
   detectHarnesses: () => call('harness:detect'),

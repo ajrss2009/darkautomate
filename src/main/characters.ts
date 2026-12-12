@@ -305,8 +305,44 @@ export function addCharacterImage(s: Settings, id: string, file: string, role: '
  *  - objeto: três vistas ortográficas + detalhe, escala clara;
  *  - cenário: plano geral, contraplano e detalhe do MESMO lugar (mesma planta, luz e objetos).
  */
+/** Niji realista (LoRA "CROWN Niji Semi-Realistic Aesthetic & Porcelain Skin" do MiniMax H3): render realista com traços
+ *  de rosto suaves inspirados em anime e pele de porcelana — nem desenho chapado, nem foto crua. */
+export const SEMI_REAL = /niji|semi.?real/i;
+export const SEMI_REAL_STYLE = 'semi-realistic CG portrait art in the Niji aesthetic: doll-like flawless porcelain skin with smooth airbrushed texture, delicate idealized features, large luminous expressive eyes, glossy fine hair strands, refined beauty-filter look between a 3D render and a digital painting, soft glowing cinematic light, not a raw photograph, not flat anime';
+/** LoRA de vídeo do estilo Niji realista no ComfyUI (nome do arquivo varia conforme o download). */
+export const NIJI_LORA = /crown.*niji|niji.*(semi|real|porcel)|porcelain/i;
+/** Tipo de estilo visual do projeto (texto de storyStyle/Estilo de vídeo): decide o desenho dos retratos. */
+export type StyleKind = 'photo' | 'niji' | 'anime' | 'cartoon' | '3d';
+export function styleKind(style = ''): StyleKind {
+  if (SEMI_REAL.test(style)) return 'niji';
+  if (/\banime\b|\bmanga\b/i.test(style)) return 'anime';
+  if (/\bcartoon\b|\b2d\b/i.test(style)) return 'cartoon';
+  if (/\b3d\b|\bcgi?\b/i.test(style)) return '3d';
+  return 'photo';
+}
+/* NIJI FOTOGRÁFICO (Microdrama realista): foto de ator de verdade com a estética Niji — rosto idealizado, pele de porcelana —
+   sem cara de pintura. O vídeo usa a mesma LoRA CROWN Niji; os retratos, o Krea 2 com a LoRA Niji mais fraca. */
+/* também o texto já montado pelo storyStyle ("Niji realistic aesthetic"): sem isso o retrato voltava às palavras de pintura */
+export const NIJI_PHOTO = /microdrama|niji\s+(?:fotogr|photo)|niji realistic aesthetic/i;
+export const NIJI_PHOTO_STYLE = 'realistic photograph in the Niji realistic aesthetic (CROWN look): real young actor with idealized flawless refined features, smooth luminous porcelain skin, sharp clear eyes, glossy natural hair, polished slightly airbrushed AI short-drama look, warm soft daylight, creamy background bokeh, shallow depth of field, realistic photo, not a painting, not an illustration, not anime, not 3D';
+/** Palavras de estilo do retrato humano conforme o estilo do projeto (realista → as de sempre). */
+export const STYLE_WORDS: Record<Exclude<StyleKind, 'photo'>, string> = {
+  niji: SEMI_REAL_STYLE,
+  anime: 'modern 2D anime illustration, clean line art, cel shading, expressive eyes',
+  cartoon: 'clean 2D cartoon style, bold dark outlines, flat colors',
+  '3d': 'stylized 3D CG animated feature film character render, soft global illumination',
+};
+
+/** Rótulo do estilo do retrato (niji-foto separado do niji pintado). */
+export const portraitStyleOf = (style = ''): string => (styleKind(style) === 'niji' && NIJI_PHOTO.test(style) ? 'niji-foto' : styleKind(style));
+export function styleWords(style = ''): string {
+  const k = styleKind(style);
+  if (k === 'photo') return 'photorealistic, cinematic';
+  return k === 'niji' && NIJI_PHOTO.test(style) ? NIJI_PHOTO_STYLE : STYLE_WORDS[k];
+}
+
 export function sheetPrompt(c: Pick<LibraryCharacter, 'name' | 'look' | 'kind' | 'age' | 'gender' | 'entity'>, style = '', variant?: Pick<CharacterVariant, 'label' | 'look'>): string {
-  const kindStyle = c.kind === 'cartoon' ? 'clean 2D cartoon style, consistent line art and flat colors' : c.kind === 'animal' ? 'consistent creature design' : c.kind === 'codigo' ? 'simple flat vector shapes, bold outlines, limited palette' : 'photorealistic';
+  const kindStyle = c.kind === 'cartoon' ? 'clean 2D cartoon style, consistent line art and flat colors' : c.kind === 'animal' ? 'consistent creature design' : c.kind === 'codigo' ? 'simple flat vector shapes, bold outlines, limited palette' : styleKind(style) !== 'photo' ? styleWords(style) : 'photorealistic';
   const tail = 'No text, no labels, no watermark.' + (style ? ` Style: ${style}` : '');
   const e = entityOf(c);
   if (e === 'prop') {
@@ -360,11 +396,12 @@ export async function generateCharacterSheet(s: Settings, executors: Partial<Rec
 export const isRealAnimal = (look?: string): boolean => !!look && /four-legged|quadruped|on (?:all )?four (?:legs|paws)|natural (?:cat|feline|dog|canine|animal) body|\breal (?:cat|kitten|dog|puppy|animal)s?\b/i.test(look) && !/anthropomorphic|humanoid|human body|bipedal|standing upright/i.test(look);
 
 export function referencePrompt(c: Pick<LibraryCharacter, 'name' | 'look' | 'kind' | 'age' | 'entity'>, style = '', fromSheet = false, textOnly = false): string {
-  const kindStyle = c.kind === 'cartoon' ? 'clean 2D cartoon style' : c.kind === 'animal' ? 'consistent creature design, photorealistic textures' : c.kind === 'codigo' ? 'simple flat vector shapes' : 'photorealistic, cinematic';
+  const kindStyle = c.kind === 'cartoon' ? 'clean 2D cartoon style' : c.kind === 'animal' ? 'consistent creature design, photorealistic textures' : c.kind === 'codigo' ? 'simple flat vector shapes' : styleKind(style) !== 'photo' ? styleWords(style) : 'photorealistic, cinematic';
+  const sk = styleKind(style), semi = sk !== 'photo' && !NIJI_PHOTO.test(style), drawnStyle = sk === 'anime' || sk === 'cartoon';
   const tail = ` No text, no labels, no watermark.${style ? ` Style: ${style}.` : ''}`;
   const e = entityOf(c);
-  if (e === 'prop') return `Single product photo of "${c.name}": ${c.look}. ONE object only, centered, plain light grey background, soft even studio light, sharp focus, ${kindStyle}.${tail}`;
-  if (e === 'location') return `Wide establishing shot of the place "${c.name}": ${c.look}. One single photograph (not a collage, not panels), no people, natural cinematic light, ${kindStyle}.${tail}`;
+  if (e === 'prop') return `Single product ${semi ? 'cinematic still' : 'photo'} of "${c.name}": ${c.look}. ONE object only, centered, plain light grey background, soft even studio light, sharp focus, ${kindStyle}.${tail}`;
+  if (e === 'location') return `Wide establishing shot of the place "${c.name}": ${c.look}. One single ${semi ? 'cinematic still' : 'photograph'} (not a collage, not panels), no people, natural cinematic light, ${kindStyle}.${tail}`;
   /* PERSONAGEM ANIMAL com roupa (padrão do remix "com gatos"): em pé como um ator, cabeça/pelagem/patas do bicho, roupa completa */
   if (e === 'character' && lookSpecies(c.look) !== 'human' && !isRealAnimal(c.look)) return `Full-body cinematic studio photograph of ${c.name}, a hyper-realistic animal character: ${c.look}${c.age ? `, age ${c.age}` : ''}. ` +
     `One single character alone in the center of the frame, standing upright like an actor in a natural pose, real animal head and face with photorealistic fur, whiskers and eyes, furry animal paws instead of hands, wearing the complete outfit described, whole figure visible from ears to shoes, ` +
@@ -374,12 +411,12 @@ export function referencePrompt(c: Pick<LibraryCharacter, 'name' | 'look' | 'kin
     `(on its four paws or sitting like a real animal, never standing upright like a person, no human body or hands), whole body visible from ears to tail, ` +
     `plain empty light grey backdrop, soft even studio light, sharp focus, photorealistic fur and eyes.${style ? ` Style: ${style}.` : ''}${textOnly ? '' : ' No text, no labels, no watermark.'}`;
   /* PERSONAGEM DESENHADO (2D, cartoon, anime, HQ): ilustração 2D chapada — "studio photograph, photorealistic" fazia um meio-termo 3D */
-  if (e === 'character' && (c.kind === 'cartoon' || isDrawnLook(c.look))) return `Flat 2D cartoon illustration of ${c.name} standing alone in the center of the frame: ${c.look}${c.age ? `, age ${c.age}` : ''}. ` +
+  if (e === 'character' && (c.kind === 'cartoon' || isDrawnLook(c.look) || drawnStyle)) return `${sk === 'anime' ? 'Modern 2D anime illustration' : 'Flat 2D cartoon illustration'} of ${c.name} standing alone in the center of the frame: ${c.look}${c.age ? `, age ${c.age}` : ''}. ` +
     `A single front-facing full-body figure from head to feet, hand-drawn 2D animation style with clean dark outlines, flat solid colors and simple cel shading, like a frame of a 2D animated series, plain empty light grey backdrop, neutral expression.` +
     `${style ? ` Style: ${style}.` : ''}${textOnly ? '' : ' One single figure, not a 3D render, not a photograph. No text, no labels, no watermark.'}`;
   /* gerador só de texto (Z-Image etc.): negações ("no multiple views", "sheet") puxavam justamente uma folha com
      rostos extras no canto → frase positiva, sem citar folha */
-  if (textOnly) return `Full-body studio photograph of ${c.name} standing alone in the center of the frame: ${c.look}${c.age ? `, age ${c.age}` : ''}. ` +
+  if (textOnly) return `Full-body studio ${semi ? 'portrait render' : 'photograph'} of ${c.name} standing alone in the center of the frame: ${c.look}${c.age ? `, age ${c.age}` : ''}. ` +
     `A single front-facing full-body figure filling the frame from head to feet, neutral expression, plain empty light grey backdrop around the figure, soft even studio light, sharp focus, ${kindStyle}.${style ? ` Style: ${style}.` : ''}`;
   return `Reference portrait of ${c.name}: ${c.look}${c.age ? `, age ${c.age}` : ''}. EXACTLY ONE single figure, full body, front view, standing, neutral expression, ` +
     `plain light grey background, soft even studio light, sharp focus, ${kindStyle}. One person only: no multiple views, no turnaround, no duplicates, no reflections, no collage.` +
@@ -392,7 +429,7 @@ export function referencePrompt(c: Pick<LibraryCharacter, 'name' | 'look' | 'kin
  * executor de imagem e grava como `portrait` — vira a capa do item na biblioteca. Se o item já tem uma folha de várias
  * vistas (ex.: enviada pelo usuário), ela entra como referência de identidade.
  */
-export async function generateReferenceImage(s: Settings, executors: Partial<Record<Binding['type'], Executor>>, id: string, binding: Binding, style = '', log: (l: string) => void = () => {}): Promise<LibraryCharacter> {
+export async function generateReferenceImage(s: Settings, executors: Partial<Record<Binding['type'], Executor>>, id: string, binding: Binding, style = '', log: (l: string) => void = () => {}, flowKey = 'biblioteca'): Promise<LibraryCharacter> {
   const c = getCharacter(s, id);
   const exec = executors[binding.type];
   if (!exec || !['comfyui', 'wan2gp', 'api', 'flow'].includes(binding.type)) throw new Error('a referência é gerada com ComfyUI, Wan2GP, API de imagem ou Google Flow');
@@ -410,7 +447,8 @@ export async function generateReferenceImage(s: Settings, executors: Partial<Rec
     /* bíblia mínima: os executores (Flow, ref de elenco) só enviam a foto do personagem que está na bíblia */
     fs.writeFileSync(path.join(dir, 'assets', 'assets.md'), `## Personagens fixos\n- **${c.name}**: ${c.look}\n`);
   }
-  const project = { id: `ref-${id}`, name: c.name, idea: prompt, videoType: 'custom', aspect: entityOf(c) === 'character' ? '9:16' : '16:9', targetDurationSec: 8, language: 'pt-BR', quality: 'standard', memories: [], scenes: [], attachments, createdAt: new Date().toISOString() } as unknown as Project;
+  /* flowKey: as referências usam o projeto do Flow da HISTÓRIA (um por história), não um novo por item */
+  const project = { id: `ref-${id}`, flowKey, name: c.name, idea: prompt, videoType: 'custom', aspect: entityOf(c) === 'character' ? '9:16' : '16:9', targetDurationSec: 8, language: 'pt-BR', quality: 'standard', memories: [], scenes: [], attachments, createdAt: new Date().toISOString() } as unknown as Project;
   const scene = { id: 'r01', index: 1, title: c.name, narration: '', visualIntent: prompt, kind: 'image', durationSec: 4, status: {}, artifacts: {} } as Project['scenes'][number];
   project.scenes = [scene];
   const step: RouteStep = { id: 'image', kind: 'image', label: 'referência única', scope: 'scene', dependsOn: [], enabled: true, params: {}, retry: { max: 1, backoffMs: 0 }, timeoutSec: 420, bindings: [binding] };
@@ -423,6 +461,7 @@ export async function generateReferenceImage(s: Settings, executors: Partial<Rec
     const done = addCharacterImage(s, id, img, 'portrait');
     /* tipo do retrato (bicho de verdade × personagem): se a regra mudar, a etapa de referências refaz o retrato do projeto */
     done.portraitKind = isRealAnimal(c.look) ? 'real-animal' : 'character';
+    done.portraitStyle = portraitStyleOf(style);
     fs.writeFileSync(path.join(charDir(s, id), 'character.json'), JSON.stringify(done, null, 2));
     return done;
   } finally { clearTimeout(timer); fs.rmSync(dir, { recursive: true, force: true }); }

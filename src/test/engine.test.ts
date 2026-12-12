@@ -267,3 +267,12 @@ async function main() {
   console.log('engine tests: OK');
 }
 main().catch((e) => { console.error(e); process.exit(1); });
+
+/* trilha: YuE 2 (ComfyUI) antes do Wan2GP; rota sem YuE ganha o yue2-text2music à frente do Wan2GP */
+{
+  const { preferComfyMusic } = require('../main/engine') as typeof import('../main/engine');
+  const wan = { type: 'wan2gp', template: 'wan2gp-music-ace.json' } as never, yue = { type: 'comfyui', server: 'local', workflow: 'yue2-text2music.json' } as never, code = { type: 'builtin', tool: 'music-code' } as never;
+  assert.deepEqual(preferComfyMusic({ kind: 'music' }, [wan, yue, code]), [yue, wan, code]);
+  assert.deepEqual(preferComfyMusic({ kind: 'music' }, [wan, code]), [yue, wan, code]);
+  assert.deepEqual(preferComfyMusic({ kind: 'video' } as never, [wan, yue]), [wan, yue], 'outras etapas intocadas');
+}
