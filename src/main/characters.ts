@@ -324,7 +324,7 @@ export function styleKind(style = ''): StyleKind {
    sem cara de pintura. O vídeo usa a mesma LoRA CROWN Niji; os retratos, o Krea 2 com a LoRA Niji mais fraca. */
 /* também o texto já montado pelo storyStyle ("Niji realistic aesthetic"): sem isso o retrato voltava às palavras de pintura */
 export const NIJI_PHOTO = /microdrama|niji\s+(?:fotogr|photo)|niji realistic aesthetic/i;
-export const NIJI_PHOTO_STYLE = 'realistic photograph in the Niji realistic aesthetic (CROWN look): real young actor with idealized flawless refined features, smooth luminous porcelain skin, sharp clear eyes, glossy natural hair, polished slightly airbrushed AI short-drama look, warm soft daylight, creamy background bokeh, shallow depth of field, realistic photo, not a painting, not an illustration, not anime, not 3D';
+export const NIJI_PHOTO_STYLE = 'realistic photograph in the Niji realistic aesthetic (CROWN look): real young actor with idealized flawless refined features, smooth luminous porcelain skin, sharp clear eyes, glossy natural hair, polished slightly airbrushed AI short-drama look, REALISTIC NATURAL LIGHTING: light only from motivated real sources (window daylight, lamps, candles), true-to-life exposure and neutral color, soft natural shadows, no fantasy glow, no bloom, no blue moonlight tint, no rim-light halo, creamy background bokeh, shallow depth of field, realistic photo, not a painting, not an illustration, not anime, not 3D';
 /** Palavras de estilo do retrato humano conforme o estilo do projeto (realista → as de sempre). */
 export const STYLE_WORDS: Record<Exclude<StyleKind, 'photo'>, string> = {
   niji: SEMI_REAL_STYLE,
