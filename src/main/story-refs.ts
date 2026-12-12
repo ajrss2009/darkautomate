@@ -11,7 +11,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import type { Binding, Project, Scene, Settings } from '../shared/types';
 import type { ExecContext, ExecResult, Executor } from './engine';
-import { portraitStyleOf, NIJI_PHOTO, NIJI_PHOTO_STYLE, SEMI_REAL, SEMI_REAL_STYLE, STYLE_WORDS, styleKind, type StyleKind, applyCharacters, charDir, charFile, findByName, generateReferenceImage, getCharacter, isRealAnimal, listCharacters, lookSpecies, referenceFile } from './characters';
+import { nijiPhotoStyle, portraitStyleOf, NIJI_PHOTO, SEMI_REAL, SEMI_REAL_STYLE, STYLE_WORDS, styleKind, type StyleKind, applyCharacters, charDir, charFile, findByName, generateReferenceImage, getCharacter, isRealAnimal, listCharacters, lookSpecies, referenceFile } from './characters';
 import { createHash } from 'node:crypto';
 import { characterSheet } from './prompts';
 import { attachmentPath, characterPhoto } from './attachments';
@@ -38,7 +38,7 @@ export function storyStyle(p: Pick<Project, 'videoStyle' | 'skill' | 'idea'> & P
 function storyStyleBase(p: Pick<Project, 'videoStyle' | 'skill' | 'idea'>): string {
   const s = `${p.videoStyle ?? ''} ${p.skill?.id ?? ''}`.toLowerCase();
   /* Niji realista: vem antes de "anime" (o pedido costuma citar anime junto) */
-  if (SEMI_REAL.test(s) && NIJI_PHOTO.test(s)) return `Cinematic ${NIJI_PHOTO_STYLE}, consistent character faces, short drama framing, lit like a real film set with practical light sources and natural color (never a stylized fantasy glow)`;
+  if (SEMI_REAL.test(s) && NIJI_PHOTO.test(s)) return `Cinematic ${nijiPhotoStyle(s)}, consistent character faces, short drama framing, lit like a real film set with practical light sources and natural color (never a stylized fantasy glow)`;
   if (SEMI_REAL.test(s)) return `Cinematic ${SEMI_REAL_STYLE}, consistent character design, not a cartoon, no flat cel shading, no line art`;
   if (/\banime\b|\bmanga\b/.test(s)) return 'Cinematic modern 2D anime style, clean line art, cel shading, consistent character design, never photorealistic';
   if (/cartoon|2d/.test(s)) return 'Cinematic 2D cartoon animation style, bold outlines, flat colors, consistent character design, never photorealistic';

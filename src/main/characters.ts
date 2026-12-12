@@ -325,6 +325,12 @@ export function styleKind(style = ''): StyleKind {
 /* também o texto já montado pelo storyStyle ("Niji realistic aesthetic"): sem isso o retrato voltava às palavras de pintura */
 export const NIJI_PHOTO = /microdrama|niji\s+(?:fotogr|photo)|niji realistic aesthetic/i;
 export const NIJI_PHOTO_STYLE = 'realistic photograph in the Niji realistic aesthetic (CROWN look): real young actor with idealized flawless refined features, smooth luminous porcelain skin, sharp clear eyes, glossy natural hair, polished slightly airbrushed AI short-drama look, REALISTIC NATURAL LIGHTING: light only from motivated real sources (window daylight, lamps, candles), true-to-life exposure and neutral color, soft natural shadows, no fantasy glow, no bloom, no blue moonlight tint, no rim-light halo, creamy background bokeh, shallow depth of field, realistic photo, not a painting, not an illustration, not anime, not 3D';
+/* PELE REALISTA (com poros) no Niji realista: mesma estética, mas pele de verdade em vez de porcelana; a LoRA CROWN
+   (que alisa a pele) entra mais fraca */
+export const NIJI_PORES = /\bporos\b|\bpores\b|pele realista|realistic skin/i;
+export function nijiPhotoStyle(style = ''): string {
+  return NIJI_PORES.test(style) ? NIJI_PHOTO_STYLE.replace('smooth luminous porcelain skin', 'realistic skin with visible pores, fine natural texture and subtle imperfections (not porcelain, not airbrushed)').replace('polished slightly airbrushed AI short-drama look', 'polished AI short-drama look') : NIJI_PHOTO_STYLE;
+}
 /** Palavras de estilo do retrato humano conforme o estilo do projeto (realista → as de sempre). */
 export const STYLE_WORDS: Record<Exclude<StyleKind, 'photo'>, string> = {
   niji: SEMI_REAL_STYLE,
@@ -338,7 +344,7 @@ export const portraitStyleOf = (style = ''): string => (styleKind(style) === 'ni
 export function styleWords(style = ''): string {
   const k = styleKind(style);
   if (k === 'photo') return 'photorealistic, cinematic';
-  return k === 'niji' && NIJI_PHOTO.test(style) ? NIJI_PHOTO_STYLE : STYLE_WORDS[k];
+  return k === 'niji' && NIJI_PHOTO.test(style) ? nijiPhotoStyle(style) : STYLE_WORDS[k];
 }
 
 export function sheetPrompt(c: Pick<LibraryCharacter, 'name' | 'look' | 'kind' | 'age' | 'gender' | 'entity'>, style = '', variant?: Pick<CharacterVariant, 'label' | 'look'>): string {

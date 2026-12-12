@@ -1126,7 +1126,7 @@ const comfyExec = (o: ExecutorOptions): Executor => async (c) => {
     if (!file) c.log('estilo Niji realista: LoRA CROWN Niji não está no ComfyUI (models/loras) — segue só com o prompt');
     else { 
       /* Niji realista = o visual da própria LoRA CROWN (foto com pele de porcelana); a cara de pintura vinha dos retratos */
-      const strength = 0.8;
+      const strength = libChars.NIJI_PORES.test(`${c.project.videoStyle ?? ''}`) ? 0.45 : 0.8;   /* pele realista (poros): a CROWN alisa a pele — mais fraca */
       if (injectModelLora(graph as Record<string, { class_type?: string; inputs?: Record<string, unknown> }>, { file, strength })) c.log(`estilo ${libChars.NIJI_PHOTO.test(`${c.project.videoStyle ?? ''}`) ? 'Niji realista' : 'Niji semi-realista'}: LoRA ${file} ${strength}`);
     }
   }
