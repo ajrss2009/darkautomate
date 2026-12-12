@@ -2250,7 +2250,7 @@ async function renderNew() {
     return h('details', { class: 'np-group', id }, h('summary', {}, h('span', { class: 'np-gtitle' }, title), s), h('div', { class: 'np-gbody' }, ...dkids));
   };
   const castSum = () => `${pickedChars.size ? `${pickedChars.size} da Biblioteca` : 'sem elenco fixo'} · voz: ${npVoice.apiVoice || npVoice.refAudio ? 'escolhida' : 'a da skill'}`;
-  const styleSum = () => `${palOn.checked ? 'paleta fixa' : 'paleta automática'} · ${styleRef ? 'estilo de imagem' : 'sem referência'} · ${mixRows.length ? `1+${mixRows.length} skill(s)` : '1 skill'}`;
+  const styleSum = () => `${VISUAL_STYLES.find((v) => v.id === visualSel.value)?.label ?? 'estilo da skill'} · ${palOn.checked ? 'paleta fixa' : 'paleta automática'} · ${styleRef ? 'estilo de imagem' : 'sem referência'} · ${mixRows.length ? `1+${mixRows.length} skill(s)` : '1 skill'}`;
   const audioSum = () => `trilha: ${codeMusicCb.checked ? 'por código' : 'da rota'} · legendas: ${subsSel.value === 'off' ? 'não' : `${subsSel.value === 'srt' ? 'arquivo .srt' : 'no vídeo'}${subsKind.value || subsFont.value ? ` (${[subsKind.value, subsFont.value].filter(Boolean).join(' · ')})` : ''}`}`;
   const prodSum = () => `${conc.value} cena(s) em paralelo · ${quality.value} · storyboard: ${storyCb.checked ? 'sim' : 'não'}`;
   const plugSum = () => {
@@ -2517,7 +2517,7 @@ async function renderNew() {
       h('div', { class: 'card np-essential' },
         rowOf(name)!, titleBox, idea.closest('label') as HTMLElement, rowOf(skill)!, info, episodeBox, rowOf(aspect)!, titleThumbCard),
       drawer('np-g-cast', 'Elenco e voz', castSum, charsBox, castBox, voiceBox, foldBox),
-      drawer('np-g-style', 'Estilo e imagem', styleSum, styleBox, paletteCard, mixBox, rowOf(scriptStyle)!, rowOf(periodSel), labelOf(promptList)),
+      drawer('np-g-style', 'Estilo e imagem', styleSum, rowOf(visualSel), styleBox, paletteCard, mixBox, rowOf(scriptStyle)!, rowOf(periodSel), labelOf(promptList)),
       drawer('np-g-audio', 'Áudio e trilha', audioSum, musicBox, labelOf(subsSel), labelOf(subsFont), labelOf(subsKind), labelOf(subsPos), labelOf(audioFirstCb), labelOf(codeMusicCb), wmRow),
       drawer('np-g-catalog', 'Diretrizes 11/2026 · disclosure · gerador', () => `${discLabel.value.trim() || 'sem disclosure'}${genOn.checked ? ` · ${genFamily.value}/${genModel.value.trim() || 'sem ID'}` : ''}`, catalogBox),
       drawer('np-g-prod', 'Produção', prodSum, routePlan, prodRow!, h('div', { class: 'row' }, labelOf(agySel), labelOf(flowSel)), labelOf(autoUp), pub.el, prod.el, mus.el, serieBox, clipBox, avatarBox, cfgBox,

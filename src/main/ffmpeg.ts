@@ -313,12 +313,26 @@ function xfadeGraph(segs: ConcatSeg[]): { graph: string; out: string } {
 
 const X264 = ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-pix_fmt', 'yuv420p'];
 
-/** Áudio contínuo de todas as cenas (a transição é só visual: a duração total não muda). */
-async function concatAudio(ffmpeg: string, segs: ConcatSeg[], audio: string, signal?: AbortSignal) {
-  const list = audio + '.txt';
-  fs.writeFileSync(list, segs.map((s) => `file '${s.file.replace(/'/g, "'\\''")}'`).join('\n'));
-  try { await run(ffmpeg, ['-y', '-f', 'concat', '-safe', '0', '-i', list, '-vn', '-c:a', 'aac', '-b:a', '192k', audio], signal); }
-  finally { fs.rmSync(list, { force: true }); }
+/**
+ * Áudio contínuo de todas as cenas (a transição é só visual: a duração total não muda).
+ * SINCRONIA LABIAL: cada cena vira WAV (PCM, sem o "priming" do AAC) e só o arquivo inteiro é codificado. Juntar os
+ * AAC das cenas direto (concat demuxer) somava o atraso do codificador de cada arquivo: o som ia ficando ~20–60 ms
+ * atrás da boca (medido: 0 ms na cena, 63 ms na montagem de 121 cenas).
+ */
+export async function concatAudio(ffmpeg: string, segs: Array<{ file: string }>, audio: string, signal?: AbortSignal) {
+  const dir = audio + '.pcm';
+  fs.mkdirSync(dir, { recursive: true });
+  const list = path.join(dir, 'list.txt');
+  try {
+    const wavs: string[] = [];
+    for (const [i, s] of segs.entries()) {
+      const w = path.join(dir, `${String(i).padStart(4, '0')}.wav`);
+      await run(ffmpeg, ['-y', '-i', s.file, '-vn', '-c:a', 'pcm_s16le', '-ar', '48000', '-ac', '2', w], signal);
+      wavs.push(w);
+    }
+    fs.writeFileSync(list, wavs.map((w) => `file '${w.replace(/\\/g, '/').replace(/'/g, "'\\''")}'`).join('\n'));
+    await run(ffmpeg, ['-y', '-f', 'concat', '-safe', '0', '-i', list, '-vn', '-c:a', 'aac', '-b:a', '192k', audio], signal);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 }
 
 export async function concatWithTransitions(ffmpeg: string, segs: ConcatSeg[], out: string, signal?: AbortSignal) {
@@ -452,9 +466,16 @@ export async function makeSegment(ffmpeg: string, seg: SegmentInput, out: string
 
 export async function concat(ffmpeg: string, segments: string[], out: string, signal?: AbortSignal) {
   const list = out + '.txt';
+  const audio = out.replace(/\.\w+$/, '.audio.m4a'), vOnly = out.replace(/\.\w+$/, '.video.mp4');
   fs.writeFileSync(list, segments.map((s) => `file '${s.replace(/'/g, "'\\''")}'`).join('\n'));
-  await run(ffmpeg, ['-y', '-f', 'concat', '-safe', '0', '-i', list, '-c', 'copy', out], signal);
-  fs.rmSync(list, { force: true });
+  try {
+    /* vídeo por cópia; o áudio vem do WAV contínuo (copiar os AAC das cenas atrasava a fala — ver concatAudio) */
+    try { await concatAudio(ffmpeg, segments.map((file) => ({ file })), audio, signal); }
+    catch (e) { if (signal?.aborted) throw e; await run(ffmpeg, ['-y', '-f', 'concat', '-safe', '0', '-i', list, '-c', 'copy', out], signal); return; }   /* cenas sem áudio */
+    /* imagem junta SOZINHA e o som entra depois: juntar com o áudio no mesmo passo deslocava a imagem 23 ms (priming) */
+    await run(ffmpeg, ['-y', '-f', 'concat', '-safe', '0', '-i', list, '-an', '-c', 'copy', vOnly], signal);
+    await run(ffmpeg, ['-y', '-i', vOnly, '-i', audio, '-map', '0:v', '-map', '1:a', '-c', 'copy', out], signal);
+  } finally { fs.rmSync(list, { force: true }); fs.rmSync(audio, { force: true }); fs.rmSync(vOnly, { force: true }); }
 }
 
 /** Mixa trilha com ducking (sidechain) sob a narração. */
