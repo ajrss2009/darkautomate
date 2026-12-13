@@ -738,6 +738,15 @@ export function syncBibleToLibrary(s: Settings, p: Project, projectDir: string, 
   return { created, linked: ids.size, ...counts, warnings: res.warnings.filter((w) => !/ainda não tem folha/.test(w)) };
 }
 
+/** Época da roupa descrita: "modern" (terno, blazer, relógio de pulso, jeans, tênis, celular), "period" (faroeste,
+ *  uniforme antigo, medieval, vitoriano…) ou undefined quando o texto não diz ou diz as duas coisas. Função pura. */
+export function lookEra(t: string): 'modern' | 'period' | undefined {
+  const s = t.toLowerCase();
+  const modern = /\b(suits?|blazers?|necktie|neck tie|tie|wristwatch|watch|jeans|sneakers?|hoodie|t-shirt|tee|smartphone|cell ?phone|sunglasses|terno|gravata|rel[oó]gio de pulso|t[eê]nis|celular|business|office)\b/.test(s);
+  const period = /\b(frock coat|waistcoat|vest|duster coat|cowboy|wide-brimmed|stetson|riding boots|spurs|buckskin|moccasins|bonnet|corset|petticoat|hoop skirt|cavalry|uniform coat|epaulets?|revolver|holster|cartridge belt|musket|toga|armou?r|chainmail|cloak|tunic|victorian|colonial|medieval|frontier|western|19th[- ]century|18th[- ]century|1[5-8]\d\ds|sobrecasaca|colete|espartilho|faroeste|armadura)\b/.test(s);
+  return modern === period ? undefined : modern ? 'modern' : 'period';
+}
+
 /** A aparência da bíblia descreve OUTRA pessoa/coisa que o item da biblioteca? (idades distantes ou quase nenhuma palavra em comum) */
 /** Espécie de uma aparência: "human", "cat", "anthro-cat", "dog"… (função pura). */
 export function lookSpecies(t: string): string {
@@ -782,6 +791,9 @@ export function lookConflict(a: string | undefined, b: string | undefined, entit
     /* estilo de arte: personagem desenhado (2D, cartoon, anime, HQ) × personagem fotográfico */
     const drawn = isDrawnLook;
     if (drawn(a) !== drawn(b)) return true;
+    /* época da roupa: o LUCAS de terno de um drama de hoje não pode virar o LUCAS de colete e chapéu do faroeste */
+    const ea = lookEra(a), eb = lookEra(b);
+    if (ea && eb && ea !== eb) return true;
   }
   const words = (t: string) => new Set(t.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').split(/[^a-z0-9]+/).filter((w) => w.length > 3));
   const A = words(a), B = words(b);

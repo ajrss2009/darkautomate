@@ -191,3 +191,16 @@ console.log('drama-extras tests: OK');
   fs.rmSync(dir, { recursive: true, force: true });
   console.log('ok   elenco: nome com acento (TAINÁ) recebe foto');
 }
+
+/* mesmo nome, outra época: o LUCAS de terno (drama de hoje) não vira o LUCAS do faroeste */
+{
+  const { lookConflict, lookEra } = require('../main/characters') as typeof import('../main/characters');
+  const modern = '25-year-old very handsome man, athletic lean build, dark brown hair, wearing a tailored dark charcoal suit, crisp white shirt, black blazer, and silver wristwatch.';
+  const west = '24-year-old lean, athletic young man, sun-tanned skin, messy dark brown hair under a dusty wide-brimmed felt hat, worn tan canvas shirt, leather vest, dark trousers, battered riding boots.';
+  assert.equal(lookEra(modern), 'modern');
+  assert.equal(lookEra(west), 'period');
+  assert.equal(lookEra('young woman with long black hair'), undefined);
+  assert.equal(lookConflict(modern, west), true);
+  assert.equal(lookConflict(modern, modern.replace('25', '26')), false);
+  console.log('ok   biblioteca: mesmo nome em outra época = outro personagem');
+}
