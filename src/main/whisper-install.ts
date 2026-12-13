@@ -4,8 +4,14 @@ import * as path from 'node:path';
 import type { Settings } from '../shared/types';
 
 const isWin = process.platform === 'win32';
-const venvDir = (s: Settings) => path.join(s.workspace, 'tools', 'whisper-venv');
-const venvPython = (s: Settings) => path.join(venvDir(s), isWin ? 'Scripts' : 'bin', isWin ? 'python.exe' : 'python');
+/* o venv do Whisper fica AO LADO da pasta de projetos (<projetos>/../tools/whisper-venv), no mesmo disco dos
+   projetos e fora do OneDrive (que esvaziava os pacotes do venv no workspace). Sem pasta de projetos própria: workspace/tools. */
+const toolsRoot = (s: Settings) => (s.projectsDir?.trim() ? path.join(path.dirname(path.resolve(s.projectsDir.trim())), 'tools') : path.join(s.workspace, 'tools'));
+const venvDir = (s: Settings) => path.join(toolsRoot(s), 'whisper-venv');
+const pyIn = (dir: string) => path.join(dir, isWin ? 'Scripts' : 'bin', isWin ? 'python.exe' : 'python');
+const venvPython = (s: Settings) => pyIn(venvDir(s));
+/** venv do local antigo (workspace/tools) — reserva enquanto o novo não existe */
+const legacyVenvPython = (s: Settings) => pyIn(path.join(s.workspace, 'tools', 'whisper-venv'));
 
 function run(exe: string, args: string[], timeoutMs: number, signal?: AbortSignal): Promise<{ ok: boolean; out: string; err: string }> {
   return new Promise((resolve) => {
@@ -32,6 +38,7 @@ export function pythonCandidates(s: Settings): string[] {
   const add = (p?: string) => { const v = (p ?? '').trim(); if (v && !list.includes(v)) list.push(v); };
   add(s.whisper?.python);
   add(venvPython(s));
+  add(legacyVenvPython(s));
   add('python');
   add('python3');
 
@@ -130,3 +137,4 @@ export async function ensureWhisper(s: Settings, opts: { log?: (l: string) => vo
 
 /** Caminho do venv (para o loadSettings detectar automaticamente). */
 export const whisperVenvPython = venvPython;
+export const whisperLegacyVenvPython = legacyVenvPython;

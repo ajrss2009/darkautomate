@@ -65,7 +65,7 @@ import { drawnByCode, generateRig, makeThumb, makeMissingThumbs, type RigGenInpu
 import { MCP_TOOLS, createMcpServer, mcpClientConfig, mcpSetupConfigs, runMcpHttp, runMcpStdio } from './mcp';
 import { DEFAULT_HARNESSES, codexArgs } from './harness';
 import { isHttpHarness, resolveHarnessCommand } from './harness';
-import { ensureWhisper, whisperVenvPython } from './whisper-install';
+import { ensureWhisper, whisperVenvPython, whisperLegacyVenvPython } from './whisper-install';
 import { transcribe } from './whisper';
 import { ComfyClient } from './comfyui';
 import { ROUTES, VIDEO_TYPES } from './presets';
@@ -316,7 +316,10 @@ function loadSettings(): Settings {
     /* venv do Whisper criado pelo botão "Baixar/instalar": usa sozinho se o Python configurado não existe */
     try {
       const vp = whisperVenvPython(merged);
-      if (fs.existsSync(vp) && (!merged.whisper?.python || !fs.existsSync(merged.whisper.python))) {
+      const cfg = merged.whisper?.python;
+      /* também troca quando o configurado é o venv do local antigo (workspace/tools, no OneDrive) e o novo já existe */
+      const legacy = !!cfg && path.resolve(cfg).toLowerCase() === path.resolve(whisperLegacyVenvPython(merged)).toLowerCase() && path.resolve(cfg).toLowerCase() !== path.resolve(vp).toLowerCase();
+      if (fs.existsSync(vp) && (!cfg || !fs.existsSync(cfg) || legacy)) {
         merged.whisper = { ...merged.whisper!, python: vp };
         try { saveSettings(merged); } catch { /* ignora */ }
       }
