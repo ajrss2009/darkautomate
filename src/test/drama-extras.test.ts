@@ -204,3 +204,16 @@ console.log('drama-extras tests: OK');
   assert.equal(lookConflict(modern, modern.replace('25', '26')), false);
   console.log('ok   biblioteca: mesmo nome em outra época = outro personagem');
 }
+
+/* página de gibi em vídeo realista: o quadro vira filmagem real (chuva desenhada em riscos aparecia no vídeo) */
+{
+  const { buildRef2vPrompt } = require('../main/h3-ref2v') as typeof import('../main/h3-ref2v');
+  const pics = [{ role: 'panel', retention: 'partially_preserved', file: 'p.png' }];
+  const shots = [{ t: 0, framing: 'wide shot', action: 'HENRIQUE stands in the storm' }];
+  const real = buildRef2vPrompt({ language: 'pt-BR', durationSec: 4, pictures: pics, shots } as never);
+  assert.ok(/rendered as real photographed footage[^;.]*real falling rain/.test(real), real);
+  assert.ok(!/streak|balloon|lettering|hatching/i.test(real), 'não cita o que não deve aparecer');
+  const drawn = buildRef2vPrompt({ language: 'pt-BR', durationSec: 4, style: '2D comic book animation, ink outlines', pictures: pics, shots } as never);
+  assert.ok(!/real photographed footage/.test(drawn));
+  console.log('ok   quadro de gibi: vira filmagem real só em vídeo realista');
+}

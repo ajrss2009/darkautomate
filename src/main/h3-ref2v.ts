@@ -115,7 +115,7 @@ function pictureClause(p: RefPicture, i: number): string {
   const tag = `<Picture ${i + 1}>`;
   /* remix: quadro do vídeo original — só composição; quem aparece nele vira o elenco do remix (nunca copiar rosto/corpo) */
   if (p.role === 'panel' && p.note === 'original-frame') return `${tag} is a blurred layout of the ORIGINAL shot, a ${RET_TEXT[p.retention]} used only for camera angle, framing, distance, where each figure stands and the light and color layout; faces, hair, bodies and clothes come only from the character pictures`;
-  if (p.role === 'panel') return `${tag} is a storyboard/comic panel used only as a ${RET_TEXT[p.retention]} composition guide for camera framing, pose and blocking, never as a character or environment identity source`;
+  if (p.role === 'panel') return `${tag} is a storyboard/comic panel used only as a ${RET_TEXT[p.retention]} composition guide for camera framing, pose and blocking, never as a character or environment identity source${p.note === 'live-action' ? '; everything drawn in it is rendered as real photographed footage: its weather and motion become real falling rain, real wind and real dust, with natural motion blur' : ''}`;
   /* sem o nome do item (em português ele aparecia escrito no objeto, ex.: 'Caderno de anotações e caneta') */
   if (p.role === 'location') return `${tag} is the environment of the scene (${RET_TEXT[p.retention]}: ${p.note ?? 'architecture, set dressing, light and palette'})`;
   if (p.role === 'prop') return `${tag} is a story object (${RET_TEXT[p.retention]}: ${p.note ?? 'shape, material and color; no writing on it'})`;
@@ -176,7 +176,9 @@ export function buildRef2vPrompt(spec: H3SceneSpec): string {
   head.push(sentence(spec.style || 'Cinematic live-action, photorealistic, natural film grain'));
   /* vídeo-para-vídeo: o trecho original manda em tudo, menos no personagem trocado */
   if (spec.sourceVideo) head.push('<Video 1> is the source video: the result follows its exact camera, shots, cuts, motion, timing, poses, the other characters, background, art style and soundtrack, frame by frame; ONLY the main character changes into the new character shown in the pictures, everywhere it appears. The video starts exactly on the opening frame picture.');
-  if (pics.length) head.push(sentence(`${pics.map(pictureClause).join('; ')}`));
+  /* página de gibi num vídeo realista: o H3 copiava os traços (chuva desenhada em riscos) — dizer em termos POSITIVOS que vira filmagem real */
+  const live = !/\b(2d|cartoon|anime|manga|comic|drawn|illustrat\w*|ink|cel[- ]shad\w*|watercolou?r|painted|pixar|3d animation)\b/i.test(spec.style || '');
+  if (pics.length) head.push(sentence(`${pics.map((p, i) => pictureClause(p.role === 'panel' && !p.note && live ? { ...p, note: 'live-action' } : p, i)).join('; ')}`));
   /* ref2video com retratos: sem esta regra o modelo repetia o personagem (clones) no mesmo quadro */
   /* PROMPT CURTO como no THE BOSS (05/12, o que ficou bom): as frases acrescentadas depois (elenco fechado, 'nomes não aparecem
      escritos', 'sem texto legível', 'sem fotos/reflexos', identidade repetida) citavam o que não devia aparecer — com CFG 1 o H3
