@@ -188,3 +188,17 @@ main().catch((e) => { console.error(e); process.exit(1); });
   assert.ok(Math.abs(tl.manualSeconds(4.5, dir, 5) - 5) < 0.001, 'cena de 4,5 s vai até a fala + 0,2 s (limitada ao áudio)');
   fsx.rmSync(dir, { recursive: true, force: true });
 }
+
+/* clipe com áudio próprio (H3): fala perto do fim → a cena vai até o fim do clipe */
+{
+  const fsx = require('node:fs') as typeof import('node:fs'), px = require('node:path') as typeof import('node:path'), osx = require('node:os') as typeof import('node:os');
+  const tl = require('../main/timeline') as typeof import('../main/timeline');
+  const dir = fsx.mkdtempSync(px.join(osx.tmpdir(), 'tl-h3-'));
+  fsx.mkdirSync(px.join(dir, 'audio'));
+  fsx.writeFileSync(px.join(dir, 'audio', 'words.json'), JSON.stringify({ words: [{ end: 4.8 }] }));
+  fsx.writeFileSync(px.join(dir, 'audio', '.from-video'), '1');
+  assert.equal(tl.manualSeconds(4.5, dir, 5.167), 5.167);
+  fsx.rmSync(px.join(dir, 'audio', '.from-video'));
+  assert.ok(Math.abs(tl.manualSeconds(4.5, dir, 5.167) - 5) < 1e-9, 'sem .from-video: fala + 0,2 s');
+  fsx.rmSync(dir, { recursive: true, force: true });
+}

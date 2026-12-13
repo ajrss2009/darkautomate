@@ -115,6 +115,9 @@ export const guardsSpeech = (s: Pick<Scene, 'keepSpeech' | 'trimStart'>, fromVid
 export const SPEECH_TAIL = 0.2;
 export function manualSeconds(durationSec: number, sceneDir: string, audioSeconds = 0): number {
   const end = speechEnd(sceneDir);
+  /* áudio do PRÓPRIO clipe (H3): se a fala chega perto do fim da duração manual, a cena vai até o fim do clipe — a
+     cauda da última sílaba (abaixo do limiar de volume) era cortada e soava como frase decepada */
+  if (end > 0 && audioSeconds > 0 && end + SPEECH_TAIL > durationSec && fs.existsSync(path.join(sceneDir, 'audio', '.from-video'))) return Math.max(durationSec, audioSeconds);
   const need = end > 0 ? Math.min(end + SPEECH_TAIL, audioSeconds > 0 ? audioSeconds : end + SPEECH_TAIL) : 0;
   return Math.max(durationSec, need);
 }

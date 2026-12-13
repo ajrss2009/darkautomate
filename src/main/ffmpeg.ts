@@ -435,7 +435,9 @@ export async function makeSegment(ffmpeg: string, seg: SegmentInput, out: string
   /* mudo da cena: silencia só esta fala; o clipe e a legenda continuam */
   const mute = seg.muted ? ['volume=0'] : [];
   /* apad sempre: o stream de áudio tem que ter a mesma duração do de vídeo */
-  const pad = ['apad', `atrim=duration=${dur}`, 'asetpts=PTS-STARTPTS'];
+  const pad = ['apad', `atrim=duration=${dur}`, 'asetpts=PTS-STARTPTS',
+    /* emenda sem estalo: 40 ms de saída no fim da cena (a fala do H3 vai até a borda do clipe e o corte seco soava decepado) */
+    ...(seg.effects?.fadeOut || seconds <= 0.2 ? [] : [`afade=t=out:st=${(seconds - 0.04).toFixed(3)}:d=0.04`])];
   const args: string[] = ['-y'];
   const isVideo = !!seg.visual && /\.(mp4|webm|mov|mkv|gif)$/i.test(seg.visual);
   const ss = seg.trimStart && seg.trimStart > 0 ? ['-ss', seg.trimStart.toFixed(3)] : [];
