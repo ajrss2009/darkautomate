@@ -253,6 +253,100 @@ export function descreenPanel(s: Pick<Settings, 'ffmpeg'>, file: string): string
   return fs.existsSync(out) ? out : file;
 }
 
+/**
+ * Quadros de uma página de HQ pelas calhas (faixas só de papel entre os quadros), em ordem de leitura: linhas de cima
+ * para baixo, quadros da esquerda para a direita. Recortes estreitos/baixos (legenda solta na calha) são descartados.
+ * Frações da página (0–1). Uma imagem que já é um quadro só (nenhuma calha) volta com 1 quadro.
+ */
+export function comicPanels(s: Pick<Settings, 'ffmpeg'>, page: string): Array<{ x: number; y: number; w: number; h: number }> {
+  const W = 300;
+  const d = imageDims(page); if (!d?.w || !d.h) return [];
+  const H = Math.max(2, Math.round((d.h * W) / d.w / 2) * 2);
+  let px: Buffer;
+  try {
+    const r = spawnSync(resolveBin(s.ffmpeg), ['-v', 'error', '-i', page, '-vf', `scale=${W}:${H}:flags=area,format=gray`, '-frames:v', '1', '-f', 'rawvideo', '-'], { timeout: 20_000, windowsHide: true, maxBuffer: 16 << 20 });
+    px = r.stdout as Buffer;
+  } catch { return []; }
+  if (!px || px.length < W * H) return [];
+  /* tinta = contorno preto dos quadros, texto e traço; papel amarelado, balão branco e retícula colorida são claros/médios.
+     Calha = fileira/coluna quase sem tinta; toda fileira que atravessa um quadro cruza os contornos laterais dele. */
+  const ink = (x: number, y: number) => px[y * W + x]! < 100;
+  const runs = (n: number, empty: (i: number) => boolean, minLen: number) => {
+    const out: Array<[number, number]> = []; let st = -1;
+    for (let i = 0; i <= n; i++) {
+      const c = i < n && !empty(i);
+      if (c && st < 0) st = i;
+      if (!c && st >= 0) { if (i - st >= minLen) out.push([st, i]); st = -1; }
+    }
+    return out;
+  };
+  /* 1º: CALHAS DA COR DO PAPEL (HQ sem contorno nos quadros, ex.: Manara — o desenho termina direto no branco):
+     papel = mediana da margem da página; calha = fileira/coluna quase toda dessa cor */
+  const byPaper: Array<{ x: number; y: number; w: number; h: number }> = [];
+  {
+    const edge: number[] = [];
+    const mx = Math.max(1, Math.round(W * 0.015)), my = Math.max(1, Math.round(H * 0.015));
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (x < mx || x >= W - mx || y < my || y >= H - my) edge.push(px[y * W + x]!);
+    edge.sort((p, q) => p - q);
+    const paper = edge[edge.length >> 1] ?? 255;
+    if (paper > 150) {
+      const blank = (x: number, y: number) => Math.abs(px[y * W + x]! - paper) <= 22;
+      const rowBlank = (y: number) => { let k = 0; for (let x = 0; x < W; x++) if (!blank(x, y)) k++; return k <= W * 0.02; };
+      for (const [y0, y1] of runs(H, rowBlank, Math.round(H * 0.08))) {
+        const colBlank = (x: number) => { let k = 0; for (let y = y0; y < y1; y++) if (!blank(x, y)) k++; return k <= (y1 - y0) * 0.03; };
+        for (const [x0, x1] of runs(W, colBlank, Math.round(W * 0.12))) byPaper.push({ x: x0 / W, y: y0 / H, w: (x1 - x0) / W, h: (y1 - y0) / H });
+      }
+    }
+  }
+  /* 2º: BORDAS PRETAS (contorno dos quadros sobre papel amarelado/retícula). Vale o método que achar MAIS quadros: calha de
+     papel numa página com contorno junta fileiras inteiras (004 de "Uma página de Teste": 2 em vez de 6); borda preta numa
+     página sem contorno (Manara) corta o desenho no meio e perde quadros (015: 5 em vez de 6) */
+  const rowFull = (y: number) => { let k = 0; for (let x = 0; x < W; x++) if (ink(x, y)) k++; return k <= W * 0.01; };
+  const panels: Array<{ x: number; y: number; w: number; h: number }> = [];
+  for (const [y0, y1] of runs(H, rowFull, Math.round(H * 0.1))) {
+    const colFull = (x: number) => { let k = 0; for (let y = y0; y < y1; y++) if (ink(x, y)) k++; return k <= (y1 - y0) * 0.01; };
+    const colInk = (x: number) => { let k = 0; for (let y = y0; y < y1; y++) if (ink(x, y)) k++; return k / (y1 - y0); };
+    for (const [x0, x1] of runs(W, colFull, Math.round(W * 0.22))) {
+      /* balão que atravessa a calha une dois quadros: calha = coluna clara entre duas bordas verticais (colunas quase todas tinta) */
+      const cut: number[] = [x0];
+      if (x1 - x0 > W * 0.6) {
+        let best = -1, bestInk = 0.15;
+        for (let x = x0 + Math.round(W * 0.25); x < x1 - Math.round(W * 0.25); x++) {
+          const c = colInk(x); if (c >= bestInk) continue;
+          let l = false, r = false;
+          for (let k = 1; k <= 6; k++) { if (colInk(x - k) > 0.6) l = true; if (colInk(x + k) > 0.6) r = true; }
+          if (l && r) { best = x; bestInk = c; }
+        }
+        if (best > 0) cut.push(best);
+      }
+      cut.push(x1);
+      for (let i = 0; i + 1 < cut.length; i++) panels.push({ x: cut[i]! / W, y: y0 / H, w: (cut[i + 1]! - cut[i]!) / W, h: (y1 - y0) / H });
+    }
+  }
+  return byPaper.length >= panels.length ? byPaper : panels;
+}
+
+/**
+ * Só o quadro da cena, recortado da página inteira da HQ. A página inteira (várias vinhetas, balões, papel amarelado)
+ * fazia o H3 encher a parede de pontos de luz MESMO sem retícula (Uma página de Teste, s07, 10/12: com a página → flocos;
+ * sem ela → limpo). Sem número de quadro ou sem calhas legíveis: a imagem vai como está.
+ */
+export function panelCrop(s: Pick<Settings, 'ffmpeg'>, page: string, note?: string): string {
+  const n = Number(/(\d+)/.exec(note ?? '')?.[1]);
+  if (!(n >= 1)) return page;
+  const out = page.replace(/\.[^.\\/]+$/, '') + `.panel${n}.png`;
+  try {
+    if (fs.existsSync(out) && fs.statSync(out).mtimeMs >= fs.statSync(page).mtimeMs) return out;
+    const ps = comicPanels(s, page);
+    const b = ps.length >= 2 ? ps[n - 1] : undefined;
+    if (!b) return page;
+    const m = 0.004;
+    const x = Math.max(0, b.x - m), y = Math.max(0, b.y - m), w = Math.min(1 - x, b.w + 2 * m), h = Math.min(1 - y, b.h + 2 * m);
+    spawnSync(resolveBin(s.ffmpeg), ['-y', '-v', 'error', '-i', page, '-vf', `crop=trunc(iw*${w.toFixed(4)}):trunc(ih*${h.toFixed(4)}):trunc(iw*${x.toFixed(4)}):trunc(ih*${y.toFixed(4)})`, out], { timeout: 20_000, windowsHide: true });
+  } catch { /* vai a página */ }
+  return fs.existsSync(out) ? out : page;
+}
+
 /** Painel de composição: arquivo anexado citado na cena (página da HQ / quadro do storyboard). */
 function panelFile(p: Project, projectDir: string, scene: Pick<Scene, 'panel' | 'userMedia'> & { id?: string }): string | undefined {
   const want = (scene.panel ?? scene.userMedia ?? '').trim();
@@ -384,7 +478,7 @@ export function ref2vPictures(s: Settings, p: Project, projectDir: string, scene
      (test-remix-3, s01). Vai um GUIA DESFOCADO: posições, distância, ângulo, luz e cor — sem rosto nenhum. */
   const isOrig = !!pf && /[\\/]targets[\\/]p\d+\.jpg$/i.test(pf);
   if (pf && isOrig) pf = guideFrame(s, pf);
-  else if (pf) pf = descreenPanel(s, pf);
+  else if (pf) pf = descreenPanel(s, panelCrop(s, pf, scene.panelNote));
   if (pf && files.length < 9) { pictures.push({ role: 'panel', name: scene.panelNote ?? 'panel', retention: isOrig ? 'weak_reference' : 'partially_preserved', ...(isOrig ? { note: 'original-frame' } : {}) }); files.push(pf); }
   const wardrobe = cast.map((ch) => {
     const sw = sceneOutfit(scene, ch.name);

@@ -83,3 +83,19 @@ import { ROUTES } from '../main/presets';
   fs.rmSync(dir, { recursive: true, force: true });
 }
 console.log('drama-extras tests: OK');
+
+/* HQ: plano de longe ou de costas não ganha regra de conversa e a fala vai sem boca */
+{
+  const { distantShot, buildRef2vPrompt } = require('../main/h3-ref2v') as typeof import('../main/h3-ref2v');
+  assert.equal(distantShot({ framing: 'extreme wide shot', action: 'x' }), true);
+  assert.equal(distantShot({ framing: 'wide shot', action: 'Three people in frame seen from behind walking' }), true);
+  assert.equal(distantShot({ framing: 'wide shot', action: 'Small distant figures in the canyon' }), true);
+  assert.equal(distantShot({ framing: 'medium shot', action: 'COWBOY looks at INDÍGENA' }), false);
+  const pics = [{ role: 'character', name: 'COWBOY', retention: 'fully_preserved' }, { role: 'character', name: 'INDÍGENA', retention: 'fully_preserved' }] as never;
+  const far = buildRef2vPrompt({ language: 'pt-BR', durationSec: 4, pictures: pics, shots: [{ t: 0, framing: 'extreme wide shot', action: 'Small distant figures: COWBOY and INDÍGENA', speaker: 'COWBOY', line: 'Esse cânion parece infinito.' }] } as never);
+  assert.ok(!/face each other|eye to eye|never looks into the camera/.test(far), 'sem regra de conversa no plano de longe');
+  assert.ok(/off-screen voiceover/.test(far) && /faces not visible/.test(far));
+  const near = buildRef2vPrompt({ language: 'pt-BR', durationSec: 4, pictures: pics, shots: [{ t: 0, framing: 'two-shot', action: 'COWBOY and INDÍGENA', speaker: 'COWBOY', line: 'Oi.' }] } as never);
+  assert.ok(/face each other/.test(near), 'plano próximo mantém a conversa');
+  console.log('ok   HQ: plano de longe/de costas sem regra de conversa');
+}
