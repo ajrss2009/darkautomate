@@ -67,10 +67,39 @@ const round = (n: number) => Math.round(n * 1000) / 1000;
 
 /** Fim (s) da última palavra falada na cena (audio/words.json); 0 sem palavras. */
 export function speechEnd(sceneDir: string): number {
+  let words = 0;
   try {
     const j = JSON.parse(fs.readFileSync(path.join(sceneDir, 'audio', 'words.json'), 'utf8')) as { words?: Array<{ end?: number }> } | Array<{ end?: number }>;
     const ws = Array.isArray(j) ? j : j.words ?? [];
-    return ws.reduce((m, w) => Math.max(m, Number(w.end) || 0), 0);
+    words = ws.reduce((m, w) => Math.max(m, Number(w.end) || 0), 0);
+  } catch { /* sem words.json (ex.: Whisper indisponível) */ }
+  /* o fim da fala também vem do PRÓPRIO SOM: sem words.json a guarda ficava desligada e a duração manual cortava
+     0,3–0,5 s do fim das frases (110 de 121 cenas num projeto H3) */
+  return Math.max(words, wavSpeechEnd(path.join(sceneDir, 'audio', 'narration.wav')));
+}
+
+/** Fim do último trecho com som (RMS em janelas de 20 ms acima de −35 dBFS) num WAV PCM 16 bits; 0 se não der para ler. */
+export function wavSpeechEnd(file: string, thresholdDb = -35): number {
+  try {
+    const b = fs.readFileSync(file);
+    if (b.toString('ascii', 0, 4) !== 'RIFF' || b.toString('ascii', 8, 12) !== 'WAVE') return 0;
+    let o = 12, ch = 0, sr = 0, bits = 0, start = -1, size = 0;
+    while (o + 8 <= b.length) {
+      const id = b.toString('ascii', o, o + 4), sz = b.readUInt32LE(o + 4);
+      if (id === 'fmt ') { ch = b.readUInt16LE(o + 10); sr = b.readUInt32LE(o + 12); bits = b.readUInt16LE(o + 22); }
+      if (id === 'data') { start = o + 8; size = Math.min(sz, b.length - o - 8); break; }
+      o += 8 + sz + (sz & 1);
+    }
+    if (start < 0 || bits !== 16 || !ch || !sr) return 0;
+    const frame = ch * 2, n = Math.floor(size / frame), win = Math.max(1, Math.round(sr * 0.02));
+    const thr = 32768 * Math.pow(10, thresholdDb / 20);
+    let last = 0;
+    for (let i = 0; i + win <= n; i += win) {
+      let e = 0;
+      for (let k = 0; k < win; k++) { const v = b.readInt16LE(start + (i + k) * frame); e += v * v; }
+      if (Math.sqrt(e / win) > thr) last = (i + win) / sr;
+    }
+    return last;
   } catch { return 0; }
 }
 

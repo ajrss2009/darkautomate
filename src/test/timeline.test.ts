@@ -171,3 +171,20 @@ async function main() {
   console.log('timeline tests: OK');
 }
 main().catch((e) => { console.error(e); process.exit(1); });
+
+/* fim da fala pelo próprio som (sem words.json): a duração manual não corta o fim da frase */
+{
+  const fsx = require('node:fs') as typeof import('node:fs'), px = require('node:path') as typeof import('node:path'), osx = require('node:os') as typeof import('node:os');
+  const tl = require('../main/timeline') as typeof import('../main/timeline');
+  const dir = fsx.mkdtempSync(px.join(osx.tmpdir(), 'tl-fala-'));
+  fsx.mkdirSync(px.join(dir, 'audio'));
+  const sr = 8000, n = sr * 5, data = Buffer.alloc(n * 2);
+  for (let i = 0; i < Math.round(sr * 4.8); i++) data.writeInt16LE(Math.round(8000 * Math.sin(i / 3)), i * 2);   // "fala" até 4,8 s, silêncio depois
+  const h = Buffer.alloc(44); h.write('RIFF', 0); h.writeUInt32LE(36 + data.length, 4); h.write('WAVE', 8); h.write('fmt ', 12); h.writeUInt32LE(16, 16);
+  h.writeUInt16LE(1, 20); h.writeUInt16LE(1, 22); h.writeUInt32LE(sr, 24); h.writeUInt32LE(sr * 2, 28); h.writeUInt16LE(2, 32); h.writeUInt16LE(16, 34); h.write('data', 36); h.writeUInt32LE(data.length, 40);
+  fsx.writeFileSync(px.join(dir, 'audio', 'narration.wav'), Buffer.concat([h, data]));
+  const end = tl.speechEnd(dir);
+  assert.ok(Math.abs(end - 4.8) < 0.03, `fim da fala pelo som: ${end}`);
+  assert.ok(Math.abs(tl.manualSeconds(4.5, dir, 5) - 5) < 0.001, 'cena de 4,5 s vai até a fala + 0,2 s (limitada ao áudio)');
+  fsx.rmSync(dir, { recursive: true, force: true });
+}
