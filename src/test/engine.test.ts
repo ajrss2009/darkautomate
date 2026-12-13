@@ -306,6 +306,7 @@ main().catch((e) => { console.error(e); process.exit(1); });
   assert.equal((m.bindings[0] as any).workflow, 'yue2-text2music.json', 'YuE 2 primeiro');
   assert.deepEqual(r.steps.find((s) => s.id === 'edit')!.dependsOn, ['video', 'music'], 'montagem refeita com a trilha');
   assert.equal(withMusicStep(r, { skillId: 'quadrinho-dinamico' } as any), r, 'já tem trilha: não mexe');
-  assert.equal(withMusicStep(route, { skillId: 'tutorial-tela' } as any), route, 'não é história: não mexe');
+  const tut = { ...route, id: 'tutorial-tela' };
+  assert.equal(withMusicStep(tut, { skillId: 'tutorial-tela', routeId: 'tutorial-tela' } as any), tut, 'não é história: não mexe');
   console.log('ok   trilha automática em rota de história sem música');
 }
