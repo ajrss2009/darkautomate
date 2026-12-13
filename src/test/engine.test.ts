@@ -292,3 +292,20 @@ main().catch((e) => { console.error(e); process.exit(1); });
   const noBible = { steps: route.steps.filter((s) => s.id !== 'bible') };
   assert.equal(withRefsStep(noBible), noBible, 'sem bíblia: não mexe');
 }
+
+/* trilha automática nas rotas de história sem etapa music */
+{
+  const { withMusicStep } = require('../main/engine') as typeof import('../main/engine');
+  const st = (id: string, kind: string, dependsOn: string[] = []) => ({ id, kind, enabled: true, dependsOn, bindings: [] }) as any;
+  const route = { id: 'quadrinho-dinamico', steps: [st('script', 'script'), st('scene_plan', 'scene_plan', ['script']), st('video', 'video', ['scene_plan']), st('edit', 'edit', ['video']), st('metadata', 'metadata', ['edit'])] };
+  const r = withMusicStep(route, { skillId: 'quadrinho-dinamico' } as any);
+  assert.deepEqual(r.steps.map((s) => s.id), ['script', 'scene_plan', 'video', 'music', 'edit', 'metadata']);
+  const m = r.steps.find((s) => s.id === 'music')!;
+  assert.deepEqual(m.dependsOn, ['scene_plan']);
+  assert.equal((m as any).optional, true);
+  assert.equal((m.bindings[0] as any).workflow, 'yue2-text2music.json', 'YuE 2 primeiro');
+  assert.deepEqual(r.steps.find((s) => s.id === 'edit')!.dependsOn, ['video', 'music'], 'montagem refeita com a trilha');
+  assert.equal(withMusicStep(r, { skillId: 'quadrinho-dinamico' } as any), r, 'já tem trilha: não mexe');
+  assert.equal(withMusicStep(route, { skillId: 'tutorial-tela' } as any), route, 'não é história: não mexe');
+  console.log('ok   trilha automática em rota de história sem música');
+}

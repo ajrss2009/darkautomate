@@ -218,6 +218,35 @@ export function withRefsStep<T extends { steps: RouteStep[] }>(route: T): T {
   return { ...route, steps: [...steps.slice(0, at), refs, ...steps.slice(at)] };
 }
 
+/**
+ * Rotas de HISTÓRIA (quadrinho, drama, novela, storyboard…) e remix sem etapa de trilha (ex.: Quadrinho dinâmico) ganham a
+ * trilha que acompanha o clima das cenas (musicBrief), antes da montagem: YuE 2 no ComfyUI, Wan2GP, biblioteca, música por
+ * código. Opcional (falhou → monta sem música). A montagem passa a depender dela: com a trilha nova, é refeita.
+ */
+export function withMusicStep<T extends { id?: string; steps: RouteStep[] }>(route: T, project: Pick<Project, 'skillId' | 'routeId' | 'skill'>): T {
+  const steps = route.steps ?? [];
+  const tag = `${project.skillId ?? project.skill?.id ?? ''} ${project.routeId ?? route.id ?? ''}`;
+  if (!/quadrinho|hist[oó]ria|novel|drama|dorama|story|comic|storyboard|remix/i.test(tag)) return route;
+  if (steps.some((st) => st.kind === 'music')) return route;
+  const edit = steps.find((st) => st.enabled && st.kind === 'edit');
+  const plan = steps.find((st) => st.enabled && st.kind === 'scene_plan');
+  if (!edit || !plan) return route;
+  const music = {
+    id: 'music', kind: 'music', label: 'Trilha de acordo com as cenas (automática, discreta sob as falas)', scope: 'project',
+    dependsOn: [plan.id], enabled: true, optional: true, onFail: 'skip', retry: { max: 1, backoffMs: 1500 }, timeoutSec: 1800,
+    params: { quality: 'standard' },
+    bindings: [
+      { type: 'comfyui', server: 'local', workflow: 'yue2-text2music.json' },
+      { type: 'wan2gp', template: 'wan2gp-music-ace.json' },
+      { type: 'builtin', tool: 'library-music' },
+      { type: 'builtin', tool: 'music-code' },
+    ],
+  } as unknown as RouteStep;
+  const at = steps.indexOf(edit);
+  const edit2 = { ...edit, dependsOn: [...(edit.dependsOn ?? []), 'music'] };
+  return { ...route, steps: [...steps.slice(0, at), music, edit2, ...steps.slice(at + 1)] };
+}
+
 export function cacheKey(project: Project, step: RouteStep, binding: Binding, scene?: Scene): string {
   const h = crypto.createHash('sha256');
   h.update(JSON.stringify({
@@ -271,8 +300,10 @@ export interface RunOptions {
 
 export async function runRoute(opts: RunOptions): Promise<{ ok: boolean; error?: string }> {
   const { project, projectDir, deps, signal } = opts;
-  const route = withRefsStep(opts.route);
-  if (route !== opts.route) deps.emit({ t: 'log', line: 'rota sem etapa de referências: retratos do elenco serão criados na biblioteca antes dos quadros (mesmos geradores dos quadros)' } as EngineEvent);
+  const withRefs = withRefsStep(opts.route);
+  const route = withMusicStep(withRefs, opts.project);
+  if (route !== withRefs) deps.emit({ t: 'log', line: 'rota de história sem trilha: trilha de acordo com as cenas incluída antes da montagem (YuE 2 → Wan2GP → biblioteca → código)' } as EngineEvent);
+  if (withRefs !== opts.route) deps.emit({ t: 'log', line: 'rota sem etapa de referências: retratos do elenco serão criados na biblioteca antes dos quadros (mesmos geradores dos quadros)' } as EngineEvent);
   const emit = deps.emit;
   /** cancelada ou drenando: não começa trabalho novo */
   const stopping = () => signal.aborted || !!opts.drain?.aborted;
