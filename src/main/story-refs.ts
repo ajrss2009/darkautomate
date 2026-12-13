@@ -100,7 +100,7 @@ export async function libraryRefsTool(c: ExecContext, executors: Partial<Record<
     for (const b of chain) {
       if (!executors[b.type]) continue;
       try {
-        item = await generateReferenceImage(c.settings, executors, id, b, style, c.log, c.project.id);
+        item = await generateReferenceImage(c.settings, executors, id, b, style, c.log, c.project.id, projectPeriod(c.project)?.id ?? 'none');
         /* o Flow às vezes devolve uma mídia antiga do projeto (ex.: o retrato de outro personagem):
            imagem idêntica à de outro item da biblioteca é rejeitada e a próxima opção é tentada */
         const dup = duplicateOf(c.settings, item);
@@ -498,7 +498,7 @@ async function genOutfitImage(c: ExecContext, exec: Executor, binding: Binding, 
     attachments.push({ file: rel, kind: 'image', use: 'character', character: name, note: `retrato de ${name} (só identidade)` });
     fs.writeFileSync(path.join(dir, 'assets', 'assets.md'), `## Personagens fixos\n- **${name}**: same person as the reference picture\n`);
   }
-  const project = { id: `outfit-${c.project.id}`, name, idea: prompt, period: c.project.period, videoType: 'custom', aspect: '9:16', targetDurationSec: 8, language: 'pt-BR', quality: 'standard', memories: [], scenes: [], attachments, createdAt: new Date().toISOString() } as unknown as Project;
+  const project = { id: `outfit-${c.project.id}`, name, idea: prompt, period: projectPeriod(c.project)?.id ?? 'none', videoType: 'custom', aspect: '9:16', targetDurationSec: 8, language: 'pt-BR', quality: 'standard', memories: [], scenes: [], attachments, createdAt: new Date().toISOString() } as unknown as Project;
   const scene = { id: 'r01', index: 1, title: name, narration: '', visualIntent: prompt, kind: 'image', durationSec: 4, status: {}, artifacts: {} } as unknown as Scene;
   project.scenes = [scene];
   const step = { id: 'image', kind: 'image', label: 'figurino', scope: 'scene', dependsOn: [], enabled: true, params: {}, retry: { max: 1, backoffMs: 0 }, timeoutSec: 420, bindings: [binding] } as unknown as ExecContext['step'];

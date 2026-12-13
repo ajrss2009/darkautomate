@@ -5,6 +5,7 @@ import type { Binding, Project, RouteStep, Settings } from '../shared/types';
 import type { Executor } from './engine';
 import { llmJson } from './editor';
 import * as ff from './ffmpeg';
+import { projectPeriod } from '../shared/period-style';
 
 /*
  * POST DA COMUNIDADE DO YOUTUBE (aba "Comunidade"/"Posts" do canal) para divulgar o vídeo do projeto:
@@ -201,7 +202,8 @@ export async function generateCommunityPost(d: PostDeps): Promise<CommunityPost>
         fs.mkdirSync(tmp, { recursive: true });
         const scene = { id: 'post', index: 1, title: 'Post da comunidade', narration: '', visualIntent: `${prompt}. Square 1:1 composition. No text, no letters, no logo, no watermark.`, kind: 'image', durationSec: 4, status: {}, artifacts: {} } as Project['scenes'][number];
         /* o projeto de verdade (estilo, elenco, flowKey), mas quadrado e com uma cena só */
-        const project = { ...d.project, aspect: '1:1', scenes: [scene] } as Project;
+        /* época (LoRA do Z-Image) decidida com as cenas do projeto: a cena única do post não tem os cenários de onde ela também é detectada */
+        const project = { ...d.project, period: projectPeriod(d.project)?.id ?? 'none', aspect: '1:1', scenes: [scene] } as Project;
         const step: RouteStep = { id: 'post_image', kind: 'image', label: 'post da comunidade', scope: 'scene', dependsOn: [], enabled: true, params: {}, retry: { max: 1, backoffMs: 0 }, timeoutSec: 600, bindings: [b] };
         d.log(`📣 post da comunidade: imagem com ${b.type}${(b as { workflow?: string }).workflow ? ` (${(b as { workflow?: string }).workflow})` : ''}…`);
         const res = await exec({ project, projectDir: d.projectDir, step, binding: b, scene, sceneDir: tmp, outDir: tmp, settings: d.settings, signal: ac.signal, log: d.log });

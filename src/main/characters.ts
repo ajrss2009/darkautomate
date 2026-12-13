@@ -435,7 +435,7 @@ export function referencePrompt(c: Pick<LibraryCharacter, 'name' | 'look' | 'kin
  * executor de imagem e grava como `portrait` — vira a capa do item na biblioteca. Se o item já tem uma folha de várias
  * vistas (ex.: enviada pelo usuário), ela entra como referência de identidade.
  */
-export async function generateReferenceImage(s: Settings, executors: Partial<Record<Binding['type'], Executor>>, id: string, binding: Binding, style = '', log: (l: string) => void = () => {}, flowKey = 'biblioteca'): Promise<LibraryCharacter> {
+export async function generateReferenceImage(s: Settings, executors: Partial<Record<Binding['type'], Executor>>, id: string, binding: Binding, style = '', log: (l: string) => void = () => {}, flowKey = 'biblioteca', period?: string): Promise<LibraryCharacter> {
   const c = getCharacter(s, id);
   const exec = executors[binding.type];
   if (!exec || !['comfyui', 'wan2gp', 'api', 'flow'].includes(binding.type)) throw new Error('a referência é gerada com ComfyUI, Wan2GP, API de imagem ou Google Flow');
@@ -454,7 +454,9 @@ export async function generateReferenceImage(s: Settings, executors: Partial<Rec
     fs.writeFileSync(path.join(dir, 'assets', 'assets.md'), `## Personagens fixos\n- **${c.name}**: ${c.look}\n`);
   }
   /* flowKey: as referências usam o projeto do Flow da HISTÓRIA (um por história), não um novo por item */
-  const project = { id: `ref-${id}`, flowKey, name: c.name, idea: prompt, videoType: 'custom', aspect: entityOf(c) === 'character' ? '9:16' : '16:9', targetDurationSec: 8, language: 'pt-BR', quality: 'standard', memories: [], scenes: [], attachments, createdAt: new Date().toISOString() } as unknown as Project;
+  /* period: a época JÁ DECIDIDA no projeto ('none' = sem LoRA de época). Sem ela, o projeto temporário redetectava "anos 50" pelo
+     texto do pedido (roupas de época) e punha a LoRA mesmo com a época desligada */
+  const project = { id: `ref-${id}`, flowKey, ...(period ? { period } : {}), name: c.name, idea: prompt, videoType: 'custom', aspect: entityOf(c) === 'character' ? '9:16' : '16:9', targetDurationSec: 8, language: 'pt-BR', quality: 'standard', memories: [], scenes: [], attachments, createdAt: new Date().toISOString() } as unknown as Project;
   const scene = { id: 'r01', index: 1, title: c.name, narration: '', visualIntent: prompt, kind: 'image', durationSec: 4, status: {}, artifacts: {} } as Project['scenes'][number];
   project.scenes = [scene];
   const step: RouteStep = { id: 'image', kind: 'image', label: 'referência única', scope: 'scene', dependsOn: [], enabled: true, params: {}, retry: { max: 1, backoffMs: 0 }, timeoutSec: 420, bindings: [binding] };
