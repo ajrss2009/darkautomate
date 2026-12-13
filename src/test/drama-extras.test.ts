@@ -163,3 +163,18 @@ console.log('drama-extras tests: OK');
   assert.ok(hs[0]!.x < 40 && hs[0]!.x + hs[0]!.w > 40 && hs[1]!.x < 170 && hs[1]!.x + hs[1]!.w > 170 && hs[1]!.h < 30, JSON.stringify(hs));
   console.log('ok   folha 3/4: figuras fora do meio');
 }
+{
+  /* folha 3/4: só UMA vista vai ao vídeo (frente ou costas) */
+  const { sheetView } = require('../main/story-refs') as typeof import('../main/story-refs');
+  const ffmpeg = process.env['FFMPEG'] || 'ffmpeg';
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'folha-'));
+  const sheet = path.join(dir, 'ana--folha.png');
+  const g = spawnSync(ffmpeg, ['-y', '-v', 'error', '-f', 'lavfi', '-i', 'color=white:s=640x360,drawbox=x=120:y=40:w=60:h=300:color=black:t=fill,drawbox=x=440:y=40:w=60:h=300:color=black:t=fill', '-frames:v', '1', sheet]);
+  if (g.error) console.log('pulado (sem ffmpeg)');
+  else {
+    const f = sheetView({ ffmpeg } as never, sheet, 'front'), b = sheetView({ ffmpeg } as never, sheet, 'back');
+    assert.ok(/--folha--frente\.png$/.test(f) && /--folha--costas\.png$/.test(b) && fs.existsSync(f) && fs.existsSync(b), f + ' ' + b);
+    fs.rmSync(dir, { recursive: true, force: true });
+    console.log('ok   folha 3/4: uma vista só (frente/costas)');
+  }
+}

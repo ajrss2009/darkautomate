@@ -1197,7 +1197,7 @@ const comfyExec = (o: ExecutorOptions): Executor => async (c) => {
       let k = 0;
       for (const [fi, f0] of refs.files.slice(0, 9 - used).entries()) {
         /* personagem: de uma folha de várias vistas vai só a vista de frente (recorte, sem gerar imagem) — evita clones */
-        const f = refs.pictures[fi]?.role === 'character' && !/--(?:folha|rosto)\.png$/i.test(f0) ? await singleViewOf(c.settings.ffmpeg, f0, path.join(c.projectDir, 'cache', 'ref-vista-unica'), c.log) : f0;
+        const f = refs.pictures[fi]?.role === 'character' && !/--(?:folha(?:--frente|--costas)?|rosto)\.png$/i.test(f0) ? await singleViewOf(c.settings.ffmpeg, f0, path.join(c.projectDir, 'cache', 'ref-vista-unica'), c.log) : f0;
         /* referência direta do usuário: a imagem que vai para o H3 fica salva na Biblioteca como retrato e capa do item */
         if (refs.pictures[fi]?.role === 'character' && (c.step.params as Record<string, unknown> | undefined)?.['refsDirect']) {
           const pc = (c.project.characters ?? []).find((x) => x.name.trim().toUpperCase() === refs.pictures[fi]!.name.trim().toUpperCase());

@@ -451,12 +451,16 @@ export function ref2vPictures(s: Settings, p: Project, projectDir: string, scene
     /* ROSTO EM CLOSE + CORPO 3/4: o rosto vem só do close (o mesmo em todas as roupas); a folha dá corpo, roupa e cabelo (rosto borrado).
        Cabe no limite de 9 do H3 deixando lugar para cenário e painel e 1 imagem para cada personagem que falta */
     if (p.faceSheets) {
-      const face = faceFile(projectDir, ch.name), sheet = sheetFile(projectDir, ch.name, outfit);
+      /* da folha vai UMA vista só (as duas juntas viravam 2 pessoas no H3 — teste Manara s09): costas se o personagem
+         aparece de costas nos planos da cena, senão 3/4 de frente */
+      const fromBack = (scene.shots ?? []).filter((x) => !x.speaker || norm(x.speaker) === norm(ch.name) || (x.action ?? '').toUpperCase().includes(ch.name.toUpperCase()))
+        .some((x) => /from behind|from the back|back (?:view|to (?:the )?camera)|seen from the back|de costas/i.test(`${x.framing ?? ''} ${x.action ?? ''}`));
+      const face = faceFile(projectDir, ch.name), sheet = sheetView(s, sheetFile(projectDir, ch.name, outfit), fromBack ? 'back' : 'front');
       const left = cast.length - cast.indexOf(ch) - 1;
       if (fs.existsSync(face) && fs.existsSync(sheet) && files.length + 2 + left + 2 <= 9) {
         pictures.push({ role: 'character', name: ch.name, retention: 'fully_preserved', note: `FACE close-up of ${ch.name}: the only source of ${ch.name}'s face, eyes, skin and age` });
         files.push(face);
-        pictures.push({ role: 'character', name: ch.name, retention: 'fully_preserved', note: `body, outfit, colors and hairstyle of ${ch.name}, the SAME single person seen from the front three-quarter and from the back three-quarter; the face here is blurred on purpose, take the face only from the close-up; ${ch.name} appears only once in the video, never duplicated` });
+        pictures.push({ role: 'character', name: ch.name, retention: 'fully_preserved', note: `body, outfit, colors and hairstyle of ${ch.name}, ${fromBack ? 'seen from behind at three-quarter' : 'three-quarter front view'}; the face here is blurred on purpose, take the face only from the close-up; ${ch.name} appears only once in the video, never duplicated` });
         files.push(sheet);
         continue;
       }
@@ -644,6 +648,31 @@ async function genOutfitImage(c: ExecContext, exec: Executor, binding: Binding, 
 }
 
 /* ───────── rosto em close + corpo 3/4 (opção faceSheets) ───────── */
+/**
+ * Uma vista da folha 3/4 (esquerda = 3/4 de frente, direita = 3/4 de costas), recortada pelas figuras achadas (ou pela metade).
+ * Arquivo ao lado: --folha--frente.png / --folha--costas.png (feito uma vez). Sem a folha: devolve o caminho da folha (não existe).
+ */
+export function sheetView(s: Pick<Settings, 'ffmpeg'>, sheet: string, view: 'front' | 'back'): string {
+  if (!fs.existsSync(sheet)) return sheet;
+  const out = sheet.replace(/\.png$/i, view === 'front' ? '--frente.png' : '--costas.png');
+  if (fs.existsSync(out)) return out;
+  const d = imageDims(sheet); if (!d?.w || !d.h) return sheet;
+  let x0 = view === 'front' ? 0 : Math.round(d.w / 2), x1 = view === 'front' ? Math.round(d.w / 2) : d.w;
+  /* corte no vão entre as duas figuras (as cabeças achadas dão o meio de cada uma) */
+  try {
+    const W = 400, H = Math.max(2, Math.round((d.h * W) / d.w));
+    const r = spawnSync(resolveBin(s.ffmpeg), ['-v', 'error', '-i', sheet, '-vf', `scale=${W}:${H}:flags=area,format=gray`, '-frames:v', '1', '-f', 'rawvideo', '-'], { timeout: 20_000, windowsHide: true, maxBuffer: 16 << 20 });
+    const hs = r.stdout && r.stdout.length >= W * H ? sheetHeads(r.stdout as Buffer, W, H) : [];
+    if (hs.length === 2) {
+      const k = d.w / W, mid = Math.round(((hs[0]!.x + hs[0]!.w / 2 + hs[1]!.x + hs[1]!.w / 2) / 2) * k);
+      if (mid > d.w * 0.25 && mid < d.w * 0.75) { if (view === 'front') x1 = mid; else x0 = mid; }
+    }
+  } catch { /* metade */ }
+  const w = (x1 - x0) & ~1;
+  const run = spawnSync(resolveBin(s.ffmpeg), ['-y', '-v', 'error', '-i', sheet, '-vf', `crop=${w}:${d.h & ~1}:${x0}:0`, '-frames:v', '1', out], { timeout: 30_000, windowsHide: true });
+  return run.status === 0 && fs.existsSync(out) ? out : sheet;
+}
+
 /** Close do rosto do personagem (o mesmo para todas as roupas). */
 export function faceFile(projectDir: string, name: string): string { return portraitFile(projectDir, name).replace(/\.png$/i, '--rosto.png'); }
 /** Folha de corpo 3/4 frente + 3/4 costas (rosto borrado) do figurino (ou da aparência padrão). */
