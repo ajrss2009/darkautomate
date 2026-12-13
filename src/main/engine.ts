@@ -223,8 +223,9 @@ export function withRefsStep<T extends { steps: RouteStep[] }>(route: T): T {
  * trilha que acompanha o clima das cenas (musicBrief), antes da montagem: YuE 2 no ComfyUI, Wan2GP, biblioteca, música por
  * código. Opcional (falhou → monta sem música). A montagem passa a depender dela: com a trilha nova, é refeita.
  */
-export function withMusicStep<T extends { id?: string; steps: RouteStep[] }>(route: T, project: Pick<Project, 'skillId' | 'routeId' | 'skill'>): T {
+export function withMusicStep<T extends { id?: string; steps: RouteStep[] }>(route: T, project: Pick<Project, 'skillId' | 'routeId' | 'skill' | 'musicOff'>): T {
   const steps = route.steps ?? [];
+  if (project.musicOff) return route;
   const tag = `${project.skillId ?? project.skill?.id ?? ''} ${project.routeId ?? route.id ?? ''}`;
   if (!/quadrinho|hist[oó]ria|novel|drama|dorama|story|comic|storyboard|remix/i.test(tag)) return route;
   if (steps.some((st) => st.kind === 'music')) return route;
@@ -247,6 +248,32 @@ export function withMusicStep<T extends { id?: string; steps: RouteStep[] }>(rou
   return { ...route, steps: [...steps.slice(0, at), music, edit2, ...steps.slice(at + 1)] };
 }
 
+/**
+ * Opções de drama do projeto na rota: "sem trilha" retira as etapas de música (e a dependência da montagem);
+ * "efeitos nos momentos dramáticos" acrescenta a etapa de efeitos por código depois dos clipes, antes da montagem.
+ */
+export function withDramaExtras<T extends { steps: RouteStep[] }>(route: T, project: Pick<Project, 'musicOff' | 'dramaSfx'>): T {
+  let steps = route.steps ?? [];
+  if (project.musicOff) {
+    const ids = steps.filter((st) => st.kind === 'music').map((st) => st.id);
+    if (ids.length) steps = steps.filter((st) => st.kind !== 'music').map((st) => (st.dependsOn ?? []).some((d) => ids.includes(d)) ? { ...st, dependsOn: st.dependsOn!.filter((d) => !ids.includes(d)) } : st);
+  }
+  if (project.dramaSfx && !steps.some((st) => st.kind === 'sfx')) {
+    const edit = steps.find((st) => st.enabled && st.kind === 'edit');
+    const clip = steps.find((st) => st.enabled && st.kind === 'video') ?? steps.find((st) => st.enabled && st.kind === 'image');
+    if (edit && clip) {
+      const fx = {
+        id: 'sfx', kind: 'sfx', label: 'Efeitos sonoros nos momentos dramáticos (por código)', scope: 'scene', dependsOn: [clip.id],
+        enabled: true, optional: true, onFail: 'skip', retry: { max: 1, backoffMs: 300 }, timeoutSec: 300, concurrency: 2,
+        params: { dramatic: true, auto: false }, bindings: [{ type: 'builtin', tool: 'sfx-code' }],
+      } as unknown as RouteStep;
+      const at = steps.indexOf(edit);
+      steps = [...steps.slice(0, at), fx, { ...edit, dependsOn: [...(edit.dependsOn ?? []), 'sfx'] }, ...steps.slice(at + 1)];
+    }
+  }
+  return steps === route.steps ? route : { ...route, steps };
+}
+
 export function cacheKey(project: Project, step: RouteStep, binding: Binding, scene?: Scene): string {
   const h = crypto.createHash('sha256');
   h.update(JSON.stringify({
@@ -265,6 +292,8 @@ export function cacheKey(project: Project, step: RouteStep, binding: Binding, sc
         tn: project.tracks?.narration?.muted || undefined, tm: project.tracks?.music?.muted || undefined, tx: project.tracks?.sfx?.muted || undefined };
       return Object.values(m).some((v) => v !== undefined) ? m : undefined;
     })() : undefined,
+    /* nome do personagem na tela: ligar/desligar refaz a montagem */
+    nc: step.kind === 'edit' && project.nameCards ? 1 : undefined,
     nv: step.kind === 'narration' && project.narrationVoice ? project.narrationVoice : undefined,
     cast: step.kind === 'narration' && scene?.speaker && project.cast?.length ? project.cast.find((m) => m.speaker === scene.speaker) : undefined,
     /* skill/plugins trocados só nesta cena: outra chave (a cena é refeita com eles) */
@@ -301,8 +330,11 @@ export interface RunOptions {
 export async function runRoute(opts: RunOptions): Promise<{ ok: boolean; error?: string }> {
   const { project, projectDir, deps, signal } = opts;
   const withRefs = withRefsStep(opts.route);
-  const route = withMusicStep(withRefs, opts.project);
-  if (route !== withRefs) deps.emit({ t: 'log', line: 'rota de história sem trilha: trilha de acordo com as cenas incluída antes da montagem (YuE 2 → Wan2GP → biblioteca → código)' } as EngineEvent);
+  const withMusic = withMusicStep(withRefs, opts.project);
+  const route = withDramaExtras(withMusic, opts.project);
+  if (opts.project.musicOff) deps.emit({ t: 'log', line: 'sem trilha sonora (opção do projeto): a etapa de música não roda' } as EngineEvent);
+  if (route.steps.some((st) => st.id === 'sfx' && (st.params as { dramatic?: boolean } | undefined)?.dramatic) && !withMusic.steps.some((st) => st.kind === 'sfx')) deps.emit({ t: 'log', line: 'efeitos sonoros nos momentos dramáticos: etapa incluída antes da montagem' } as EngineEvent);
+  if (withMusic !== withRefs) deps.emit({ t: 'log', line: 'rota de história sem trilha: trilha de acordo com as cenas incluída antes da montagem (YuE 2 → Wan2GP → biblioteca → código)' } as EngineEvent);
   if (withRefs !== opts.route) deps.emit({ t: 'log', line: 'rota sem etapa de referências: retratos do elenco serão criados na biblioteca antes dos quadros (mesmos geradores dos quadros)' } as EngineEvent);
   const emit = deps.emit;
   /** cancelada ou drenando: não começa trabalho novo */

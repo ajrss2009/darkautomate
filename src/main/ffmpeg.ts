@@ -147,7 +147,7 @@ export async function silenceTrim(ffmpeg: string, input: string, output: string,
 /** Volume padrão dos efeitos sonoros sob a narração (15%). */
 /** Volume padrão dos efeitos sonoros (5%: o desenho de som fica sob a voz, não por cima). */
 export const SFX_DEFAULT_VOLUME = 0.05;
-export interface SegmentInput { visual?: string; audio?: string; seconds: number; effects?: SceneEffects; loop?: boolean; sfx?: string; sfxVolume?: number; /** segundos pulados no começo do visual (vídeo), da narração e dos efeitos (corte do editor) */ trimStart?: number; /** volume da narração (1 = 100%) */ narrationVolume?: number; /** duração em quadros (manda no corte; default: `seconds × fps`) */ frames?: number; /** fps do projeto (default 30) */ fps?: number; /** silencia o áudio desta cena (legenda continua) */ muted?: boolean; /** espelha a imagem (hflip) */ mirror?: boolean }
+export interface SegmentInput { visual?: string; audio?: string; seconds: number; effects?: SceneEffects; loop?: boolean; sfx?: string; sfxVolume?: number; /** segundos pulados no começo do visual (vídeo), da narração e dos efeitos (corte do editor) */ trimStart?: number; /** volume da narração (1 = 100%) */ narrationVolume?: number; /** duração em quadros (manda no corte; default: `seconds × fps`) */ frames?: number; /** fps do projeto (default 30) */ fps?: number; /** silencia o áudio desta cena (legenda continua) */ muted?: boolean; /** nome do personagem na tela (arquivo de texto UTF-8; sub = papel, opcional) */ nameCard?: { file: string; subFile?: string }; /** espelha a imagem (hflip) */ mirror?: boolean }
 
 /** Filtros de vídeo dos efeitos da cena (Ken Burns, cor, desfoque, fade). */
 /** Filtros de cor (cena e vídeo final). */
@@ -430,7 +430,7 @@ export async function makeSegment(ffmpeg: string, seg: SegmentInput, out: string
   const fps = seg.fps && seg.fps > 0 ? seg.fps : 30;
   const frames = seg.frames && seg.frames > 0 ? Math.round(seg.frames) : Math.max(1, Math.round(seg.seconds * fps));
   const seconds = frames / fps, dur = seconds.toFixed(6);
-  const vf = [`scale=${w}:${h}:force_original_aspect_ratio=decrease,pad=${w}:${h}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=${fps}`, ...effectFilters(seg.effects, seconds, w, h), ...(seg.mirror ? ['hflip'] : []), 'format=yuv420p'].join(',');
+  const vf = [`scale=${w}:${h}:force_original_aspect_ratio=decrease,pad=${w}:${h}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=${fps}`, ...effectFilters(seg.effects, seconds, w, h), ...(seg.mirror ? ['hflip'] : []), ...(seg.nameCard ? nameCardFilters(seg.nameCard, seconds, w, h) : []), 'format=yuv420p'].join(',');
   const af = audioFades(seg.effects, seconds);
   /* mudo da cena: silencia só esta fala; o clipe e a legenda continuam */
   const mute = seg.muted ? ['volume=0'] : [];
@@ -898,4 +898,22 @@ export function writeSrt(file: string, items: Array<{ scene: Scene; seconds: num
   }
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, out);
+}
+
+/**
+ * Cartela do personagem (microdrama): o NOME em caixa alta no terço de cima, à esquerda, com um traço de destaque
+ * e o papel embaixo (se houver); entra com fade e sai antes de 3,2 s. Fica longe das legendas (embaixo/Instagram).
+ */
+export function nameCardFilters(nc: { file: string; subFile?: string }, seconds: number, w: number, h: number): string[] {
+  const t0 = Math.min(0.35, seconds * 0.1), t3 = Math.max(t0 + 0.8, Math.min(seconds - 0.1, 3.2)), fi = 0.25;
+  const r = (n: number) => n.toFixed(2);
+  const alpha = `if(lt(t,${r(t0)}),0,if(lt(t,${r(t0 + fi)}),(t-${r(t0)})/${fi},if(lt(t,${r(t3 - fi)}),1,if(lt(t,${r(t3)}),(${r(t3)}-t)/${fi},0))))`;
+  const size = Math.round(h * (h > w ? 0.04 : 0.062));
+  const x = Math.round(w * 0.07), y = Math.round(h * 0.16);
+  const out = [
+    `drawtext=${wmFont()}textfile='${filterPath(nc.file)}':expansion=none:fontsize=${size}:fontcolor=white:borderw=${Math.max(2, Math.round(size / 16))}:bordercolor=black@0.55:shadowx=2:shadowy=2:shadowcolor=black@0.5:x=${x}:y=${y}:alpha='${alpha}'`,
+    `drawbox=x=${x}:y=${y + Math.round(size * 1.12)}:w=${Math.round(size * 2.4)}:h=${Math.max(3, Math.round(size / 11))}:color=0xF5C518@0.95:t=fill:enable='between(t,${r(t0 + 0.1)},${r(t3 - 0.1)})'`,
+  ];
+  if (nc.subFile) out.push(`drawtext=${wmFont()}textfile='${filterPath(nc.subFile)}':expansion=none:fontsize=${Math.round(size * 0.48)}:fontcolor=white@0.92:borderw=2:bordercolor=black@0.5:x=${x}:y=${y + Math.round(size * 1.35)}:alpha='${alpha}'`);
+  return out;
 }

@@ -223,3 +223,47 @@ export function sfxAiPrompt(scene: Pick<Scene, 'sfx' | 'sfxCues' | 'visualIntent
   const place = (scene.visualIntent || scene.title || '').replace(/\s+/g, ' ').slice(0, 220);
   return `Sound effects and ambience only, no music, no speech, no voices. ${fx.length ? `Clear foley: ${fx.join(', ')}. ` : ''}${place ? `Ambience of this scene: ${place}.` : ''} Realistic, clean, high quality stereo.`.trim();
 }
+
+/* MOMENTOS DRAMÁTICOS (microdrama): pontua só as cenas fortes — revelação, traição, tapa, morte, ameaça — e o gancho final */
+const DRAMA_CUES: Array<{ re: RegExp; cue: string; w: number }> = [
+  { re: /revel|segredo|verdade|descobr|confess|gr[aá]vid|seu filho|sua filha|meu filho|minha filha|secret|truth|reveal|pregnan|your son|your daughter/i, cue: 'impact', w: 3 },
+  { re: /\btrai|amante|div[oó]rci|demitid|expuls|testament|heran[cç]a|cheat|affair|divorc|fired|inherit/i, cue: 'impact', w: 2 },
+  { re: /\btapa|bofet|soco|empurr|desmai|slap|punch|shove|faint/i, cue: 'thud', w: 3 },
+  { re: /morr|morte|morto|assassin|sangue|\barma\b|tiro|dead|death|kill|murder|blood|\bgun\b/i, cue: 'boom', w: 3 },
+  { re: /medo|amea[cç]|perig|suspeit|fear|threat|danger|suspic|scared/i, cue: 'heartbeat', w: 1.5 },
+  { re: /grit|furios|raiva|[oó]dio|n[aã]o pode ser|imposs[ií]vel|como voc[eê] ousa|scream|furious|rage|hate|how dare/i, cue: 'impact', w: 1.5 },
+];
+const STRONG_EMOTION = /shock|choc|surpres|surpris|angry|raiv|furi|terrif|horror|desesper|despair/i;
+
+/**
+ * Plano de efeitos dos momentos dramáticos do projeto: até 1 cena em cada 4 (as de maior peso, nunca duas seguidas)
+ * recebem um golpe no corte (impacto, baque, boom ou batimento) e a última cena ganha a subida do gancho. Função pura.
+ */
+export function dramaticSfxPlan(scenes: Array<Pick<Scene, 'id' | 'narration' | 'visualIntent' | 'title' | 'durationSec'> & { emotion?: string }>): Map<string, SfxCue[]> {
+  const plan = new Map<string, SfxCue[]>();
+  if (!scenes.length) return plan;
+  const scored = scenes.map((s, i) => {
+    const text = `${s.title ?? ''} ${s.narration ?? ''} ${s.visualIntent ?? ''}`;
+    let score = 0; let cue = 'impact'; let best = 0;
+    for (const d of DRAMA_CUES) if (d.re.test(text)) { score += d.w; if (d.w > best) { best = d.w; cue = d.cue; } }
+    if (STRONG_EMOTION.test(String(s.emotion ?? ''))) score += 1.5;
+    if (/[!?]{2,}|!/.test(String(s.narration ?? ''))) score += 0.5;
+    return { i, id: s.id, score, cue };
+  });
+  const last = scenes.length - 1;
+  const cap = Math.max(1, Math.ceil(scenes.length / 4));
+  const chosen = new Set<number>([last]);
+  for (const x of scored.filter((x) => x.score >= 2 && x.i !== last).sort((a, b) => b.score - a.score || a.i - b.i)) {
+    if (chosen.size - 1 >= cap) break;
+    if (chosen.has(x.i - 1) || chosen.has(x.i + 1)) continue;
+    chosen.add(x.i);
+  }
+  for (const i of [...chosen].sort((a, b) => a - b)) {
+    const x = scored[i]!;
+    if (i === last) {
+      const sec = Math.max(2.5, Number(scenes[i]!.durationSec) || 5);
+      plan.set(x.id, [{ name: 'riser', at: Math.max(0, sec - 2.1), gain: 0.8 }]);
+    } else plan.set(x.id, [{ name: x.cue, at: 0.05, gain: x.cue === 'heartbeat' ? 0.8 : 0.95 }]);
+  }
+  return plan;
+}

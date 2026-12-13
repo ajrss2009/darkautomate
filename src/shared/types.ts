@@ -361,6 +361,8 @@ export interface Skill {
   multiVoice?: boolean;
   /** imagens de referência da skill (identidade/estilo; biblioteca skill-refs): vão junto aos geradores que aceitam referências */
   refImages?: string[];
+  /** padrões dos projetos novos: nome do personagem na tela quando ele aparece pela 1ª vez; efeitos sonoros nos momentos dramáticos */
+  nameCards?: boolean; dramaSfx?: boolean;
   /** Prefixo fixo de TODO prompt visual (imagem e vídeo) dos projetos desta skill — estética, filme, som. */
   promptPrefix?: string;
   /** Critérios da etapa de revisão (review) para esta skill. */
@@ -556,6 +558,12 @@ export interface Project {
   musicMode?: 'instrumental' | 'song';
   /** trilha sonora sintetizada por código (sem IA, offline, na duração exata do vídeo) em qualquer rota */
   codeMusic?: boolean;
+  /** sem trilha sonora: a etapa de música da rota é retirada (remix com trilha opcional) */
+  musicOff?: boolean;
+  /** dramas (não quadrinho): o nome do personagem aparece na tela na primeira cena em que ele fala, como nos microdramas */
+  nameCards?: boolean;
+  /** efeitos sonoros por código só nos momentos dramáticos (revelação, tapa, ameaça, gancho final) */
+  dramaSfx?: boolean;
   /** arquivos do usuário (imagens, vídeos, áudios, textos) copiados para assets/user e usados no prompt e na produção */
   attachments?: Attachment[];
   /** estado das faixas no editor: mudo (render) e oculto (só visualização); trava é só da UI */

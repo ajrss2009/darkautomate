@@ -1,0 +1,85 @@
+import * as assert from 'node:assert/strict';
+import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { dramaticSfxPlan } from '../main/sfx';
+import { nameCardPlan } from '../main/executors';
+import { withDramaExtras, withMusicStep } from '../main/engine';
+import { nameCardFilters } from '../main/ffmpeg';
+import { BUILTIN_SKILLS as SKILLS } from '../main/skills-builtin';
+import { ROUTES } from '../main/presets';
+
+/* efeitos só nos momentos dramáticos: no máximo 1 em 4, nunca vizinhas, gancho no fim */
+{
+  const sc = (id: string, narration: string, durationSec = 5) => ({ id, narration, visualIntent: '', title: '', durationSec });
+  const scenes = [sc('s1', 'Bom dia, querida.'), sc('s2', 'Eu descobri o seu segredo: você está grávida!'), sc('s3', 'O quê?'), sc('s4', 'Ela deu um tapa na cara dele.'),
+    sc('s5', 'Vamos jantar.'), sc('s6', 'Ele ameaça contar a verdade.'), sc('s7', 'Tudo bem.'), sc('s8', 'Quem é você de verdade?', 6)];
+  const plan = dramaticSfxPlan(scenes);
+  assert.ok(plan.has('s2'), 'revelação ganha efeito');
+  assert.equal(plan.get('s2')![0]!.name, 'impact');
+  assert.equal(plan.get('s8')![0]!.name, 'riser', 'gancho final');
+  assert.ok(Math.abs(plan.get('s8')![0]!.at! - 3.9) < 0.01);
+  assert.ok(!plan.has('s1') && !plan.has('s5') && !plan.has('s7'), 'cenas calmas sem efeito');
+  assert.ok(plan.size - 1 <= Math.ceil(scenes.length / 4), 'no máximo 1 em 4');
+  const ids = [...plan.keys()].map((k) => scenes.findIndex((s) => s.id === k)).sort((a, b) => a - b);
+  for (let i = 1; i < ids.length; i++) assert.ok(ids[i]! - ids[i - 1]! > 1, 'nunca duas seguidas');
+  console.log('ok   efeitos nos momentos dramáticos:', [...plan.entries()].map(([k, v]) => `${k}=${v[0]!.name}`).join(' '));
+}
+
+/* nome do personagem na primeira fala de cada pessoa do elenco */
+{
+  const p = { characters: [
+    { id: 'ross', name: 'ROSS', kind: 'pessoa', look: '', description: 'o herdeiro desconfiado' },
+    { id: 'leslie', name: 'Leslie Kirby', kind: 'pessoa', look: '' },
+    { id: 'ponte', name: 'A Ponte', kind: 'outro', look: '' },
+  ] } as never;
+  const m = nameCardPlan(p, [{ id: 's1', speaker: 'ROSS' }, { id: 's2', speaker: 'LESLIE' }, { id: 's3', speaker: 'ROSS' }, { id: 's4', speaker: 'NARRADOR' }] as never);
+  assert.deepEqual([...m.keys()], ['s1', 's2']);
+  assert.deepEqual(m.get('s1'), { name: 'ROSS', role: 'o herdeiro desconfiado' });
+  assert.equal(m.get('s2')!.name, 'Leslie Kirby', 'casa pelo primeiro nome');
+  console.log('ok   nome do personagem ao aparecer');
+}
+
+/* rota: trilha opcional e etapa de efeitos */
+{
+  const st = (id: string, kind: string, dependsOn: string[] = []) => ({ id, kind, enabled: true, dependsOn, bindings: [] }) as never;
+  const route = { id: 'remix-video-referencia', steps: [st('scene_plan', 'scene_plan'), st('video', 'video', ['scene_plan']), st('music', 'music', ['scene_plan']), st('edit', 'edit', ['video', 'music'])] } as { id: string; steps: Array<{ id: string; kind: string; dependsOn?: string[]; params?: Record<string, unknown> }> };
+  const off = withDramaExtras(route as never, { musicOff: true }) as typeof route;
+  assert.deepEqual(off.steps.map((s) => s.id), ['scene_plan', 'video', 'edit'], 'sem trilha: etapa de música sai');
+  assert.deepEqual(off.steps.find((s) => s.id === 'edit')!.dependsOn, ['video']);
+  assert.equal((withMusicStep({ id: 'quadrinho-dinamico', steps: [st('scene_plan', 'scene_plan'), st('edit', 'edit')] } as never, { skillId: 'quadrinho-dinamico', musicOff: true } as never) as { steps: unknown[] }).steps.length, 2, 'sem trilha: não inclui a automática');
+  const fx = withDramaExtras(route as never, { dramaSfx: true }) as typeof route;
+  assert.deepEqual(fx.steps.map((s) => s.id), ['scene_plan', 'video', 'music', 'sfx', 'edit']);
+  assert.equal(fx.steps.find((s) => s.id === 'sfx')!.params!['dramatic'], true);
+  assert.deepEqual(fx.steps.find((s) => s.id === 'edit')!.dependsOn, ['video', 'music', 'sfx']);
+  assert.equal(withDramaExtras(route as never, {}), route, 'sem opções: não mexe');
+  console.log('ok   trilha opcional e efeitos dramáticos na rota');
+}
+
+/* skill e rota do remix de microdrama */
+{
+  const k = SKILLS.find((s: { id: string }) => s.id === 'remix-microdrama');
+  assert.ok(k, 'skill remix-microdrama');
+  assert.equal(k!.aspect, '9:16'); assert.ok(!k!.nameCards && !k!.dramaSfx, 'nome e efeitos: opcionais (desligados por padrão)'); assert.equal(k!.routeId, 'remix-microdrama');
+  const r = ROUTES.find((x) => x.id === 'remix-microdrama');
+  assert.ok(r, 'rota remix-microdrama');
+  const m = r!.steps.find((s) => s.kind === 'music')!;
+  assert.equal((m.bindings[0] as { workflow?: string }).workflow, 'yue2-text2music.json');
+  assert.ok(!SKILLS.some((s: { nameCards?: boolean; dramaSfx?: boolean }) => s.nameCards || s.dramaSfx), 'nenhuma skill liga nome/efeitos sozinha');
+  console.log('ok   skill e rota do remix de microdrama');
+}
+
+/* cartela renderiza de verdade no ffmpeg */
+{
+  const ffmpeg = process.env['FFMPEG'] || 'ffmpeg';
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'namecard-'));
+  const file = path.join(dir, 'n.txt'); fs.writeFileSync(file, 'LESLIE'); const sub = path.join(dir, 'r.txt'); fs.writeFileSync(sub, 'a herdeira');
+  const vf = ['format=yuv420p', ...nameCardFilters({ file, subFile: sub }, 4, 1080, 1920)].join(',');
+  const out = path.join(dir, 'o.png');
+  const r = spawnSync(ffmpeg, ['-y', '-v', 'error', '-f', 'lavfi', '-i', 'color=c=gray:s=1080x1920:r=30:d=4', '-vf', vf, '-ss', '1.5', '-frames:v', '1', out]);
+  if (r.error) console.log('pulado (sem ffmpeg no PATH)');
+  else { assert.equal(r.status, 0, String(r.stderr)); assert.ok(fs.statSync(out).size > 1000); console.log('ok   cartela do nome no ffmpeg'); }
+  fs.rmSync(dir, { recursive: true, force: true });
+}
+console.log('drama-extras tests: OK');

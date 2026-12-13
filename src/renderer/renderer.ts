@@ -1316,6 +1316,10 @@ async function renderNew() {
     h('div', { class: 'row' }, h('label', {}, 'Contrato de prompt', fmtSel)));
   const audioFirstCb = h('input', { type: 'checkbox', id: 'np-audio-first' }) as HTMLInputElement; audioFirstCb.checked = cfg?.defaults?.audioFirst ?? true;
   const codeMusicCb = h('input', { type: 'checkbox', id: 'np-code-music' }) as HTMLInputElement;
+  /* opções de drama/remix: trilha (padrão ligada), nome do personagem e efeitos nos momentos dramáticos (padrões da skill) */
+  const musicOnCb = h('input', { type: 'checkbox', id: 'np-music-on' }) as HTMLInputElement; musicOnCb.checked = true;
+  const nameCardsCb = h('input', { type: 'checkbox', id: 'np-name-cards' }) as HTMLInputElement;
+  const dramaSfxCb = h('input', { type: 'checkbox', id: 'np-drama-sfx' }) as HTMLInputElement;
   /* storyboard depois do plano de cenas; com aprovação, a execução pausa até você aprovar */
   const storyCb = h('input', { type: 'checkbox', id: 'np-storyboard' }) as HTMLInputElement;
   const storyApproveCb = h('input', { type: 'checkbox', id: 'np-storyboard-approve' }) as HTMLInputElement;
@@ -1926,6 +1930,7 @@ async function renderNew() {
     if (k) {
       if (k.aspect) aspect.value = k.aspect;
       if (k.durationSec) dsec.value = String(k.durationSec);
+      musicOnCb.checked = true; nameCardsCb.checked = !!k.nameCards; dramaSfxCb.checked = !!k.dramaSfx;
       lang.value = k.language ?? 'pt-BR';
       if (k.routeId && meta.routes.some((r) => r.id === k.routeId)) route.value = k.routeId;
       ideaLbl.textContent = k.freeform ? 'Prompt (vai direto ao harness pela rota "Vídeo livre"; nada de roteiro, cenas ou narração)' : 'Ideia / prompt simples (o sistema acrescenta a skill, os estilos, o idioma e as referências)';
@@ -1981,6 +1986,7 @@ async function renderNew() {
       refScriptFile: refScript, refVideoFile: refVideo, refVideoUrl: !refVideo && refVidUrl.value.trim() ? refVidUrl.value.trim() : undefined, refScriptUse: !!refScript && scriptUse.checked, remixMode: remixModeSel.value as 'same' | 'new-lines' | 'new-story', remixSimilarity: Number(remixSim.value),cloneEngine: cloneEngineSel.value as 'viggle' | 'h3' | 'h3swap', attachFiles: attachFiles.length ? [...attachFiles] : undefined,
       subtitles: subsSel.value as 'off' | 'srt' | 'burn', subtitleFont: subsFont.value || undefined, subtitleKind: (subsKind.value || undefined) as SubtitleStyle['kind'], subtitlePosition: (subsPos.value || undefined) as SubtitleStyle['position'] | undefined,
       audioFirst: audioFirstCb.checked, codeMusic: codeMusicCb.checked || undefined,
+      musicOff: !musicOnCb.checked || undefined, nameCards: nameCardsCb.checked, dramaSfx: dramaSfxCb.checked,
       storyboard: storyCb.checked ? { enabled: true, approval: storyApproveCb.checked, sketches: storyApproveCb.checked && sketchMode.value ? { mode: sketchMode.value as 'sketch' | 'frame' | 'both', count: Number(sketchCount.value) || 2 } : undefined } : undefined,
       characterIds: pickedChars.size ? [...pickedChars] : undefined,
       characterVariants: Object.keys(charVariants).length ? Object.fromEntries(Object.entries(charVariants).filter(([id]) => pickedChars.has(id))) : undefined,
@@ -2220,6 +2226,9 @@ async function renderNew() {
         h('label', { title: 'Posição da legenda (📱 Instagram: altura das legendas dos dramas curtos)' }, 'Posição da legenda', subsPos),
         h('label', { class: 'inline chk', title: 'Gera a narração e a transcrição de TODAS as cenas primeiro (rápido, em paralelo) e depois os clipes. A duração total sai logo e a GPU local não alterna entre o modelo de voz e o de vídeo a cada cena.' }, audioFirstCb, '🎙 Narrar todas as cenas primeiro'),
         h('label', { class: 'inline chk', title: 'Trilha sintetizada por código, sem IA e offline, com a duração exata do vídeo e o clima da skill. Vale para qualquer rota; a trilha da rota fica de reserva.' }, codeMusicCb, '🎼 Trilha por código'),
+        h('label', { class: 'inline chk', title: 'Desmarcado: o vídeo sai sem trilha sonora (a etapa de música da rota não roda). Útil no remix normal.' }, musicOnCb, '🎵 Trilha sonora'),
+        h('label', { class: 'inline chk', title: 'Dramas e remix (não quadrinho): o nome do personagem aparece na tela na primeira cena em que ele fala, como nos microdramas.' }, nameCardsCb, '🏷️ Nome do personagem ao aparecer'),
+        h('label', { class: 'inline chk', title: 'Efeitos sonoros por código só nos momentos dramáticos: impacto na revelação, baque no tapa, batimento na ameaça, subida no gancho final (no máximo 1 cena em 4).' }, dramaSfxCb, '💥 Efeitos nos momentos dramáticos'),
         h('label', { class: 'inline chk', title: 'Depois do plano de cenas, monta o storyboard (um quadro por cena: tempo, ato, visual, câmera, narração e efeitos) em out/storyboard.html.' }, storyCb, '🎞 Criar storyboard'),
         h('label', { class: 'inline chk', title: 'A execução pausa depois do storyboard até você aprovar (a aprovação vale enquanto o plano não mudar). Desmarcado: só cria o storyboard e segue.' }, storyApproveCb, '⏸ Pedir minha aprovação antes de seguir'),
         h('label', { title: 'Com aprovação: esboços em traço e/ou quadros iniciais por cena para você escolher no storyboard; o quadro escolhido vira a imagem da cena' }, '🎨 Opções no storyboard', h('span', { class: 'row' }, sketchMode, sketchCount)),
@@ -2519,7 +2528,7 @@ async function renderNew() {
         rowOf(name)!, titleBox, idea.closest('label') as HTMLElement, rowOf(skill)!, info, episodeBox, rowOf(aspect)!, titleThumbCard),
       drawer('np-g-cast', 'Elenco e voz', castSum, charsBox, castBox, voiceBox, foldBox),
       drawer('np-g-style', 'Estilo e imagem', styleSum, rowOf(visualSel), styleBox, paletteCard, mixBox, rowOf(scriptStyle)!, rowOf(periodSel), labelOf(promptList)),
-      drawer('np-g-audio', 'Áudio e trilha', audioSum, musicBox, labelOf(subsSel), labelOf(subsFont), labelOf(subsKind), labelOf(subsPos), labelOf(audioFirstCb), labelOf(codeMusicCb), wmRow),
+      drawer('np-g-audio', 'Áudio e trilha', audioSum, musicBox, labelOf(subsSel), labelOf(subsFont), labelOf(subsKind), labelOf(subsPos), labelOf(audioFirstCb), labelOf(codeMusicCb), labelOf(musicOnCb), labelOf(nameCardsCb), labelOf(dramaSfxCb), wmRow),
       drawer('np-g-catalog', 'Diretrizes 11/2026 · disclosure · gerador', () => `${discLabel.value.trim() || 'sem disclosure'}${genOn.checked ? ` · ${genFamily.value}/${genModel.value.trim() || 'sem ID'}` : ''}`, catalogBox),
       drawer('np-g-prod', 'Produção', prodSum, routePlan, prodRow!, h('div', { class: 'row' }, labelOf(agySel), labelOf(flowSel)), labelOf(autoUp), pub.el, prod.el, mus.el, serieBox, clipBox, avatarBox, cfgBox,
         pickScript.closest('.refbox')?.parentElement as HTMLElement | null, pickAttachFiles.closest('.refbox')?.parentElement as HTMLElement | null,
@@ -4028,6 +4037,21 @@ function finalFxCard(p: Project): HTMLElement {
 }
 
 /** Estilo das legendas do projeto (prévia + opção de gravar no vídeo). */
+/** Opções de drama do projeto (editor): trilha, nome do personagem e efeitos dramáticos. Valem na próxima execução/"Renderizar final". */
+function dramaOptionsRow(p: Project): HTMLElement {
+  const mk = (id: string, on: boolean) => { const cb = h('input', { type: 'checkbox', id }) as HTMLInputElement; cb.checked = on; return cb; };
+  const music = mk('dr-music', !p.musicOff), names = mk('dr-names', !!p.nameCards), fx = mk('dr-sfx', !!p.dramaSfx);
+  const save = () => void guard(async () => {
+    current = await forge.updateProject(p.id, { musicOff: !music.checked, nameCards: names.checked, dramaSfx: fx.checked } as never);
+    toast('Opções salvas — rode o projeto de novo (só trilha/efeitos/montagem são refeitos)');
+  });
+  [music, names, fx].forEach((el) => el.addEventListener('change', save));
+  return h('div', { class: 'row', id: 'drama-opts' },
+    h('label', { class: 'inline chk', title: 'Desmarcado: sem trilha sonora' }, music, '🎵 Trilha sonora'),
+    h('label', { class: 'inline chk', title: 'Nome do personagem na tela na primeira cena em que ele fala (dramas, não quadrinho)' }, names, '🏷️ Nome do personagem'),
+    h('label', { class: 'inline chk', title: 'Efeitos sonoros por código nos momentos dramáticos' }, fx, '💥 Efeitos dramáticos'));
+}
+
 function subtitlesCard(p: Project): HTMLElement {
   const st = { ...subStyle(p) };
   const burn = h('input', { type: 'checkbox', id: 'sub-burn' }) as HTMLInputElement; burn.checked = st.burn;
@@ -4071,6 +4095,7 @@ function subtitlesCard(p: Project): HTMLElement {
     h('div', { class: 'row' }, h('span', { class: 'muted' }, 'Posição'), h('div', { class: 'seg', id: 'sub-pos' }, ...posBtns)),
     h('div', { class: 'row' }, h('label', {}, 'Fonte', font), h('label', {}, 'Tipo', kind), h('label', { class: 'inline chk' }, burn, 'gravar no vídeo final')),
     h('div', { class: 'row' }, h('label', {}, 'Tamanho (px)', size), h('label', {}, 'Cor', color), h('label', {}, 'Destaque', accent)),
+    dramaOptionsRow(p),
     h('div', { class: 'muted' }, 'O texto de cada cena é editado no campo "Legenda" da cena (vazio = usa a narração, nos tempos reais das palavras). Depois de mudar, "Renderizar final" (ou "Criar legendas") refaz só legendas e montagem.'));
 }
 

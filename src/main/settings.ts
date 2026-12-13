@@ -191,6 +191,7 @@ export interface NewProjectInput {
   audioFirst?: boolean;
   /** trilha sonora por código (vence a da rota) */
   codeMusic?: boolean;
+  musicOff?: boolean; nameCards?: boolean; dramaSfx?: boolean;
   /** criar storyboard depois do plano de cenas; approval = pausar até o usuário aprovar */
   storyboard?: { enabled?: boolean; approval?: boolean; sketches?: { mode?: 'sketch' | 'frame' | 'both'; count?: number } };
   /** itens da biblioteca (personagens, cenários, objetos — ids) */
@@ -382,6 +383,9 @@ export function createProject(s: Settings, input: NewProjectInput): Project {
       ...(input.subtitleKind ? { kind: input.subtitleKind, box: input.subtitleKind === 'box' } : {}),
       ...(['bottom', 'middle', 'top', 'instagram'].includes(String(input.subtitlePosition)) ? { position: input.subtitlePosition } : {}) },
     audioFirst: typeof input.audioFirst === 'boolean' ? input.audioFirst : undefined,
+    musicOff: input.musicOff ? true : undefined,
+    nameCards: typeof input.nameCards === 'boolean' ? (input.nameCards || undefined) : (skill?.nameCards || undefined),
+    dramaSfx: typeof input.dramaSfx === 'boolean' ? (input.dramaSfx || undefined) : (skill?.dramaSfx || undefined),
     thumbnailTemplate: input.thumbnailTemplate ?? (input.channelId ? (s.channels ?? []).find((c) => c.id === input.channelId?.trim())?.thumbnailTemplate : undefined) ?? skill?.thumbnailTemplate,
     pluginStyles: input.pluginStyles && Object.keys(input.pluginStyles).length ? { ...input.pluginStyles } : undefined,
     agyAccount: input.agyAccount?.trim() || undefined,

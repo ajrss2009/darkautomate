@@ -2827,6 +2827,9 @@ const builtinExec = (o: ExecutorOptions): Executor => async (c) => {
     try { fs.rmSync(segDir, { recursive: true, force: true }); } catch { /* arquivos imutáveis: sobrescreve com -y */ }
     fs.mkdirSync(segDir, { recursive: true });
     const segs: Array<{ file: string; seconds: number; transition?: SceneEffects['transition']; transitionSec?: number }> = [];
+    /* NOME DO PERSONAGEM (dramas, não quadrinho): na primeira cena em que ele fala */
+    const cards = c.project.nameCards && !/quadrinho|comic/i.test(`${c.project.skillId ?? ''} ${c.project.routeId ?? ''}`) ? nameCardPlan(c.project, scenes) : new Map<string, { name: string; role?: string }>();
+    if (cards.size) c.log(`nome na tela: ${[...cards.values()].map((x) => x.name).join(', ')}`);
     for (const s of scenes) {
       const dir = dirOf(s);
       /* a montagem usa os QUADROS da timeline: o arquivo fecha na mesma duração que a legenda lê */
@@ -2873,7 +2876,14 @@ const builtinExec = (o: ExecutorOptions): Executor => async (c) => {
       const narrVol = c.project.tracks?.narration?.muted ? 0 : c.project.narrationVolume;
       const noVoice = s.audioOverride?.contract === 'musica' || s.audioOverride?.contract === 'silencio';
       const sfxVol = c.project.tracks?.sfx?.muted ? 0 : (c.project.sfxVolume ?? SFX_DEFAULT_VOLUME);
-      await ff.makeSegment(c.settings.ffmpeg, { visual, audio: clipAudio ?? sceneAudio(dir), seconds, frames, fps: PROJECT_FPS, effects, loop, sfx: sfxOk ? sfxFile : undefined, sfxVolume: sfxVol, trimStart: s.trimStart, narrationVolume: noVoice ? 0 : narrVol, muted: !!s.audio?.muted, mirror: !!s.transform?.mirror }, out, c.project.aspect, c.signal);
+      const card = cards.get(s.id);
+      let nameCard: { file: string; subFile?: string } | undefined;
+      if (card) {
+        nameCard = { file: path.join(segDir, `name-${s.id}.txt`) };
+        fs.writeFileSync(nameCard.file, card.name.toUpperCase());
+        if (card.role) { nameCard.subFile = path.join(segDir, `role-${s.id}.txt`); fs.writeFileSync(nameCard.subFile, card.role); }
+      }
+      await ff.makeSegment(c.settings.ffmpeg, { nameCard, visual, audio: clipAudio ?? sceneAudio(dir), seconds, frames, fps: PROJECT_FPS, effects, loop, sfx: sfxOk ? sfxFile : undefined, sfxVolume: sfxVol, trimStart: s.trimStart, narrationVolume: noVoice ? 0 : narrVol, muted: !!s.audio?.muted, mirror: !!s.transform?.mirror }, out, c.project.aspect, c.signal);
       segs.push({ file: out, seconds, transition: effects?.transition, transitionSec: effects?.transitionSec });
       c.log(`segmento ${s.index}/${scenes.length} ok`);
     }
@@ -3038,7 +3048,9 @@ const builtinExec = (o: ExecutorOptions): Executor => async (c) => {
     if (!c.scene || !c.sceneDir) throw new Error('efeitos sonoros são por cena');
     const params = (c.step.params ?? {}) as Record<string, unknown>;
     let cues = sfx.sceneCues(c.scene, c.sceneDir);
-    if (!cues.length && params.auto !== false) cues = sfx.autoCues(c.scene);
+    /* microdrama: só as cenas dos momentos dramáticos (plano do projeto inteiro) */
+    if (!cues.length && params.dramatic) cues = sfx.dramaticSfxPlan(c.project.scenes ?? []).get(c.scene.id) ?? [];
+    else if (!cues.length && params.auto !== false) cues = sfx.autoCues(c.scene);
     const out = primaryFile('sfx', c);
     if (!cues.length) { try { fs.rmSync(out, { force: true }); } catch { /* ok */ } c.log('cena sem efeitos sonoros'); return { files: [] }; }
     const seconds = await sceneSeconds(c, c.scene, c.sceneDir);
@@ -3968,4 +3980,28 @@ async function kitFilm(c: ExecContext): Promise<ExecResult> {
   await pyFilm.runPythonFilm(py, k, story, file, { ffmpeg: c.settings.ffmpeg, res: c.project.aspect === '16:9' ? 1080 : 720, sheet: path.join(c.outDir, 'storyboard-sheet.jpg'), music: chosen, signal: c.signal, log: c.log });
   if (!fs.existsSync(file)) throw new Error('o motor do kit não gravou o vídeo');
   return { files: [file] };
+}
+
+/**
+ * Cena → personagem apresentado nela: a primeira cena em que cada PESSOA do elenco fala (speaker da cena ou do plano).
+ * Papel = descrição curta do personagem (até 34 caracteres), se houver. Função pura.
+ */
+export function nameCardPlan(p: { characters?: import('../shared/types').ProjectCharacter[] }, scenes: Array<Pick<Scene, 'id' | 'speaker' | 'shots'>>): Map<string, { name: string; role?: string }> {
+  const key = (x: string) => x.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\(.*?\)/g, '').trim().toUpperCase();
+  const people = (p.characters ?? []).filter((ch) => !/^(outro|other|cen[aá]rio|set|objeto|object|lugar|place)$/i.test(String(ch.kind ?? '')) && ch.name?.trim());
+  const byKey = new Map(people.map((ch) => [key(ch.name), ch] as const));
+  const seen = new Set<string>();
+  const out = new Map<string, { name: string; role?: string }>();
+  for (const s of scenes) {
+    const who = [s.speaker, ...(s.shots ?? []).map((x) => x.speaker)].filter((x): x is string => !!x && !!x.trim());
+    for (const w of who) {
+      const ch = byKey.get(key(w)) ?? people.find((c) => key(c.name).split(/\s+/)[0] === key(w).split(/\s+/)[0]);
+      if (!ch || seen.has(ch.id)) continue;
+      seen.add(ch.id);
+      if (out.has(s.id)) continue;   /* um nome por cena; o outro aparece quando falar de novo */
+      const role = String(ch.description ?? '').split(/[.;\n]/)[0]!.trim();
+      out.set(s.id, { name: ch.name.replace(/\s*\(.*?\)\s*/g, ' ').trim(), ...(role && role.length <= 34 ? { role } : {}) });
+    }
+  }
+  return out;
 }

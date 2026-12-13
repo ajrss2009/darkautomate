@@ -1770,3 +1770,34 @@ export const NS_ROUTES = [
     ]
   }
 ] as unknown as Route[];
+
+/* REMIX DE MICRODRAMA: o mesmo remix (mede, transcreve, elenco fixo) com as regras do microdrama vertical e trilha sempre
+   (nome do personagem e efeitos dramáticos são opções do projeto, desligadas por padrão) */
+{
+  const sk = NS_SKILLS.find((s) => s.id === 'remix-video-referencia');
+  const rt = NS_ROUTES.find((r) => r.id === 'remix-video-referencia');
+  if (sk && rt && !NS_SKILLS.some((s) => s.id === 'remix-microdrama')) {
+    const rules = `\n\nREMIX DE MICRODRAMA (vertical 9:16, estilo dos apps de drama curto): gancho nos 3 primeiros segundos (a cena mais chocante ou a frase mais forte primeiro); emoções no máximo (traição, segredo, humilhação, vingança, amor proibido); falas curtas e diretas, uma ideia por fala; planos fechados nos rostos para as reações; reviravolta antes do fim; termina num GANCHO (pergunta sem resposta, revelação cortada). Trilha NOVA de drama (tensão e emoção crescentes, nunca a trilha original).`;
+    const skill = JSON.parse(JSON.stringify(sk));
+    Object.assign(skill, {
+      id: 'remix-microdrama', routeId: 'remix-microdrama', aspect: '9:16',
+      name: 'Remix de microdrama — vertical 9:16, gancho, trilha de drama · MiniMax H3',
+      description: 'Remix de um vídeo de referência no formato microdrama: mesmas medições e modos do Remix de vídeo (mesmas falas · falas novas · nova história no molde), em 9:16, com gancho inicial, reviravolta e gancho final, trilha de drama sempre. Nome do personagem ao aparecer e efeitos nos momentos dramáticos são opcionais (marque no projeto).',
+      global: String(sk.global ?? '') + rules,
+    });
+    NS_SKILLS.push(skill);
+    const route = JSON.parse(JSON.stringify(rt));
+    route.id = 'remix-microdrama';
+    route.name = 'Remix de microdrama — MiniMax H3 (trilha de drama sempre)';
+    for (const st of route.steps) if (st.kind === 'music') {
+      st.label = 'Trilha de drama de acordo com as cenas (sempre)';
+      st.bindings = [
+        { type: 'comfyui', server: 'local', workflow: 'yue2-text2music.json' },
+        { type: 'wan2gp', template: 'wan2gp-music-ace.json' },
+        { type: 'builtin', tool: 'library-music' },
+        { type: 'builtin', tool: 'music-code' },
+      ];
+    }
+    NS_ROUTES.push(route);
+  }
+}
