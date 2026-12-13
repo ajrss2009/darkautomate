@@ -143,7 +143,7 @@ export function gazeLine(speaker: string, castNames: string[], action: string): 
   const me = speaker.trim().toUpperCase();
   const side = /(?:facing|off-screen|toward|towards|looks?|looking|turned|to the)\s+(left|right)\b/i.exec(action)?.[1]?.toLowerCase()
     ?? (/\b(?:on|at|in) the (?:center-)?left\b/i.test(action) ? 'right' : /\b(?:on|at|in) the (?:center-)?right\b/i.test(action) ? 'left' : undefined);
-  const others = castNames.filter((n) => n !== me && new RegExp(`\\b${n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i').test(action));
+  const others = castNames.filter((n) => n !== me && new RegExp(`(?<![\\p{L}\\p{N}_])${n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}_])`, 'iu').test(action));
   return `${speaker} never looks into the camera lens: ${speaker}'s eyes stay on the person ${speaker} is talking to${side ? `, looking ${side}` : ''}` +
     (others.length ? `, and ${others.join(' and ')} ${others.length > 1 ? 'look' : 'looks'} at ${speaker}, not at the camera.` : '.');
 }

@@ -146,7 +146,7 @@ export function castInShots(projectDir: string, scene: Pick<Scene, 'shots' | 'sp
   const out: Array<{ name: string; look: string; age?: string }> = [];
   for (const ch of sheet) {
     const first = ch.name.split(/\s+/).find((w) => w.length > 2) ?? ch.name;
-    const re = new RegExp(`\\b${first.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i');
+    const re = new RegExp(`(?<![\\p{L}\\p{N}_])${first.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}_])`, 'iu');
     /* idade escrita só na aparência ("22-year-old", "52 anos") também fixa a idade no prompt */
     const age = ch.age ?? /\b(\d{1,3})[- ]year[- ]old\b|\b(\d{1,3}) anos\b/i.exec(ch.look)?.slice(1).find(Boolean);
     if (re.test(text) || shots.some((s) => s.speaker && norm(s.speaker) === norm(ch.name))) out.push(age ? { ...ch, age } : ch);

@@ -178,3 +178,16 @@ console.log('drama-extras tests: OK');
     console.log('ok   folha 3/4: uma vista só (frente/costas)');
   }
 }
+
+/* nome com acento no fim (TAINÁ): \b do JS não vê "Á" como letra e a personagem ficava sem foto (H3 clonava outro) */
+{
+  const { castInShots } = require('../main/story-refs') as typeof import('../main/story-refs');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cast-acento-'));
+  fs.mkdirSync(path.join(dir, 'assets'));
+  fs.writeFileSync(path.join(dir, 'assets', 'assets.md'), '## Personagens fixos\n- **LUCAS**: 24-year-old man\n- **TAINÁ**: 22-year-old woman\n- **JOSÉ**: 40-year-old man\n');
+  const names = castInShots(dir, { speaker: 'LUCAS', shots: [{ speaker: 'LUCAS', action: 'Three people in frame: LUCAS, TAINÁ, and José wade into the river.' }] as never }).map((c) => c.name);
+  assert.deepEqual(names, ['LUCAS', 'TAINÁ', 'JOSÉ']);
+  assert.deepEqual(castInShots(dir, { speaker: 'LUCAS', shots: [{ speaker: 'LUCAS', action: 'LUCAS alone, TAINÁS hat on the ground' }] as never }).map((c) => c.name), ['LUCAS']);
+  fs.rmSync(dir, { recursive: true, force: true });
+  console.log('ok   elenco: nome com acento (TAINÁ) recebe foto');
+}
