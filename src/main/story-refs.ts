@@ -134,6 +134,7 @@ export async function libraryRefsTool(c: ExecContext, executors: Partial<Record<
   }
   c.log(`referências: ${made} nova(s), ${files.length} no total (personagens, cenários e objetos)`);
   files.push(...await outfitRefs(c, executors, chain, style));
+  if (c.project.faceSheets) files.push(...await faceSheetRefs(c, executors, chain, style));
   return { files };
 }
 
@@ -446,7 +447,20 @@ export function ref2vPictures(s: Settings, p: Project, projectDir: string, scene
       continue;
     }
     /* figurino da cena: retrato da MESMA pessoa com a roupa desta cena (gerado na etapa de referências) */
-    const outfit = sceneOutfit(scene, ch.name);
+    const outfit = projectSceneOutfit(p, scene, ch.name);
+    /* ROSTO EM CLOSE + CORPO 3/4: o rosto vem só do close (o mesmo em todas as roupas); a folha dá corpo, roupa e cabelo (rosto borrado).
+       Cabe no limite de 9 do H3 deixando lugar para cenário e painel e 1 imagem para cada personagem que falta */
+    if (p.faceSheets) {
+      const face = faceFile(projectDir, ch.name), sheet = sheetFile(projectDir, ch.name, outfit);
+      const left = cast.length - cast.indexOf(ch) - 1;
+      if (fs.existsSync(face) && fs.existsSync(sheet) && files.length + 2 + left + 2 <= 9) {
+        pictures.push({ role: 'character', name: ch.name, retention: 'fully_preserved', note: `FACE close-up of ${ch.name}: the only source of ${ch.name}'s face, eyes, skin and age` });
+        files.push(face);
+        pictures.push({ role: 'character', name: ch.name, retention: 'fully_preserved', note: `body, outfit, colors and hairstyle of ${ch.name}, the SAME single person seen from the front three-quarter and from the back three-quarter; the face here is blurred on purpose, take the face only from the close-up; ${ch.name} appears only once in the video, never duplicated` });
+        files.push(sheet);
+        continue;
+      }
+    }
     const of = outfit ? outfitFile(projectDir, ch.name, outfit) : undefined;
     if (of && fs.existsSync(of)) {
       pictures.push({ role: 'character', name: ch.name, retention: 'fully_preserved', note: 'face, head, body and the outfit of this scene; this single figure appears only once in the video, never duplicated' });
@@ -481,7 +495,7 @@ export function ref2vPictures(s: Settings, p: Project, projectDir: string, scene
   else if (pf) pf = descreenPanel(s, panelCrop(s, pf, scene.panelNote));
   if (pf && files.length < 9) { pictures.push({ role: 'panel', name: scene.panelNote ?? 'panel', retention: isOrig ? 'weak_reference' : 'partially_preserved', ...(isOrig ? { note: 'original-frame' } : {}) }); files.push(pf); }
   const wardrobe = cast.map((ch) => {
-    const sw = sceneOutfit(scene, ch.name);
+    const sw = projectSceneOutfit(p, scene, ch.name);
     if (sw) return `${ch.name} wears ${sw.replace(/\.$/, '')}`;
     const w = ch.look.split(/,\s*|;\s*/).filter((x) => WARDROBE.test(x)).map((x) => x.trim().replace(/\.$/, '').replace(/^(?:is\s+)?(?:wearing|wears|dressed in)\s+/i, ''));
     return w.length ? `${ch.name} wears ${w.join(', ')}` : '';
@@ -527,15 +541,38 @@ export function outfitFile(projectDir: string, name: string, outfit: string): st
   return portraitFile(projectDir, name).replace(/\.png$/i, `--${outfitKey(outfit)}.png`);
 }
 
-/** Todos os figurinos do projeto: personagem → figurinos distintos (na ordem em que aparecem). */
+/**
+ * A MESMA roupa escrita com outras palavras ("cream felt hat, off-white linen shirt" × "wide-brimmed cream felt hat,
+ * open-collared off-white linen shirt, faded blue jeans"): a descrição menor quase toda contida na maior, ou a maioria das
+ * palavras em comum. O plano nem sempre repete o texto igual e cada variação virava um retrato novo (Manara: 14 para 3). Função pura.
+ */
+export function sameOutfit(a: string, b: string): boolean {
+  const words = (x: string) => new Set(norm(x).split(/[^a-z0-9]+/).filter((w) => w.length > 2 && !/^(and|with|the|her|his|its|wears|wearing)$/.test(w)));
+  const A = words(a), B = words(b);
+  if (!A.size || !B.size) return norm(a) === norm(b);
+  let inter = 0; for (const w of A) if (B.has(w)) inter++;
+  return inter / Math.min(A.size, B.size) >= 0.75 || inter / (A.size + B.size - inter) >= 0.5;
+}
+
+/** Todos os figurinos do projeto: personagem → figurinos distintos (descrição mais completa de cada grupo, na ordem em que aparecem). */
 export function projectOutfits(p: Pick<Project, 'scenes' | 'characters'>): Map<string, string[]> {
   const out = new Map<string, string[]>();
   const names = (p.characters ?? []).filter((c) => (c.entity ?? 'character') === 'character').map((c) => c.name);
   for (const s of p.scenes ?? []) for (const n of names) {
     const o = sceneOutfit(s, n); if (!o) continue;
-    const list = out.get(n) ?? []; if (!list.some((x) => norm(x) === norm(o))) list.push(o); out.set(n, list);
+    const list = out.get(n) ?? [];
+    const i = list.findIndex((x) => sameOutfit(x, o));
+    if (i < 0) list.push(o); else if (o.length > list[i]!.length) list[i] = o;
+    out.set(n, list);
   }
   return out;
+}
+
+/** Figurino desta cena já unificado com as variações do projeto (o mesmo retrato para a mesma roupa). */
+export function projectSceneOutfit(p: Pick<Project, 'scenes' | 'characters'>, scene: Pick<Scene, 'wardrobe'>, name: string): string | undefined {
+  const o = sceneOutfit(scene, name); if (!o) return undefined;
+  const list = projectOutfits(p).get(name) ?? [];
+  return list.find((x) => sameOutfit(x, o)) ?? o;
 }
 
 /**
@@ -582,7 +619,7 @@ async function outfitRefs(c: ExecContext, executors: Partial<Record<Binding['typ
 }
 
 /** Gera UMA imagem com um executor de imagem num projeto temporário (fora do OneDrive). */
-async function genOutfitImage(c: ExecContext, exec: Executor, binding: Binding, prompt: string, name: string, ref?: string): Promise<string> {
+async function genOutfitImage(c: ExecContext, exec: Executor, binding: Binding, prompt: string, name: string, ref?: string, aspect = '9:16'): Promise<string> {
   const dir = path.join(os.tmpdir(), 'filmforge-ref', `outfit-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`);
   fs.mkdirSync(path.join(dir, 'assets', 'user'), { recursive: true });
   const attachments: NonNullable<Project['attachments']> = [];
@@ -592,7 +629,7 @@ async function genOutfitImage(c: ExecContext, exec: Executor, binding: Binding, 
     attachments.push({ file: rel, kind: 'image', use: 'character', character: name, note: `retrato de ${name} (só identidade)` });
     fs.writeFileSync(path.join(dir, 'assets', 'assets.md'), `## Personagens fixos\n- **${name}**: same person as the reference picture\n`);
   }
-  const project = { id: `outfit-${c.project.id}`, name, idea: prompt, period: projectPeriod(c.project)?.id ?? 'none', videoType: 'custom', aspect: '9:16', targetDurationSec: 8, language: 'pt-BR', quality: 'standard', memories: [], scenes: [], attachments, createdAt: new Date().toISOString() } as unknown as Project;
+  const project = { id: `outfit-${c.project.id}`, name, idea: prompt, period: projectPeriod(c.project)?.id ?? 'none', videoType: 'custom', aspect, targetDurationSec: 8, language: 'pt-BR', quality: 'standard', memories: [], scenes: [], attachments, createdAt: new Date().toISOString() } as unknown as Project;
   const scene = { id: 'r01', index: 1, title: name, narration: '', visualIntent: prompt, kind: 'image', durationSec: 4, status: {}, artifacts: {} } as unknown as Scene;
   project.scenes = [scene];
   const step = { id: 'image', kind: 'image', label: 'figurino', scope: 'scene', dependsOn: [], enabled: true, params: {}, retry: { max: 1, backoffMs: 0 }, timeoutSec: 420, bindings: [binding] } as unknown as ExecContext['step'];
@@ -604,4 +641,126 @@ async function genOutfitImage(c: ExecContext, exec: Executor, binding: Binding, 
     fs.copyFileSync(img, keep);
     return keep;
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+}
+
+/* ───────── rosto em close + corpo 3/4 (opção faceSheets) ───────── */
+/** Close do rosto do personagem (o mesmo para todas as roupas). */
+export function faceFile(projectDir: string, name: string): string { return portraitFile(projectDir, name).replace(/\.png$/i, '--rosto.png'); }
+/** Folha de corpo 3/4 frente + 3/4 costas (rosto borrado) do figurino (ou da aparência padrão). */
+export function sheetFile(projectDir: string, name: string, outfit?: string): string {
+  return (outfit ? outfitFile(projectDir, name, outfit) : portraitFile(projectDir, name)).replace(/\.png$/i, '--folha.png');
+}
+
+/**
+ * Cabeças das figuras da folha (fundo claro liso): a figura da esquerda e a da direita, cada uma do 1º ao último pixel que
+ * difere do fundo; cabeça = faixa de cima (15% da altura da figura). Retângulos em pixels da imagem. Função pura sobre os pixels.
+ */
+export function sheetHeads(px: Uint8Array | Buffer, W: number, H: number): Array<{ x: number; y: number; w: number; h: number }> {
+  const border: number[] = [];
+  for (let x = 0; x < W; x++) { border.push(px[x]!, px[(H - 1) * W + x]!); }
+  for (let y = 0; y < H; y++) { border.push(px[y * W]!, px[y * W + W - 1]!); }
+  border.sort((a, b) => a - b);
+  const bg = border[border.length >> 1]!;
+  const fg = (x: number, y: number) => Math.abs(px[y * W + x]! - bg) > 28;
+  const out: Array<{ x: number; y: number; w: number; h: number }> = [];
+  /* figuras = faixas de colunas com figura (vãos menores que 2% da largura emendados); as 2 mais largas, da esquerda para a direita.
+     Uma faixa só (figuras encostadas): parte ao meio dela */
+  const colHas = (x: number) => { let n = 0; for (let y = 0; y < H; y++) if (fg(x, y)) n++; return n >= Math.max(2, H * 0.01); };
+  let runs: Array<[number, number]> = []; let st = -1, gap = 0;
+  for (let x = 0; x <= W; x++) {
+    const on = x < W && colHas(x);
+    if (on) { if (st < 0) st = x; gap = 0; }
+    else if (st >= 0 && (++gap > W * 0.02 || x === W)) { runs.push([st, x - gap + 1]); st = -1; gap = 0; }
+  }
+  runs = runs.filter(([a, b]) => b - a >= W * 0.05).sort((p, q) => (q[1] - q[0]) - (p[1] - p[0])).slice(0, 2).sort((p, q) => p[0] - q[0]);
+  if (runs.length === 1) { const [a, b] = runs[0]!; const m = (a + b) >> 1; runs = [[a, m], [m, b]]; }
+  for (const [x0, x1] of runs) {
+    const rowHas = (y: number) => { let n = 0; for (let x = x0; x < x1; x++) if (fg(x, y)) n++; return n >= 2; };
+    let top = -1, bot = -1;
+    for (let y = 0; y < H; y++) if (rowHas(y)) { if (top < 0) top = y; bot = y; }
+    if (top < 0 || bot - top < H * 0.3) continue;
+    const band = Math.max(4, Math.round((bot - top) * 0.15));
+    let l = x1, r = x0;
+    for (let y = top; y < top + band; y++) for (let x = x0; x < x1; x++) if (fg(x, y)) { if (x < l) l = x; if (x > r) r = x; }
+    if (r <= l) continue;
+    const padX = Math.round((r - l) * 0.18), padY = Math.round(band * 0.12);
+    const x = Math.max(x0, l - padX), y = Math.max(0, top - padY);
+    out.push({ x, y, w: Math.min(x1, r + padX) - x, h: Math.min(H, top + band + padY) - y });
+  }
+  return out;
+}
+
+/** Borra os rostos da folha 3/4 (as duas figuras), no próprio arquivo. Sem figura achada: devolve false e não mexe. */
+export async function blurSheetFaces(s: Pick<Settings, 'ffmpeg'>, file: string): Promise<boolean> {
+  const d = imageDims(file); if (!d?.w || !d.h) return false;
+  const W = 400, H = Math.max(2, Math.round((d.h * W) / d.w));
+  const r = spawnSync(resolveBin(s.ffmpeg), ['-v', 'error', '-i', file, '-vf', `scale=${W}:${H}:flags=area,format=gray`, '-frames:v', '1', '-f', 'rawvideo', '-'], { timeout: 20_000, windowsHide: true, maxBuffer: 16 << 20 });
+  const px = r.stdout as Buffer;
+  if (!px || px.length < W * H) return false;
+  const heads = sheetHeads(px, W, H); if (!heads.length) return false;
+  const k = d.w / W;
+  const box = heads.map((b) => ({ x: Math.round(b.x * k), y: Math.round(b.y * k), w: Math.max(8, Math.round(b.w * k) & ~1), h: Math.max(8, Math.round(b.h * k) & ~1) }));
+  /* raio ≤ 1/4 do menor lado da caixa (no yuv420 o plano de cor tem metade do tamanho; raio maior o boxblur recusa) */
+  const rad = Math.max(2, Math.floor(Math.min(...box.map((b) => Math.min(b.w, b.h))) / 4) - 1);
+  let g = '[0:v]split=' + (box.length + 1) + box.map((_, i) => `[c${i}]`).join('') + '[base];';
+  g += box.map((b, i) => `[c${i}]crop=${b.w}:${b.h}:${b.x}:${b.y},boxblur=${rad}:3[b${i}]`).join(';') + ';';
+  let last = 'base';
+  box.forEach((b, i) => { g += `[${last}][b${i}]overlay=${b.x}:${b.y}${i === box.length - 1 ? '' : `[o${i}]`}`; if (i < box.length - 1) g += ';'; last = `o${i}`; });
+  const tmp = file.replace(/(\.\w+)$/, '.tmp$1');
+  const run = spawnSync(resolveBin(s.ffmpeg), ['-y', '-v', 'error', '-i', file, '-filter_complex', g, '-frames:v', '1', tmp], { timeout: 30_000, windowsHide: true });
+  if (run.status !== 0 || !fs.existsSync(tmp)) return false;
+  fs.renameSync(tmp, file);
+  return true;
+}
+
+/**
+ * Etapa de referências com faceSheets: 1 close do rosto por personagem (vale para todas as roupas) e 1 folha de corpo 3/4 frente
+ * + 3/4 costas por figurino (ou pela aparência padrão), com os rostos borrados — no H3 o rosto vem SÓ do close.
+ */
+async function faceSheetRefs(c: ExecContext, executors: Partial<Record<Binding['type'], Executor>>, chain: Binding[], style: string): Promise<string[]> {
+  const files: string[] = []; let made = 0;
+  const outfits = projectOutfits(c.project);
+  const order = chain.filter((b) => b.type !== 'flow');
+  const gen = async (dst: string, prompt: string, name: string, what: string, aspect: string): Promise<boolean> => {
+    if (fs.existsSync(dst)) { files.push(dst); return true; }
+    for (const b of order) {
+      const exec = executors[b.type]; if (!exec) continue;
+      try {
+        const img = await genOutfitImage(c, exec, b, prompt, name, undefined, aspect);
+        fs.mkdirSync(path.dirname(dst), { recursive: true }); fs.copyFileSync(img, dst);
+        files.push(dst); made++;
+        c.log(`${what} de ${name} pronto (${b.type === 'comfyui' ? (b as { workflow?: string }).workflow : b.type})`);
+        return true;
+      } catch (e) { if (c.signal.aborted) throw e; c.log(`${what} de ${name} com ${b.type} falhou (${(e as Error).message.slice(0, 120)}) — próxima opção`); }
+    }
+    c.log(`⚠ ${what} de ${name} não saiu — a cena usa o retrato de sempre`);
+    return false;
+  };
+  const photo = styleKind(style) === 'photo';
+  for (const pc of c.project.characters ?? []) {
+    if ((pc.entity ?? 'character') !== 'character' || c.signal.aborted) continue;
+    const name = pc.name;
+    const identity = pc.look.split(/,\s*|;\s*/).filter((x) => x.trim() && (!WARDROBE.test(x) || /\bfur\b/i.test(x))).join(', ').replace(/\.$/, '');
+    await gen(faceFile(c.projectDir, name),
+      `Extreme close-up ${photo ? 'photograph' : 'portrait'} of the face of ${name}: ${identity}. Head and top of the shoulders only, facing the camera, neutral expression, eyes open, sharp focus on the face, soft even studio light, plain light grey background. ${style}`,
+      name, 'rosto em close', '1:1');
+    const list = outfits.get(name) ?? [];
+    const looks = list.length ? list.slice(0, 6) : [undefined];
+    for (const outfit of looks) {
+      if (c.signal.aborted) break;
+      const wear = outfit ? `, wearing ${outfit}` : '';
+      const dst = sheetFile(c.projectDir, name, outfit);
+      const fresh = !fs.existsSync(dst);
+      const ok = await gen(dst,
+        `Character turnaround sheet on a plain white background: the same single person shown twice side by side, both full body from head to toe at the same size, standing. Left: three-quarter front view, the body turned 45 degrees to the side (not facing the camera straight on). Right: three-quarter back view, seen from behind and turned 45 degrees. The whole figure fits in the frame with empty space above the head and below the feet. ${name}: ${identity}${wear}. Clean even studio light, no text, no labels. ${style}`,
+        name, outfit ? 'folha 3/4 do figurino' : 'folha 3/4', '16:9');
+      if (ok && fresh) {
+        const b = await blurSheetFaces(c.settings, dst);
+        c.log(b ? `folha 3/4 de ${name}: rostos borrados` : `⚠ folha 3/4 de ${name}: não achei as figuras para borrar o rosto — a folha não vai ao vídeo (fica como --folha-sem-borrar.png)`);
+        if (!b) { try { fs.renameSync(dst, dst.replace(/\.png$/i, '-sem-borrar.png')); } catch { fs.rmSync(dst, { force: true }); } const i = files.indexOf(dst); if (i >= 0) files.splice(i, 1); }
+      }
+    }
+  }
+  if (made) c.log(`rosto em close + corpo 3/4: ${made} imagem(ns) nova(s)`);
+  return files;
 }

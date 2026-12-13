@@ -917,3 +917,16 @@ export function nameCardFilters(nc: { file: string; subFile?: string }, seconds:
   if (nc.subFile) out.push(`drawtext=${wmFont()}textfile='${filterPath(nc.subFile)}':expansion=none:fontsize=${Math.round(size * 0.48)}:fontcolor=white@0.92:borderw=2:bordercolor=black@0.5:x=${x}:y=${y + Math.round(size * 1.35)}:alpha='${alpha}'`);
   return out;
 }
+
+/**
+ * Voz de pensamento: eco/reverberação leve (e um pouco mais suave) só nos trechos [a, b] da fala; o resto fica seco.
+ * Saída WAV com a mesma duração da entrada.
+ */
+export async function thoughtVoice(ffmpeg: string, input: string, out: string, ranges: Array<[number, number]>, signal?: AbortSignal) {
+  const cond = ranges.map(([a, b]) => `between(t,${a.toFixed(3)},${b.toFixed(3)})`).join('+');
+  const graph = `[0:a]aformat=sample_rates=44100:channel_layouts=stereo,asplit=2[d][w];` +
+    `[w]aecho=0.8:0.7:60|130|210:0.38|0.24|0.14,lowpass=f=6500,volume=0.95[e];` +
+    `[d]volume='if(gt(${cond},0),0,1)':eval=frame[dd];[e]volume='if(gt(${cond},0),1,0)':eval=frame[ee];` +
+    `[dd][ee]amix=inputs=2:duration=first:normalize=0[a]`;
+  await run(ffmpeg, ['-y', '-v', 'error', '-i', input, '-filter_complex', graph, '-map', '[a]', '-c:a', 'pcm_s16le', out], signal);
+}

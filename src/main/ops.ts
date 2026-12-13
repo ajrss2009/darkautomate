@@ -78,7 +78,7 @@ export function cleanBypass(v: unknown): ExecutorBypass | undefined {
 }
 
 export function updateProject(s: Settings, id: string, patch: Partial<Pick<Project,
-  'name' | 'idea' | 'aspect' | 'targetDurationSec' | 'language' | 'memories' | 'quality' | 'videoType' | 'maxProductionMin' | 'sceneConcurrency' | 'subtitleStyle' | 'scriptStyle' | 'videoStyle' | 'period' | 'musicStyle' | 'musicMode' | 'waveform' | 'waveformColor' | 'plugins' | 'finalEffects' | 'fxSegments' | 'musicVolume' | 'sfxVolume' | 'narrationVolume' | 'musicMinMin' | 'musicMaxMin' | 'musicTrackSec' | 'pluginStyles' | 'narrationVoice' | 'agyAccount' | 'flowAccount' | 'channelId' | 'audioFirst' | 'subtitles' | 'sceneSec' | 'executorBypass' | 'freeEngine' | 'codeMusic' | 'musicOff' | 'nameCards' | 'dramaSfx' | 'watermark' | 'wan2gpPost' | 'tracks' | 'cast'>>): Project {
+  'name' | 'idea' | 'aspect' | 'targetDurationSec' | 'language' | 'memories' | 'quality' | 'videoType' | 'maxProductionMin' | 'sceneConcurrency' | 'subtitleStyle' | 'scriptStyle' | 'videoStyle' | 'period' | 'musicStyle' | 'musicMode' | 'waveform' | 'waveformColor' | 'plugins' | 'finalEffects' | 'fxSegments' | 'musicVolume' | 'sfxVolume' | 'narrationVolume' | 'musicMinMin' | 'musicMaxMin' | 'musicTrackSec' | 'pluginStyles' | 'narrationVoice' | 'agyAccount' | 'flowAccount' | 'channelId' | 'audioFirst' | 'subtitles' | 'sceneSec' | 'executorBypass' | 'freeEngine' | 'codeMusic' | 'musicOff' | 'nameCards' | 'dramaSfx' | 'faceSheets' | 'watermark' | 'wan2gpPost' | 'tracks' | 'cast'>>): Project {
   const p = readProject(s, id);
   const allowed = ['name', 'idea', 'aspect', 'targetDurationSec', 'language', 'memories', 'quality', 'videoType', 'maxProductionMin', 'sceneConcurrency', 'subtitleStyle', 'scriptStyle', 'videoStyle', 'period', 'musicStyle', 'musicMode', 'waveform', 'waveformColor', 'plugins'];
   Object.assign(p, Object.fromEntries(Object.entries(patch).filter(([k, v]) => v !== undefined && allowed.includes(k))));
@@ -124,7 +124,7 @@ export function updateProject(s: Settings, id: string, patch: Partial<Pick<Proje
     if (Object.keys(ps).length) p.pluginStyles = ps; else delete p.pluginStyles;
   }
   if ('fxSegments' in patch) { const sg = cleanSegments(patch.fxSegments); if (sg) p.fxSegments = sg; else delete p.fxSegments; }
-  for (const k of ['musicOff', 'nameCards', 'dramaSfx'] as const) if (k in patch) { if (patch[k] === true) p[k] = true; else delete p[k]; }
+  for (const k of ['musicOff', 'nameCards', 'dramaSfx', 'faceSheets'] as const) if (k in patch) { if (patch[k] === true) p[k] = true; else delete p[k]; }
   if ('codeMusic' in patch) { if (patch.codeMusic === true) p.codeMusic = true; else delete p.codeMusic; }
   if ('audioFirst' in patch) { if (typeof patch.audioFirst === 'boolean') p.audioFirst = patch.audioFirst; else delete p.audioFirst; }
   if ('sceneSec' in patch) { const v = Number(patch.sceneSec); if (v > 0) p.sceneSec = Math.round(Math.max(3, Math.min(30, v)) * 10) / 10; else delete p.sceneSec; }

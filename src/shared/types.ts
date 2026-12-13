@@ -158,7 +158,9 @@ export interface Scene {
    * MiniMax H3 ref2v: planos do clipe escritos pelo harness no plano de cenas (tempo, enquadramento, câmera,
    * ação, quem fala, fala e identidade vocal). O app monta o prompt "Full-Reference Mode" a partir deles.
    */
-  shots?: Array<{ t?: number; framing?: string; camera?: string; action?: string; speaker?: string; line?: string; voice?: string; offscreen?: boolean; transition?: string }>;
+  shots?: Array<{ t?: number; framing?: string; camera?: string; action?: string; speaker?: string; line?: string; voice?: string; offscreen?: boolean; /** pensamento: voz interior, boca fechada */ thought?: boolean; transition?: string }>;
+  /** a fala da cena é PENSAMENTO do personagem (voz interior, boca fechada; eco leve na montagem) */
+  thought?: boolean;
   /** cenário da bíblia onde a cena acontece (a folha dele vira referência) */
   location?: string;
   /** objetos da bíblia que aparecem na cena (as folhas viram referência) */
@@ -564,6 +566,8 @@ export interface Project {
   nameCards?: boolean;
   /** efeitos sonoros por código só nos momentos dramáticos (revelação, tapa, ameaça, gancho final) */
   dramaSfx?: boolean;
+  /** folha de personagem em 2 imagens: close do ROSTO (o mesmo em todas as roupas) + corpo 3/4 de frente e 3/4 de costas com o rosto borrado */
+  faceSheets?: boolean;
   /** arquivos do usuário (imagens, vídeos, áudios, textos) copiados para assets/user e usados no prompt e na produção */
   attachments?: Attachment[];
   /** estado das faixas no editor: mudo (render) e oculto (só visualização); trava é só da UI */

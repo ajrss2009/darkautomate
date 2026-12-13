@@ -67,7 +67,7 @@ import { thumbStyleImage } from './thumb-ref';
 import { editParamsFromRef, ensureCutTimes } from './references';
 import { REMIX_SINGLE_PASS_MAX, linesIn, remixBlocks, remixTargets, remixWords, targetFrames, targetsText } from './remix-long';
 import { analysisMdPath, analysisPrompt, measureReference, measuresText, readAnalysis } from './remix-analysis';
-import { buildRef2vPrompt } from './h3-ref2v';
+import { buildRef2vPrompt, distantShot } from './h3-ref2v';
 import { castInShots, cloneCharacterRef, libraryRefsTool, projectSeed, ref2vPictures, speechScore, storyStyle, voiceRefFile } from './story-refs';
 import { singleViewOf } from './sheet-crop';
 import * as libChars from './characters';
@@ -1197,7 +1197,7 @@ const comfyExec = (o: ExecutorOptions): Executor => async (c) => {
       let k = 0;
       for (const [fi, f0] of refs.files.slice(0, 9 - used).entries()) {
         /* personagem: de uma folha de várias vistas vai só a vista de frente (recorte, sem gerar imagem) — evita clones */
-        const f = refs.pictures[fi]?.role === 'character' ? await singleViewOf(c.settings.ffmpeg, f0, path.join(c.projectDir, 'cache', 'ref-vista-unica'), c.log) : f0;
+        const f = refs.pictures[fi]?.role === 'character' && !/--(?:folha|rosto)\.png$/i.test(f0) ? await singleViewOf(c.settings.ffmpeg, f0, path.join(c.projectDir, 'cache', 'ref-vista-unica'), c.log) : f0;
         /* referência direta do usuário: a imagem que vai para o H3 fica salva na Biblioteca como retrato e capa do item */
         if (refs.pictures[fi]?.role === 'character' && (c.step.params as Record<string, unknown> | undefined)?.['refsDirect']) {
           const pc = (c.project.characters ?? []).find((x) => x.name.trim().toUpperCase() === refs.pictures[fi]!.name.trim().toUpperCase());
@@ -1340,6 +1340,33 @@ const comfyExec = (o: ExecutorOptions): Executor => async (c) => {
       }
     }
     if (best.score < 0.8) c.log(`⚠ MiniMax H3: cena ${c.scene.id} ficou com a fala imperfeita (${best.why}) — confira na revisão`);
+  }
+  /* PENSAMENTO com o rosto à vista: o H3 mexe a boca sempre que há fala no pedido (teste Manara s10, plano médio lendo a carta).
+     2ª passada SEM fala (boca fechada) e a voz interior da 1ª passada entra por cima: mesma voz, boca parada. */
+  if (ref2vDone && c.scene && c.sceneDir && isThought(c.scene) && !(c.scene.shots ?? []).filter((x) => x.line).every((x) => distantShot(x)) && !c.signal.aborted) {
+    const node = Object.values(graph as Record<string, { class_type?: string; inputs?: Record<string, unknown> }>).find((n) => /^MiniMaxH3/i.test(n?.class_type ?? '') && typeof n?.inputs?.['prompt'] === 'string');
+    const silent = node ? silentThoughtPrompt(String(node.inputs!['prompt'])) : undefined;
+    if (node && silent) {
+      const voiced = path.join(c.sceneDir, 'clips', `pensamento-voz${path.extname(finalDest)}`);
+      const mute = path.join(c.sceneDir, 'clips', `pensamento-mudo${path.extname(finalDest)}`);
+      try {
+        fs.copyFileSync(finalDest, voiced);
+        node.inputs!['prompt'] = silent;
+        fs.writeFileSync(path.join(c.sceneDir, 'clips', 'h3-prompt-pensamento.txt'), silent);
+        c.log(`MiniMax H3: cena ${c.scene.id} é pensamento — 2ª passada sem fala (boca fechada); a voz interior vem da 1ª`);
+        const pid3 = await client.submit(graph);
+        const e3 = await client.waitFor(pid3, c.signal, (pct) => c.log(`ComfyUI ${pct}%`));
+        const o3 = collectOutputs(e3, outputNode).find((f) => f.kind !== 'audio');
+        if (!o3) throw new Error('sem arquivo de vídeo');
+        await client.download(o3, mute);
+        await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-i', mute, '-i', voiced, '-map', '0:v:0', '-map', '1:a:0?', '-c', 'copy', '-shortest', finalDest], c.signal);
+        c.log(`MiniMax H3: cena ${c.scene.id} — imagem da passada muda + voz interior da passada falada`);
+      } catch (e) {
+        if (c.signal.aborted) throw e;
+        try { if (fs.existsSync(voiced)) fs.copyFileSync(voiced, finalDest); } catch { /* mantém a 1ª */ }
+        c.log(`aviso: 2ª passada do pensamento falhou (${(e as Error).message.slice(0, 120)}) — fica a 1ª (boca pode mexer)`);
+      }
+    }
   }
   /* REVISÃO VISUAL (o app revisa cada cena): flocos/pontos de luz e clones → nova tomada com outra semente (até 2), fica a melhor */
   const vqaParams = c.step.params as Record<string, unknown> | undefined;
@@ -1675,6 +1702,14 @@ function museSpeechPrompt(c: ExecContext): string {
     || ch.name.split(/\s+/).some((w) => w.length > 2 && quem.toLowerCase().includes(w.toLowerCase())))?.look || lookFromCast || '';
   const aparencia = look ? ` How ${quem} looks: ${look}.` : '';
   const voz = vozDesc ? ` Voice type: ${vozDesc}.` : '';
+  /* PENSAMENTO: a mesma linha, ouvida como voz interior, com a boca fechada o clipe inteiro */
+  if (isThought(s)) return `INNER VOICE (THOUGHT) - ONE SINGLE LINE, NOTHING ELSE.
+Language: ${lang}.${idiomaRegra}
+${quem} does NOT speak out loud: ${quem}'s mouth stays completely closed and still for the whole clip, lips never move; ${quem} looks lost in thought.${aparencia}${voz}
+We hear ${quem}'s inner voice as a soft, intimate voice-over, exactly word for word: "${h3SpokenText(s.narration)}"
+Say nothing before and nothing after this line. No other voice. The line is already in ${lang} - pronounce it exactly.
+
+SHOT: ${visualPrompt(c)}`;
   /* a fala vem PRIMEIRO: prompt longo em ingles no fim fazia o Muse narrar em ingles */
   return `SPOKEN AUDIO - ONE SINGLE LINE, NOTHING ELSE.
 Language: ${lang}.${idiomaRegra}
@@ -2876,6 +2911,14 @@ const builtinExec = (o: ExecutorOptions): Executor => async (c) => {
       const narrVol = c.project.tracks?.narration?.muted ? 0 : c.project.narrationVolume;
       const noVoice = s.audioOverride?.contract === 'musica' || s.audioOverride?.contract === 'silencio';
       const sfxVol = c.project.tracks?.sfx?.muted ? 0 : (c.project.sfxVolume ?? SFX_DEFAULT_VOLUME);
+      /* PENSAMENTO: eco leve só nos trechos de voz interior (cena inteira ou os planos marcados) */
+      let segAudio = clipAudio ?? sceneAudio(dir);
+      const tr = thoughtRanges(s, seconds);
+      if (tr.length && segAudio) {
+        const wet = path.join(segDir, `thought-${s.id}.wav`);
+        try { await ff.thoughtVoice(c.settings.ffmpeg, segAudio, wet, tr, c.signal); segAudio = wet; c.log(`cena ${s.index}: voz de pensamento (eco) em ${tr.map(([a, b]) => `${a.toFixed(1)}–${b.toFixed(1)} s`).join(', ')}`); }
+        catch (e) { if (c.signal.aborted) throw e; c.log(`aviso: eco do pensamento falhou em ${s.id} — vai sem eco`); }
+      }
       const card = cards.get(s.id);
       let nameCard: { file: string; subFile?: string } | undefined;
       if (card) {
@@ -2883,7 +2926,7 @@ const builtinExec = (o: ExecutorOptions): Executor => async (c) => {
         fs.writeFileSync(nameCard.file, card.name.toUpperCase());
         if (card.role) { nameCard.subFile = path.join(segDir, `role-${s.id}.txt`); fs.writeFileSync(nameCard.subFile, card.role); }
       }
-      await ff.makeSegment(c.settings.ffmpeg, { nameCard, visual, audio: clipAudio ?? sceneAudio(dir), seconds, frames, fps: PROJECT_FPS, effects, loop, sfx: sfxOk ? sfxFile : undefined, sfxVolume: sfxVol, trimStart: s.trimStart, narrationVolume: noVoice ? 0 : narrVol, muted: !!s.audio?.muted, mirror: !!s.transform?.mirror }, out, c.project.aspect, c.signal);
+      await ff.makeSegment(c.settings.ffmpeg, { nameCard, visual, audio: segAudio, seconds, frames, fps: PROJECT_FPS, effects, loop, sfx: sfxOk ? sfxFile : undefined, sfxVolume: sfxVol, trimStart: s.trimStart, narrationVolume: noVoice ? 0 : narrVol, muted: !!s.audio?.muted, mirror: !!s.transform?.mirror }, out, c.project.aspect, c.signal);
       segs.push({ file: out, seconds, transition: effects?.transition, transitionSec: effects?.transitionSec });
       c.log(`segmento ${s.index}/${scenes.length} ok`);
     }
@@ -4004,4 +4047,31 @@ export function nameCardPlan(p: { characters?: import('../shared/types').Project
     }
   }
   return out;
+}
+
+/** A fala da cena é pensamento (cena marcada ou todos os planos com fala marcados)? */
+export function isThought(s: Pick<Scene, 'thought' | 'shots'>): boolean {
+  if (s.thought) return true;
+  const talk = (s.shots ?? []).filter((x) => x.line);
+  return talk.length > 0 && talk.every((x) => x.thought);
+}
+
+/** Trechos (s) de voz interior na cena: a cena inteira ou de cada plano marcado até o próximo. Função pura. */
+export function thoughtRanges(s: Pick<Scene, 'thought' | 'shots'>, seconds: number): Array<[number, number]> {
+  if (s.thought) return [[0, seconds]];
+  const shots = s.shots ?? [];
+  const out: Array<[number, number]> = [];
+  shots.forEach((x, i) => {
+    if (!x.thought) return;
+    const a = Math.max(0, Number(x.t) || 0), b = Math.min(seconds, Number(shots[i + 1]?.t) || seconds);
+    if (b > a) out.push([a, b]);
+  });
+  return out;
+}
+
+/** Pedido do H3 SEM a voz interior: a frase pensada sai e fica o silêncio de boca fechada. Sem pensamento no pedido → undefined. Função pura. */
+export function silentThoughtPrompt(prompt: string): string | undefined {
+  const re = /[^.]*? is heard thinking, as an inner-voice off-screen voiceover <d>[\s\S]*?<\/d> while [^.]*?the whole time\./g;
+  if (!re.test(prompt)) return undefined;
+  return prompt.replace(re, ' Nobody speaks in this shot: silence, only the ambient sound; the mouth stays closed and the lips never move.');
 }

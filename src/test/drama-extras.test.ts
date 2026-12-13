@@ -99,3 +99,67 @@ console.log('drama-extras tests: OK');
   assert.ok(/face each other/.test(near), 'plano próximo mantém a conversa');
   console.log('ok   HQ: plano de longe/de costas sem regra de conversa');
 }
+
+/* VOZ DE PENSAMENTO: H3 com boca fechada, trechos com eco na montagem */
+{
+  const { buildRef2vPrompt, normalizeShots } = require('../main/h3-ref2v') as typeof import('../main/h3-ref2v');
+  const { thoughtRanges, isThought } = require('../main/executors') as typeof import('../main/executors');
+  const { thoughtVoice } = require('../main/ffmpeg') as typeof import('../main/ffmpeg');
+  assert.equal(normalizeShots([{ t: 0, line: 'x', thought: true }])![0]!.thought, true);
+  const pics = [{ role: 'character', name: 'LESLIE', retention: 'fully_preserved' }, { role: 'character', name: 'ROSS', retention: 'fully_preserved' }] as never;
+  const pr = buildRef2vPrompt({ language: 'pt-BR', durationSec: 5, pictures: pics, shots: [{ t: 0, framing: 'close-up', action: 'LESLIE looks out the window', speaker: 'LESLIE', line: 'Ele não pode saber.', thought: true }] } as never);
+  assert.ok(/lips remain completely closed/.test(pr) && /inner-voice/.test(pr), 'pensamento com boca fechada');
+  assert.ok(!/Only LESLIE moves the lips|face each other|eyes stay on the person/.test(pr), 'sem fala nem conversa');
+  assert.deepEqual(thoughtRanges({ thought: true } as never, 4), [[0, 4]]);
+  assert.deepEqual(thoughtRanges({ shots: [{ t: 0, line: 'a' }, { t: 2, line: 'b', thought: true }, { t: 3.5, line: 'c' }] } as never, 5), [[2, 3.5]]);
+  assert.equal(isThought({ shots: [{ line: 'a', thought: true }] } as never), true);
+  assert.equal(isThought({ shots: [{ line: 'a', thought: true }, { line: 'b' }] } as never), false);
+  const ffmpeg = process.env['FFMPEG'] || 'ffmpeg';
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'thought-'));
+  const src = path.join(dir, 'in.wav'), out = path.join(dir, 'out.wav');
+  const g = spawnSync(ffmpeg, ['-y', '-v', 'error', '-f', 'lavfi', '-i', 'sine=f=440:d=3', '-ac', '2', src]);
+  if (g.error) console.log('pulado (sem ffmpeg no PATH)');
+  else {
+    void thoughtVoice(ffmpeg, src, out, [[1, 2]]).then(() => {
+      assert.ok(fs.statSync(out).size > 1000);
+      fs.rmSync(dir, { recursive: true, force: true });
+      console.log('ok   voz de pensamento: eco no ffmpeg');
+    }, (e) => { console.error(e); process.exit(1); });
+  }
+  console.log('ok   voz de pensamento: H3 de boca fechada e trechos de eco');
+}
+
+/* pensamento no H3: o pedido da 2ª passada sai sem a fala */
+{
+  const { silentThoughtPrompt } = require('../main/executors') as typeof import('../main/executors');
+  const p = "A medium shot. COWBOY stays silent, lost in thought, mouth closed. COWBOY (S1) is heard thinking, as an inner-voice off-screen voiceover <d>[Portuguese] Gwendoline. Se eu pudesse.</d> while COWBOY's lips remain completely closed the whole time. overall_soundscape: wind.";
+  const s = silentThoughtPrompt(p)!;
+  assert.ok(s && !/<d>|Gwendoline|heard thinking/.test(s) && /Nobody speaks/.test(s) && /overall_soundscape: wind/.test(s) && /lost in thought/.test(s), s);
+  assert.equal(silentThoughtPrompt('COWBOY (S1) says <d>[Portuguese] oi</d>.'), undefined);
+  console.log('ok   pensamento no H3: 2ª passada sem fala');
+}
+
+/* folha 3/4: acha a cabeça das duas figuras no fundo branco */
+{
+  const { sheetHeads, faceFile, sheetFile } = require('../main/story-refs') as typeof import('../main/story-refs');
+  const W = 200, H = 100; const px = new Uint8Array(W * H).fill(250);
+  const fig = (cx: number) => { for (let y = 10; y < 95; y++) { const half = y < 22 ? 6 : 12; for (let x = cx - half; x <= cx + half; x++) px[y * W + x] = 60; } };
+  fig(50); fig(150);
+  const hs = sheetHeads(px, W, H);
+  assert.equal(hs.length, 2);
+  assert.ok(hs[0]!.y <= 10 && hs[0]!.y + hs[0]!.h <= 26 && hs[0]!.x < 50 && hs[0]!.x + hs[0]!.w > 50, JSON.stringify(hs));
+  assert.ok(hs[1]!.x >= 100 && hs[1]!.x < 150, JSON.stringify(hs));
+  assert.ok(/--rosto\.png$/.test(faceFile('/p', 'ANA')) && /--folha\.png$/.test(sheetFile('/p', 'ANA', 'red dress')) && sheetFile('/p', 'ANA', 'red dress') !== sheetFile('/p', 'ANA'));
+  console.log('ok   folha 3/4: cabeças das duas figuras');
+}
+{
+  /* figuras fora do meio (uma bem à esquerda, outra no centro-direita) e fundo cinza claro */
+  const { sheetHeads } = require('../main/story-refs') as typeof import('../main/story-refs');
+  const W = 300, H = 120; const px = new Uint8Array(W * H).fill(215);
+  const fig = (cx: number) => { for (let y = 8; y < 115; y++) { const half = y < 24 ? 7 : 14; for (let x = cx - half; x <= cx + half; x++) px[y * W + x] = 90; } };
+  fig(40); fig(170);
+  const hs = sheetHeads(px, W, H);
+  assert.equal(hs.length, 2, JSON.stringify(hs));
+  assert.ok(hs[0]!.x < 40 && hs[0]!.x + hs[0]!.w > 40 && hs[1]!.x < 170 && hs[1]!.x + hs[1]!.w > 170 && hs[1]!.h < 30, JSON.stringify(hs));
+  console.log('ok   folha 3/4: figuras fora do meio');
+}

@@ -43,6 +43,8 @@ export interface H3Shot {
   voice?: string;
   /** fala fora de quadro (voz em off) */
   offscreen?: boolean;
+  /** pensamento do personagem: voz interior, boca fechada */
+  thought?: boolean;
   /** transição pedida (cross-dissolve, fade, wipe) em vez de corte seco */
   transition?: string;
 }
@@ -225,7 +227,7 @@ export function buildRef2vPrompt(spec: H3SceneSpec): string {
       const castNames = pics.filter((p) => p.role === 'character').map((p) => p.name.trim().toUpperCase());
       const gaze = /toward|towards|looks? at|look(?:s|ing)? (?:left|right)|facing|profile|across|turns? to|off-screen|face each other|to each other|eyes on/i;
       if (far) bits.push(/behind|from the back|backs?\b|walking away/i.test(s.action ?? '') ? 'They are seen from behind, faces not visible.' : 'The figures stay small and far away, faces not visible; the landscape fills most of the frame.');
-      else if (castNames.length >= 2 && !gaze.test(s.action ?? '')) {
+      else if (!s.thought && castNames.length >= 2 && !gaze.test(s.action ?? '')) {
         if (/two-?shot|wide/i.test(s.framing ?? '')) bits.push('The two face each other in three-quarter profile and talk to each other, eye to eye.');
         else if (s.speaker && !s.offscreen) {
           const left = castNames.indexOf(s.speaker.trim().toUpperCase()) <= 0;
@@ -235,7 +237,7 @@ export function buildRef2vPrompt(spec: H3SceneSpec): string {
       /* NUNCA PARA A LENTE (só se a cena pedir): quem fala olha para quem escuta — no quadro ou fora dele — e quem escuta
          olha para quem fala. Antes a regra só valia com 2+ retratos: sozinha no quadro, a EVELYN falava para a câmera
          (test-remix-3, s02), e "facing forward" no plano levava a CLAIRE a encarar a lente (s03). */
-      if (!far && s.speaker && !s.offscreen && !talksToLens) bits.push(gazeLine(s.speaker, castNames, s.action ?? ''));
+      if (!far && !s.thought && s.speaker && !s.offscreen && !talksToLens) bits.push(gazeLine(s.speaker, castNames, s.action ?? ''));
     }
     if (s.line && s.speaker) {
       const first = !ids.has(s.speaker.trim().toUpperCase());
@@ -244,7 +246,9 @@ export function buildRef2vPrompt(spec: H3SceneSpec): string {
       const desc = s.voice ? `, ${flat(s.voice).replace(/[\s.,;:!?]+$/, '')}` : '';
       const who = first ? `${s.speaker} (${id})${va ? `, speaking with the exact voice timbre of <Audio ${va}>` : ''}${desc}${va || desc ? ',' : ''}` : `${s.speaker} (${id})`;
       const said = `<d>[${lang}] ${h3CleanLine(s.line)}</d>`;
-      if (s.offscreen || far) bits.push(`${who} says in an off-screen voiceover ${said} while the on-screen character's lips remain closed.`);
+      /* PENSAMENTO: a voz interior do personagem, boca fechada (fórmula do voiceover do H3) e olhar perdido */
+      if (s.thought) bits.push(`${s.speaker} stays silent, lost in thought, mouth closed. ${who} is heard thinking, as an inner-voice off-screen voiceover ${said} while ${s.speaker}'s lips remain completely closed the whole time.`);
+      else if (s.offscreen || far) bits.push(`${who} says in an off-screen voiceover ${said} while the on-screen character's lips remain closed.`);
       else bits.push(`${who} says ${said} Only ${s.speaker} moves the lips, everyone else stays silent.`);
     }
     parts.push(bits.join(' '));
@@ -279,6 +283,7 @@ export function normalizeShots(raw: unknown): H3Shot[] | undefined {
       line: str(o.line ?? o.dialogue ?? o.fala, 300),
       voice: str(o.voice, 200),
       offscreen: o.offscreen === true || undefined,
+      thought: o.thought === true || o.pensamento === true || undefined,
       transition: str(o.transition, 40),
     } as H3Shot;
   }).filter((s) => s.action || s.line || s.framing);

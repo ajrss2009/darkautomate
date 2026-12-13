@@ -310,3 +310,18 @@ main().catch((e) => { console.error(e); process.exit(1); });
   assert.equal(withMusicStep(tut, { skillId: 'tutorial-tela', routeId: 'tutorial-tela' } as any), tut, 'não é história: não mexe');
   console.log('ok   trilha automática em rota de história sem música');
 }
+
+/* história: clipes de 2 a 10 s */
+{
+  const { clampStoryScenes } = require('../main/engine') as typeof import('../main/engine');
+  const { storyClipRule, isStoryTagged } = require('../main/prompts') as typeof import('../main/prompts');
+  const sc = [{ id: 's01', durationSec: 14 }, { id: 's02', durationSec: 1 }, { id: 's03', durationSec: 6 }, { id: 's04', durationSec: 15, manualDuration: true }];
+  const ch = clampStoryScenes(sc as never);
+  assert.deepEqual(sc.map((s) => s.durationSec), [10, 2, 6, 15]);
+  assert.equal(ch.length, 2);
+  assert.ok(isStoryTagged({ skillId: 'quadrinho-dinamico' } as never) && !isStoryTagged({ skillId: 'tutorial-tela' } as never));
+  assert.ok(/de 2 a 10 s/.test(storyClipRule({ skillId: 'drama-episodios' } as never)) && storyClipRule({ skillId: 'tutorial-tela' } as never) === '');
+  const r = [{ id: 's01', durationSec: 14 }]; clampStoryScenes(r as never, 15); assert.equal(r[0]!.durationSec, 14);
+  assert.ok(/de 2 a 15 s/.test(storyClipRule({ skillId: 'remix-microdrama' } as never)));
+  console.log('ok   história: clipes de 2 a 10 s (remix até 15 s)');
+}

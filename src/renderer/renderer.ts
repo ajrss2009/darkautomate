@@ -4040,16 +4040,17 @@ function finalFxCard(p: Project): HTMLElement {
 /** Opções de drama do projeto (editor): trilha, nome do personagem e efeitos dramáticos. Valem na próxima execução/"Renderizar final". */
 function dramaOptionsRow(p: Project): HTMLElement {
   const mk = (id: string, on: boolean) => { const cb = h('input', { type: 'checkbox', id }) as HTMLInputElement; cb.checked = on; return cb; };
-  const music = mk('dr-music', !p.musicOff), names = mk('dr-names', !!p.nameCards), fx = mk('dr-sfx', !!p.dramaSfx);
+  const music = mk('dr-music', !p.musicOff), names = mk('dr-names', !!p.nameCards), fx = mk('dr-sfx', !!p.dramaSfx), faces = mk('dr-faces', !!p.faceSheets);
   const save = () => void guard(async () => {
-    current = await forge.updateProject(p.id, { musicOff: !music.checked, nameCards: names.checked, dramaSfx: fx.checked } as never);
+    current = await forge.updateProject(p.id, { musicOff: !music.checked, nameCards: names.checked, dramaSfx: fx.checked, faceSheets: faces.checked } as never);
     toast('Opções salvas — rode o projeto de novo (só trilha/efeitos/montagem são refeitos)');
   });
-  [music, names, fx].forEach((el) => el.addEventListener('change', save));
+  [music, names, fx, faces].forEach((el) => el.addEventListener('change', save));
   return h('div', { class: 'row', id: 'drama-opts' },
     h('label', { class: 'inline chk', title: 'Desmarcado: sem trilha sonora' }, music, '🎵 Trilha sonora'),
     h('label', { class: 'inline chk', title: 'Nome do personagem na tela na primeira cena em que ele fala (dramas, não quadrinho)' }, names, '🏷️ Nome do personagem'),
-    h('label', { class: 'inline chk', title: 'Efeitos sonoros por código nos momentos dramáticos' }, fx, '💥 Efeitos dramáticos'));
+    h('label', { class: 'inline chk', title: 'Efeitos sonoros por código nos momentos dramáticos' }, fx, '💥 Efeitos dramáticos'),
+    h('label', { class: 'inline chk', title: 'Cada personagem vai ao vídeo em 2 imagens: close do rosto (o mesmo com todas as roupas) + corpo 3/4 de frente e 3/4 de costas com o rosto borrado' }, faces, '🧑 Rosto em close + corpo 3/4'));
 }
 
 function subtitlesCard(p: Project): HTMLElement {

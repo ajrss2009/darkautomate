@@ -17,6 +17,7 @@ import { analyzeBeats, cutsOnBeat, snapToBeats } from './beat-grid';
 import { musicAttachment } from './attachments';
 import { autoCast, splitSpeakerTag } from './cast';
 import { syncBibleToLibrary } from './characters';
+import { REMIX_CLIP_MAX, STORY_CLIP_MIN, isStoryTagged, storyClipMax } from './prompts';
 import { CODE_SCENE_MIN_SEC, fitSceneKinds, isCastStory, isLongCodeVideo, isLyricVideo, isMusicClip, mergeShortCodeScenes, routeSceneKinds, splitLongScenes } from './prompts';
 import { pluginsRoot } from './plugins';
 import { stepTimeoutSec } from './timeouts';
@@ -294,6 +295,7 @@ export function cacheKey(project: Project, step: RouteStep, binding: Binding, sc
     })() : undefined,
     /* nome do personagem na tela: ligar/desligar refaz a montagem */
     nc: step.kind === 'edit' && project.nameCards ? 1 : undefined,
+    fsh: project.faceSheets && (step.kind === 'video' || (step.bindings ?? []).some((b) => (b as { tool?: string }).tool === 'library-refs')) ? 1 : undefined,
     nv: step.kind === 'narration' && project.narrationVoice ? project.narrationVoice : undefined,
     cast: step.kind === 'narration' && scene?.speaker && project.cast?.length ? project.cast.find((m) => m.speaker === scene.speaker) : undefined,
     /* skill/plugins trocados só nesta cena: outra chave (a cena é refeita com eles) */
@@ -754,7 +756,7 @@ export async function runRoute(opts: RunOptions): Promise<{ ok: boolean; error?:
         list = list.map((s, i) => {
           if (s.manualDuration) return s;
           const need = s.narration?.trim() ? estimateSpeechSec(s.narration, wps) : 0;
-          const dur = Math.min(15, Math.max(shots[i]!, need));
+          const dur = Math.min(REMIX_CLIP_MAX, Math.max(shots[i]!, need));
           if (dur > shots[i]! + 0.05) grown.push(`${s.id ?? i + 1} ${shots[i]!.toFixed(1)}→${dur.toFixed(1)} s`);
           return { ...s, durationSec: Math.round(dur * 100) / 100, manualDuration: true, keepSpeech: true };
         });
@@ -808,6 +810,7 @@ export async function runRoute(opts: RunOptions): Promise<{ ok: boolean; error?:
         videoPrompt: s.videoPrompt,
         speaker,
         emotion: normalizeEmotion(s.emotion),
+        thought: (s as { thought?: unknown; pensamento?: unknown }).thought === true || (s as { pensamento?: unknown }).pensamento === true || undefined,
         delivery: typeof s.delivery === 'string' && s.delivery.trim() ? s.delivery.trim().slice(0, 120) : undefined,
         userMedia: typeof s.userMedia === 'string' && s.userMedia.trim() ? s.userMedia.trim() : undefined,
         clipStart: Number(s.clipStart) > 0 ? Math.round(Number(s.clipStart) * 100) / 100 : undefined,
@@ -840,6 +843,13 @@ export async function runRoute(opts: RunOptions): Promise<{ ok: boolean; error?:
     if (op && first && !first.firstFrame && (project.series?.episode ?? 1) > 1) {
       const abs = path.isAbsolute(op) ? op : path.join(projectDir, op);
       if (fs.existsSync(abs)) { first.firstFrame = op; emit({ t: 'log', line: `🎞 série: a cena ${first.id} começa no último quadro do Ep. ${project.series!.episode - 1}` }); }
+    }
+    /* HISTÓRIA: cada clipe de 2 a 10 s (a duração definida à mão no editor vale como está) */
+    if (isStoryTagged(project)) {
+      const fixed = clampStoryScenes(project.scenes, storyClipMax(project));
+      if (fixed.length) emit({ t: 'log', line: `história: duração de clipe entre ${STORY_CLIP_MIN} e ${storyClipMax(project)} s — ajustadas: ${fixed.join(' · ')}` });
+      const long = project.scenes.filter((s) => !s.manualDuration && (s.narration ?? '').split(/\s+/).filter(Boolean).length > 2.8 * storyClipMax(project)).map((s) => s.id);
+      if (long.length) emit({ t: 'log', line: `⚠ história: fala longa demais para ${storyClipMax(project)} s em ${long.join(', ')} — encurte a fala (ou divida a cena) no editor` });
     }
     emit({ t: 'log', line: `scenes.json carregado: ${project.scenes.length} cenas` });
   }
@@ -1211,4 +1221,16 @@ export async function runRoute(opts: RunOptions): Promise<{ ok: boolean; error?:
       scene.artifacts[step.id] = files;
     }
   }
+}
+
+/** História: duração de cada cena (não manual) entre 2 s e max (10 s; remix 15 s), no lugar. Devolve "sNN a→b s" das que mudaram. */
+export function clampStoryScenes(scenes: Array<Pick<Scene, 'id' | 'durationSec' | 'manualDuration'>>, max = 10): string[] {
+  const out: string[] = [];
+  for (const s of scenes) {
+    const d = Number(s.durationSec);
+    if (s.manualDuration || !(d > 0)) continue;
+    const c = Math.min(max, Math.max(STORY_CLIP_MIN, d));
+    if (Math.abs(c - d) > 0.01) { out.push(`${s.id} ${d}→${c} s`); s.durationSec = c; }
+  }
+  return out;
 }

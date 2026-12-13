@@ -352,6 +352,27 @@ export function lyricSceneRule(p: Project, sceneKinds: Set<string>): string {
     : `Crie UMA cena "kind":"${kind}" por bloco da letra, na ordem. ${base}`;
 }
 
+/** Projeto de história/drama/quadrinho/remix (skill ou rota). */
+export const STORY_TAG = /quadrinho|hist[oó]ria|novel|drama|dorama|story|comic|storyboard|remix/i;
+export function isStoryTagged(p: Pick<Project, 'skillId' | 'routeId' | 'skill'> & { route?: { id?: string } }): boolean {
+  return STORY_TAG.test(`${p.skillId ?? p.skill?.id ?? ''} ${p.routeId ?? p.route?.id ?? ''}`);
+}
+/** Duração de clipe em história: de 2 a 10 s. */
+export const STORY_CLIP_MIN = 2, STORY_CLIP_MAX = 10, REMIX_CLIP_MAX = 15;
+/** Máximo do clipe: remix até 15 s (segue os planos do original); as outras histórias até 10 s. */
+export function storyClipMax(p: Pick<Project, 'skillId' | 'routeId' | 'skill'> & { route?: { id?: string } }): number {
+  return /remix/i.test(`${p.skillId ?? p.skill?.id ?? ''} ${p.routeId ?? p.route?.id ?? ''}`) ? REMIX_CLIP_MAX : STORY_CLIP_MAX;
+}
+/**
+ * Regra do plano de cenas em história: cada clipe de 2 a 10 s conforme o conteúdo, e a fala ESCRITA para caber (encurtar ou
+ * dividir em vez de passar de 10 s). Função pura.
+ */
+export function storyClipRule(p: Pick<Project, 'skillId' | 'routeId' | 'skill' | 'route'>): string {
+  if (!isStoryTagged(p)) return '';
+  const max = storyClipMax(p);
+  return ` DURAÇÃO DE CADA CENA (vence a skill): de ${STORY_CLIP_MIN} a ${max} s, conforme o conteúdo — ação ou reação rápida sem fala 2–4 s; com fala, ≈ (palavras ÷ 2,5) + 0,5 s. NUNCA mais de ${max} s: se a fala não cabe, ADAPTE a fala (encurte mantendo o sentido e o tom) ou divida em duas cenas; se sobra tempo, a cena fica mais curta (não encha com fala nova sem motivo).`;
+}
+
 /** Clipe mínimo do MiniMax H3 no Wan2GP: 107 quadros a 24 fps (≈ 4,5 s) — pedidos menores saem com esse tamanho. */
 export const H3_MIN_CLIP_SEC = 4.5;
 /**
@@ -387,7 +408,7 @@ export function h3ShotsRule(p: Pick<Project, 'attachments' | 'language'>): strin
     `e "shots": [{"t": segundo em que o plano começa dentro da cena (0 no primeiro, sempre crescente), "framing": "extreme close-up|close-up|medium close-up|medium shot|two-shot|wide shot|extreme wide shot|insert" (NUNCA over-the-shoulder: o ombro/nuca em primeiro plano vira uma cópia do personagem), ` +
     `"camera": "INGLÊS: the camera holds a static shot | pushes in with small amplitude at slow speed | pulls back slowly | arcs around the subject | handheld", ` +
     `"action": "INGLÊS, só o visual: NOME em MAIÚSCULAS, posição no quadro (left/right/foreground/background), gesto, olhar, expressão e a COR da roupa; diga quantas pessoas estão em quadro", ` +
-    `"speaker": "NOME de quem fala neste plano (vazio se ninguém)", "line": "a fala em ${languageName(p.language)}", "offscreen": true quando quem fala não mostra a boca (de costas, longe, fora do quadro), "voice": "INGLÊS, só na 1ª fala do personagem: idade, gênero, tom, timbre, ritmo, sotaque brasileiro"}]. ` +
+    `"speaker": "NOME de quem fala neste plano (vazio se ninguém)", "line": "a fala em ${languageName(p.language)}", "offscreen": true quando quem fala não mostra a boca (de costas, longe, fora do quadro), "thought": true quando a fala é PENSAMENTO do personagem (voz interior: ele fica calado, boca fechada, olhar perdido — use em momentos de dúvida, segredo, plano ou sentimento que ele não diz em voz alta; no máximo 1 em cada 4 falas), "voice": "INGLÊS, só na 1ª fala do personagem: idade, gênero, tom, timbre, ritmo, sotaque brasileiro"}]. ` +
     `RITMO (medido em dramas com milhões de views): plano de diálogo de 2 a 4 s; insert/detalhe de 1 a 1,5 s; plano de situação de 3 a 6 s; nenhum plano acima de 6 s. ` +
     `UM plano por fala, com SÓ quem fala em quadro (close ou plano médio; plano/contraplano); DIÁLOGO DE VERDADE (ninguém fala para a câmera): EIXO FIXO na cena — o primeiro personagem fica à ESQUERDA e olha para a direita, o outro fica à DIREITA e olha para a esquerda; num plano de UMA pessoa a "action" diz o lado e o olhar sem citar o nome do outro (ex.: "in three-quarter profile facing right, talking to someone just off-screen right, eyes on them"); a cena de diálogo abre com um two-shot dos dois de perfil, frente a frente, conversando; ninguém olha para a lente. a resposta do outro personagem é um NOVO plano com corte. ` +
     `Fala curta e natural: 5 a 12 palavras por fala, cerca de 20 palavras a cada 10 s (NUNCA mais de 27), com pequenas pausas; nem todo plano precisa de fala (reação, insert). ` +
@@ -1308,8 +1329,8 @@ export function buildPromptMarked(c: ExecContext): string {
         `OBRIGATÓRIO: TODA cena dos tipos stock, mixed, image e video deve ter "searchTerms" com 2–4 palavras em INGLÊS descrevendo exatamente a imagem que combina com o que está sendo narrado naquele trecho. ` +
         `Se o trecho é de ÉPOCA/histórico, ponha a década e "archival" nos termos (ex.: "1930s factory workers archival", "1960s TV studio vintage"); se é espaço, termos como "NASA astronaut spacewalk" — os bancos são consultados por tema (antigo → Internet Archive primeiro; espaço → NASA; museu/natureza → Smithsonian). ` +
         `${mixed ? `Use SOMENTE e de forma equilibrada os tipos ${mixKinds(p)}. ` : ''}${availableKinds}` +
-        (!isLyricVideo(p) && !isMusicClip(p) ? ` EMOÇÃO DA FALA (a voz segue): em toda cena com narração/fala ponha "emotion" = UM destes rótulos: neutro, alegre, triste, raiva, medo, surpresa, carinho, tenso, sussurro, empolgado, ironico, cansado, choro, decidido — e "delivery" = como dizer em até 12 palavras (ritmo, intensidade, pausas; ex.: "devagar, quase sem voz, pausa antes do nome"). Varie conforme a cena pede; narração informativa costuma ser neutro/empolgado.${p.h3Speech ? ' A fala é gerada pelo MiniMax H3 junto com o vídeo: cada cena com fala até 15 s e a fala cabendo na duração; escreva "visualIntent" e "videoPrompt" em INGLÊS (o H3 pode FALAR qualquer texto em outro idioma que esteja fora da fala) e "delivery" curto.' : ''} ` : '') +
-        (usesRef2vShots(p) ? h3ShotsRule(p) : '') +
+        (!isLyricVideo(p) && !isMusicClip(p) ? ` EMOÇÃO DA FALA (a voz segue): em toda cena com narração/fala ponha "emotion" = UM destes rótulos: neutro, alegre, triste, raiva, medo, surpresa, carinho, tenso, sussurro, empolgado, ironico, cansado, choro, decidido — e "delivery" = como dizer em até 12 palavras (ritmo, intensidade, pausas; ex.: "devagar, quase sem voz, pausa antes do nome"). Varie conforme a cena pede; narração informativa costuma ser neutro/empolgado. PENSAMENTO: se a fala da cena é o que o personagem PENSA e não diz (voz interior, boca fechada, olhar perdido), ponha "thought": true na cena (no máximo 1 cena em cada 4).${p.h3Speech ? ' A fala é gerada pelo MiniMax H3 junto com o vídeo: cada cena com fala até 15 s e a fala cabendo na duração; escreva "visualIntent" e "videoPrompt" em INGLÊS (o H3 pode FALAR qualquer texto em outro idioma que esteja fora da fala) e "delivery" curto.' : ''} ` : '') +
+        (usesRef2vShots(p) ? h3ShotsRule(p) : '') + storyClipRule(p) +
         (multi && !usesRef2vShots(p) ? ` DIÁLOGO: cada cena tem UMA fala; "speaker" = nome do personagem que fala (o mesmo nome em todas as falas dele${p.cast?.length ? `; elenco: ${p.cast.map((m) => m.speaker).join(', ')}` : ''}); "narration" = só a fala, sem o nome. ` : '') +
         (timing ? ` LYRIC VIDEO: tempos dos versos da canção (out/lyrics-timing.json):\n${timing}\n${lyricSceneRule(p, sceneKinds)} ` : '') +
         (isMusicClip(p) ? (clip.perTrack
