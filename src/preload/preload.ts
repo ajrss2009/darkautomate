@@ -279,6 +279,7 @@ contextBridge.exposeInMainWorld('forge', {
   watermarkPick: (id: string) => call('project:watermark-pick', id),
   exportEditor: (id: string, target: 'davinci' | 'capcut' | 'premiere') => call('project:export-editor', id, target),
   publishKit: (id: string) => call('project:publish-kit', id),
+  communityPost: (id: string) => call('project:community-post', id),
   thumbInfo: (id: string) => call('thumb:info', id),
   promptTranscribe: (bytes: Uint8Array, ext: string, language?: string) => call('prompt:transcribe', bytes, ext, language),
   promptSaveBlob: (bytes: Uint8Array, name: string) => call('prompt:save-blob', bytes, name),

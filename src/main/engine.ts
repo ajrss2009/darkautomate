@@ -192,6 +192,32 @@ export function preferComfyMusic(step: Pick<RouteStep, 'kind'>, bindings: Bindin
   return [...rest.slice(0, at), ...lead, ...rest.slice(at)];
 }
 
+/**
+ * REFERÊNCIAS DO ELENCO em rotas que têm bíblia de personagens e quadros por cena mas NÃO têm a etapa library-refs
+ * (ex.: "Quadrinho dinâmico"): com o Flow a 1ª cena servia de referência, mas com o Z-Image (só texto, ex.: anos 50)
+ * nenhum retrato era criado — cada quadro inventava rostos e o H3 ficava sem as fotos do elenco. Insere a etapa logo
+ * depois da bíblia (antes do plano de cenas), opcional, com os MESMOS geradores e a mesma ordem dos quadros.
+ * Não mexe nas dependências dos quadros (não invalida o cache das cenas prontas). Função pura.
+ */
+export function withRefsStep<T extends { steps: RouteStep[] }>(route: T): T {
+  const steps = route.steps ?? [];
+  const isRefs = (st: RouteStep) => (st.bindings ?? []).some((b) => b.type === 'builtin' && (b as { tool?: string }).tool === 'library-refs');
+  if (steps.some(isRefs) || steps.some((st) => st.id === 'refs')) return route;
+  const bible = steps.find((st) => st.enabled && st.kind === 'asset_design' && st.id === 'bible');
+  const IMG = new Set(['flow', 'comfyui', 'api', 'wan2gp']);
+  const img = steps.find((st) => st.enabled && st.kind === 'image' && (st.bindings ?? []).some((b) => IMG.has(b.type)));
+  if (!bible || !img) return route;
+  const deps = steps.filter((st) => st.enabled && st.kind === 'asset_design' && ['bible', 'sets', 'objects'].includes(st.id)).map((st) => st.id);
+  const at = Math.max(...deps.map((d) => steps.findIndex((st) => st.id === d))) + 1;
+  const refs = {
+    id: 'refs', kind: 'asset_design', label: 'Referências do elenco na biblioteca (automática: retrato, cenário, objeto)', scope: 'project',
+    dependsOn: deps, enabled: true, optional: true, onFail: 'skip', retry: { max: 1, backoffMs: 1500 }, timeoutSec: 3600,
+    params: { imageBindings: img.bindings.filter((b) => IMG.has(b.type)) },
+    bindings: [{ type: 'builtin', tool: 'library-refs' }],
+  } as unknown as RouteStep;
+  return { ...route, steps: [...steps.slice(0, at), refs, ...steps.slice(at)] };
+}
+
 export function cacheKey(project: Project, step: RouteStep, binding: Binding, scene?: Scene): string {
   const h = crypto.createHash('sha256');
   h.update(JSON.stringify({
@@ -244,7 +270,9 @@ export interface RunOptions {
 }
 
 export async function runRoute(opts: RunOptions): Promise<{ ok: boolean; error?: string }> {
-  const { project, route, projectDir, deps, signal } = opts;
+  const { project, projectDir, deps, signal } = opts;
+  const route = withRefsStep(opts.route);
+  if (route !== opts.route) deps.emit({ t: 'log', line: 'rota sem etapa de referências: retratos do elenco serão criados na biblioteca antes dos quadros (mesmos geradores dos quadros)' } as EngineEvent);
   const emit = deps.emit;
   /** cancelada ou drenando: não começa trabalho novo */
   const stopping = () => signal.aborted || !!opts.drain?.aborted;

@@ -4,6 +4,8 @@ import { chapterLines } from './music-compilation';
 import { readProductClipInfo, withProductLink } from './product-clip';
 import type { Project } from '../shared/types';
 import { readTimeline } from './timeline';
+import { POST_IMAGE, postText, readCommunityPost } from './community-post';
+import { readPublish } from './channels';
 
 /*
  * Pasta "publicar" do vídeo: tudo pronto para subir no YouTube/TikTok/Instagram sem abrir JSON —
@@ -125,12 +127,27 @@ export function publishTexts(p: Pick<Project, 'name' | 'idea' | 'aspect' | 'lang
     '- "- thumbnail.png" é a capa;',
     '- titulo.txt: título principal (1ª linha) e alternativas para teste A/B;',
     '- descricao.txt: cole na descrição (já tem os capítulos);',
+    '- post-comunidade.txt + post-comunidade.png: post da aba Comunidade/Posts do canal para divulgar o vídeo (cole o link do vídeo onde indicado; a enquete é opcional);',
     tags.length ? '- tags.txt: cole no campo de tags (separadas por vírgula);' : '',
     chapters.length ? '- capitulos.txt: os capítulos com os tempos;' : '',
     products.length ? '- produtos.txt: os produtos/afiliados por capítulo ( cole os links na descrição );' : '',
     '- legendas.srt (se houver): envie como legenda do vídeo.',
   ].filter((l, i, a) => l !== '' || a[i - 1] !== '').join('\r\n') + '\r\n';
   return out;
+}
+
+/** Post da comunidade do YouTube (out/post-comunidade.*) na pasta publicar: texto com o link (se o vídeo já subiu) e a imagem 1:1. */
+export function copyCommunityPost(projectDir: string, dir: string): string[] {
+  const post = readCommunityPost(projectDir);
+  if (!post) return [];
+  const files: string[] = [];
+  let link: string | undefined;
+  try { link = readPublish(projectDir).find((r) => r.platform === 'youtube' && r.url)?.url ?? undefined; } catch { /* sem publicação */ }
+  const txt = path.join(dir, 'post-comunidade.txt');
+  fs.writeFileSync(txt, '﻿' + postText(post, link).replace(/\r?\n/g, '\r\n'), 'utf8'); files.push(txt);
+  const img = path.join(projectDir, 'out', POST_IMAGE);
+  if (post.image && fs.existsSync(img)) { const t = path.join(dir, POST_IMAGE); fs.copyFileSync(img, t); files.push(t); }
+  return files;
 }
 
 /** Monta (ou atualiza) out/publicar. Devolve a pasta, ou undefined se ainda não existe final.mp4. */
@@ -171,5 +188,6 @@ export function writePublishKit(projectDir: string, p: Project, durationSec?: nu
   const comp = (p as Project & { musicCompilation?: { tracks: Array<{ title: string; start: number }> } }).musicCompilation;
   if (comp?.tracks?.length && !/^\s*0?0:00\b/m.test(meta2.description ?? '')) meta2 = { ...meta2, description: `${(meta2.description ?? p.idea).trim()}\n\nFaixas:\n${chapterLines(comp.tracks).join('\n')}` };
   for (const [name, text] of Object.entries(publishTexts(p, meta2, durationSec, sc.map((x) => ({ ...x, seconds: x.seconds * k }))))) { const f = path.join(dir, name); fs.writeFileSync(f, '﻿' + text, 'utf8'); files.push(f); }
+  files.push(...copyCommunityPost(projectDir, dir));
   return { dir, video, files };
 }

@@ -146,6 +146,7 @@ interface Forge {
   exportEditor(id: string, target: 'davinci' | 'capcut' | 'premiere'): Promise<{ dir: string; main: string; notes: string[] }>;
   watermarkPick(id: string): Promise<string | null>;
   publishKit(id: string): Promise<{ dir: string; video: string; files: string[] }>;
+  communityPost(id: string): Promise<{ post?: { text: string; image?: string; language: string }; dir?: string }>;
   rewriteScenes(id: string, o: unknown): Promise<{ project: Project; result: { summary: string } }>;
   visualPrompt(id: string, o: unknown): Promise<{ project: Project }>;
   regenerate(id: string, o: unknown): Promise<{ project: Project }>;
@@ -4805,6 +4806,7 @@ function renderEditor(keepScroll = false) {
       }) }, '🎬 Renderizar final') : null,
       media.final ? h('button', { id: 'btn-thumb-studio', title: 'Estúdio de thumbnail: layout visual, texto, cores, quadro do vídeo e foco, com prévia ao vivo', onclick: () => void openThumbStudio({ forge: xapi() as never, toast, guard }, p, () => void guard(async () => { media = await forge.projectMedia(p.id); renderEditor(true); })) }, '🎨 Thumbnail') : null,
       media.final ? h('button', { id: 'btn-publish', title: 'Abre a pasta out/publicar: o vídeo com o título sugestivo, a thumbnail, titulo.txt, descricao.txt (com capítulos), tags.txt e legendas — pronto para subir', onclick: () => void guard(async () => { const k = await forge.publishKit(p.id); toast(`Pronto para publicar: ${k.files.length} arquivos em out/publicar`); }) }, '📦 Publicar') : null,
+      media.final ? h('button', { id: 'btn-community-post', title: 'Post da aba Comunidade/Posts do YouTube para divulgar o vídeo: texto na língua do projeto (gancho, pergunta, link e hashtags) + imagem quadrada 1:1. Refaz e grava em out/publicar (post-comunidade.txt e .png)', onclick: (ev) => void guard(async () => { const b = ev.currentTarget as HTMLButtonElement; b.disabled = true; b.textContent = '📣 Gerando…'; try { const r = await forge.communityPost(p.id); toast(r.post ? `Post da comunidade pronto (${r.post.language}${r.post.image ? ', com imagem' : ''}) em out/publicar` : 'Post não gerado'); } finally { b.disabled = false; b.textContent = '📣 Post'; } }) }, '📣 Post') : null,
       media.final ? h('button', { id: 'btn-youtube', title: 'Enviar o vídeo final ao YouTube como NÃO LISTADO, com título, descrição e thumbnail do SEO (conta Google das Automações)', onclick: () => void openUploadDialog(p) }, '⬆ YouTube') : null,
       runningIds.has(p.id)
         ? h('button', { class: 'danger', id: 'btn-stop', title: 'Parar agora — o que já foi gerado fica salvo e pode ser retomado', onclick: () => void guard(async () => { await forge.cancel(p.id); toast('Parando… o que já foi gerado fica salvo'); }) }, '⏹ Parar')

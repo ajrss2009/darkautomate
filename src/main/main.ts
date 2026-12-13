@@ -40,6 +40,7 @@ import { cookieArgs, downloadVideo, ensureYtDlp, setCookieProvider } from './you
 import { bindingLabel } from '../shared/types';
 import { runRoute } from './engine';
 import { createExecutors, uploadProjectToYouTube } from './executors';
+import { communityPostStale, generateCommunityPost, readCommunityPost } from './community-post';
 import { Wan2gpClient, wan2gpKind } from './wan2gp';
 import { ensureWanServer, setWanDirector, showrunnerUp, wanServer } from './showrunner';
 import { ensureFirstFrame, recordRun } from './production';
@@ -1371,9 +1372,30 @@ async function autoFixAfterReview(id: string): Promise<void> {
   await startRun(id, { stepIds: fin }, true);
 }
 
-async function publishKit(id: string) {
+/* post da comunidade do YouTube (texto na língua do projeto + imagem 1:1): uma geração por projeto de cada vez */
+const postRuns = new Map<string, Promise<unknown>>();
+async function makeCommunityPost(id: string, force = false): Promise<void> {
+  const dir = projectDirOf(settings, id);
+  if (!fs.existsSync(path.join(dir, 'out', 'final.mp4'))) throw new Error('ainda não há vídeo final (out/final.mp4): renderize o final primeiro');
+  if (!force && !communityPostStale(dir)) return;
+  const busy = postRuns.get(id);
+  if (busy) { await busy; return; }
+  const job = (async () => {
+    const p = ops.readProject(settings, id), final = path.join(dir, 'out', 'final.mp4');
+    const secs = await ff.duration(settings.ffprobe, final).catch(() => 0);
+    const executors = createExecutors({ workflowsDir: workflowsDir(), toolsDir: toolsDir(), renderHtml, snapHtml, kitRender: { host: kitHost, frames: renderKitFrames } });
+    await generateCommunityPost({ settings, executors, projectDir: dir, project: p, durationSec: secs || undefined, log: (line) => send({ t: 'log', projectId: id, line } as EngineEvent) });
+  })();
+  postRuns.set(id, job);
+  try { await job; } finally { postRuns.delete(id); }
+}
+
+async function publishKit(id: string, withPost = true) {
   const dir = projectDirOf(settings, id), final = path.join(dir, 'out', 'final.mp4');
   const secs = fs.existsSync(final) ? await ff.duration(settings.ffprobe, final).catch(() => 0) : 0;
+  if (withPost && fs.existsSync(final) && communityPostStale(dir)) {
+    try { await makeCommunityPost(id); } catch (e) { send({ t: 'log', projectId: id, line: `aviso: post da comunidade não gerado (${(e as Error).message.slice(0, 160)})` } as EngineEvent); }
+  }
   const r = writePublishKit(dir, ops.readProject(settings, id), secs || undefined);
   if (r) send({ t: 'log', projectId: id, line: `📦 pronto para publicar: ${path.relative(dir, r.video)} + thumbnail, título, descrição e tags (out/publicar)` } as EngineEvent);
   return r;
@@ -3535,6 +3557,13 @@ function registerIpc() {
     const r = await renderThumb({ settings, snap: snapHtml, projectDir: dir, project: p, design, out });
     if (fs.existsSync(path.join(dir, 'out', 'publicar'))) await publishKit(id).catch(() => undefined);   // a pasta de publicação leva a capa nova
     return r;
+  });
+  /** Post da comunidade do YouTube: refaz texto e imagem e atualiza out/publicar */
+  h('project:community-post', async (id: string) => {
+    await makeCommunityPost(id, true);
+    const r = await publishKit(id, false);
+    const dir = projectDirOf(settings, id);
+    return { post: readCommunityPost(dir), dir: r?.dir };
   });
   h('project:publish-kit', async (id: string) => {
     const r = await publishKit(id);

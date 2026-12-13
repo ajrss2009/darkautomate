@@ -276,3 +276,19 @@ main().catch((e) => { console.error(e); process.exit(1); });
   assert.deepEqual(preferComfyMusic({ kind: 'music' }, [wan, code]), [yue, wan, code]);
   assert.deepEqual(preferComfyMusic({ kind: 'video' } as never, [wan, yue]), [wan, yue], 'outras etapas intocadas');
 }
+
+/* rota com bíblia e quadros mas sem library-refs: insere "refs" depois da bíblia, com os geradores dos quadros */
+{
+  const { withRefsStep } = require('../main/engine') as typeof import('../main/engine');
+  const st = (id: string, kind: string, bindings: unknown[], dependsOn: string[] = []) => ({ id, kind, enabled: true, dependsOn, bindings, scope: 'project', params: {} });
+  const route = { steps: [st('script', 'script', [{ type: 'harness' }]), st('bible', 'asset_design', [{ type: 'harness' }], ['script']), st('sets', 'asset_design', [{ type: 'harness' }], ['script']),
+    st('scene_plan', 'scene_plan', [{ type: 'harness' }], ['bible']), st('image', 'image', [{ type: 'comfyui', workflow: 'z-image-movie-50s.json' }, { type: 'flow' }, { type: 'builtin', tool: 'x' }], ['scene_plan'])] } as never as { steps: import('../shared/types').RouteStep[] };
+  const r = withRefsStep(route);
+  assert.deepEqual(r.steps.map((s) => s.id), ['script', 'bible', 'sets', 'refs', 'scene_plan', 'image']);
+  const refs = r.steps[3]!;
+  assert.deepEqual(refs.dependsOn, ['bible', 'sets']);
+  assert.deepEqual((refs.params as { imageBindings: Array<{ type: string }> }).imageBindings.map((b) => b.type), ['comfyui', 'flow']);
+  assert.equal(withRefsStep(r), r, 'já tem refs: não mexe');
+  const noBible = { steps: route.steps.filter((s) => s.id !== 'bible') };
+  assert.equal(withRefsStep(noBible), noBible, 'sem bíblia: não mexe');
+}
