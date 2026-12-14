@@ -313,5 +313,27 @@ export function normalizeShots(raw: unknown): H3Shot[] | undefined {
       transition: str(o.transition, 40),
     } as H3Shot;
   }).filter((s) => s.action || s.line || s.framing);
-  return out.length ? out.slice(0, 12) : undefined;
+  return out.length ? fuseEmptyDialogue(out.slice(0, 12)) : undefined;
+}
+
+/**
+ * QUADRINHO SÓ DE CENÁRIO COM BALÕES (webtoon: a janela vazia e as falas de quem está fora do quadro): copiado ao pé da letra,
+ * o clipe inteiro era cortina com vozes em off (niji s05, "ficou um lixo"). Ao fundir os quadrinhos, o cenário vazio vira só
+ * a ABERTURA (1º plano, a 1ª fala por cima) e os planos seguintes mostram QUEM FALA, em cena, falando com o outro.
+ */
+export function fuseEmptyDialogue(shots: H3Shot[]): H3Shot[] {
+  const talkers = [...new Set(shots.filter((s) => s.speaker && s.line).map((s) => s.speaker!.trim()))];
+  if (!talkers.length || !shots.every((s) => emptyShot(s.action))) return shots;
+  const other = (sp: string) => talkers.find((n) => n.toUpperCase() !== sp.toUpperCase());
+  const onScreen = (s: H3Shot, sp: string): H3Shot => {
+    const o = other(sp);
+    return { ...s, framing: /close/i.test(s.framing ?? '') ? s.framing : 'medium two-shot', offscreen: undefined,
+      action: o ? `${sp} and ${o} stand close together in this same room, ${sp} speaking to ${o}, who listens.` : `${sp} stands in this same room, speaking.` };
+  };
+  /* um plano só: abre no cenário vazio e corta para quem fala aos 2 s */
+  if (shots.length === 1) {
+    const s = shots[0]!;
+    return [{ ...s, speaker: undefined, line: undefined, voice: undefined, offscreen: undefined }, onScreen({ ...s, t: Math.max(2, s.t ?? 0) }, s.speaker!.trim())];
+  }
+  return shots.map((s, i) => (i === 0 || !s.speaker || !s.line ? s : onScreen(s, s.speaker.trim())));
 }

@@ -295,3 +295,19 @@ console.log('drama-extras tests: OK');
   assert.ok(!/same place: the same walls/.test(one));
   console.log('ok   plano vazio sem olhar; corte mantém o mesmo lugar');
 }
+
+/* quadrinho só de cenário com balões: o vazio vira abertura e quem fala aparece em cena (niji s05) */
+{
+  const { normalizeShots } = require('../main/h3-ref2v') as typeof import('../main/h3-ref2v');
+  const two = normalizeShots([
+    { t: 0, framing: 'wide shot', action: 'Empty frame with no people: tall window.', speaker: 'ELENA', line: 'Eu sou a condessa?', offscreen: true },
+    { t: 2.5, framing: 'medium shot', action: 'Empty frame with no people: closer view of the curtains.', speaker: 'ARTHUR', line: 'São seus.', offscreen: true },
+  ])!;
+  assert.ok(/Empty frame/.test(two[0]!.action!) && two[0]!.line, 'abertura mantém o cenário e a 1ª fala');
+  assert.ok(/ARTHUR and ELENA stand close together/.test(two[1]!.action!) && !two[1]!.offscreen && two[1]!.line === 'São seus.', JSON.stringify(two[1]));
+  const one = normalizeShots([{ t: 0, framing: 'wide shot', action: 'Empty room, no people.', speaker: 'ELENA', line: 'Olá.', offscreen: true }])!;
+  assert.ok(one.length === 2 && !one[0]!.line && one[1]!.t === 2 && one[1]!.line === 'Olá.' && /ELENA stands/.test(one[1]!.action!), JSON.stringify(one));
+  const mixed = normalizeShots([{ t: 0, action: 'Empty frame with no people: window.' }, { t: 2, action: 'ELENA walks in', speaker: 'ELENA', line: 'Oi.' }])!;
+  assert.ok(/^Empty frame/.test(mixed[0]!.action!) && mixed[1]!.action === 'ELENA walks in');
+  console.log('ok   quadrinho vazio com balões: abertura + quem fala em cena');
+}

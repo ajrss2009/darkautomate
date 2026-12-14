@@ -526,8 +526,8 @@ export function ref2vPictures(s: Settings, p: Project, projectDir: string, scene
   else if (pf) pf = descreenPanel(s, panelCrop(s, pf, scene.panelNote));
   /* quadro de GIBI num vídeo REALISTA: nítido, o H3 copiava os traços — chuva em riscos, balões, árvore e gente desenhada
      coladas na cena (Quatro Dedos, s160–s164). Vai um GUIA DESFOCADO como no remix: posição, tamanho, ângulo e cor de cada figura. */
-  /* todos os planos vazios: o quadro do storyboard tem gente e o H3 a colocava no cenário vazio (niji s05) */
-  if (pf && (scene.shots ?? []).length && (scene.shots ?? []).every((x) => emptyShot(x.action))) pf = undefined;
+  /* algum plano vazio (insert/abertura): o quadro do storyboard vale para um plano só e puxava o clipe inteiro para ele (niji s05) */
+  if (pf && (scene.shots ?? []).length && (scene.shots ?? []).some((x) => emptyShot(x.action))) pf = undefined;
   let comic = false;
   if (pf && !isOrig && liveActionStory(p)) { const g = comicGuide(s, pf); if (g) { pf = g; comic = true; } }
   if (pf && files.length < 9) { pictures.push({ role: 'panel', name: scene.panelNote ?? 'panel', retention: isOrig || comic ? 'weak_reference' : 'partially_preserved', ...(isOrig ? { note: 'original-frame' } : comic ? { note: 'comic-guide' } : {}) }); files.push(pf); }
