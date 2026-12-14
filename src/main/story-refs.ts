@@ -286,6 +286,16 @@ export function headCrop(s: Pick<Settings, 'ffmpeg'>, projectDir: string, file: 
   } catch { return undefined; }
 }
 
+/** O vídeo ORIGINAL do remix mostra PESSOAS (pela análise dos quadros)? Bichos no original (gatos, cães…) → false. */
+export function originalHasPeople(projectDir: string): boolean {
+  let a = '';
+  try { a = fs.readFileSync(path.join(projectDir, 'reference', 'analysis.md'), 'utf8'); } catch { return true; }
+  const n = (re: RegExp) => (a.match(re) ?? []).length;
+  const people = n(/\b(person|people|man|men|woman|women|boy|girl|child|kid|actor|actress|pessoas?|homens?|mulher(?:es)?|menin[oa]s?|crianças?)\b/gi);
+  const animals = n(/\b(cats?|kittens?|dogs?|puppy|puppies|animals?|gat[oa]s?|cachorr[oa]s?|bichos?|coelhos?|rabbits?|birds?|pássaros?)\b/gi);
+  return people > animals;
+}
+
 /** O pedido troca personagens/cenário do gibi ("troque X por Y", "no lugar de", "substitua")? */
 export function comicSwap(p: Pick<Project, 'idea'>): boolean {
   return /\b(troque|trocar|troca|substitua|substituir|substitui|no lugar d[eoa]s?|em vez d[eoa]s?|swap|replace)\b/i.test(p.idea ?? '');
@@ -560,7 +570,8 @@ export function ref2vPictures(s: Settings, p: Project, projectDir: string, scene
   }
   let pf = panelFile(p, projectDir, scene);
   /* quadro do ORIGINAL com pessoas + elenco de OUTRA espécie (gatos…): o H3 copiava mão/corpo humano e colava a cabeça do bicho — sem ele */
-  if (pf && /[\\/]targets[\\/]p\d+\.jpg$/i.test(pf) && cast.some((ch) => isRealAnimal(ch.look) || lookSpecies(ch.look) !== 'human')) pf = undefined;
+  /* …mas se o ORIGINAL já é de bichos (gatos → gatos), o quadro dele fica: é o que dá o MESMO enquadramento (gatos-sapecas, 14/12) */
+  if (pf && /[\\/]targets[\\/]p\d+\.jpg$/i.test(pf) && cast.some((ch) => isRealAnimal(ch.look) || lookSpecies(ch.look) !== 'human') && originalHasPeople(projectDir)) pf = undefined;
   /* página inteira da HQ (várias vinhetas, balões): só guia o roteiro/plano — no vídeo virava clones, flocos e balões */
   /* página da HQ como guia de composição VOLTA: no The Boss (05/12) ela ia junto e o resultado ficou bom */
   /* quadro do ORIGINAL nítido: com 3 pessoas o H3 copiou os ROSTOS das atrizes do original em vez das folhas do elenco

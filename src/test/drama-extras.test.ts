@@ -440,3 +440,15 @@ console.log('drama-extras tests: OK');
   assert.ok(/^# Netscape HTTP Cookie File\n#HttpOnly_\.instagram\.com\tTRUE\t\/\tTRUE\t1900000000\tsessionid\tv\n$/.test(txt), txt);
   console.log('ok   link de rede social: login das contas só se o download falhar');
 }
+
+/* remix gatos → gatos: o quadro do original fica (mesmo enquadramento); pessoas → gatos: sai */
+{
+  const { originalHasPeople } = require('../main/story-refs') as typeof import('../main/story-refs');
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'orig-')); fs.mkdirSync(path.join(d, 'reference'));
+  fs.writeFileSync(path.join(d, 'reference', 'analysis.md'), 'An orange tabby cat sits; a smaller grey cat stands. The cat holds a jar. human-like pose.');
+  assert.ok(!originalHasPeople(d));
+  fs.writeFileSync(path.join(d, 'reference', 'analysis.md'), 'A woman sits at the desk; a man stands beside her holding a cat.');
+  assert.ok(originalHasPeople(d));
+  fs.rmSync(d, { recursive: true, force: true });
+  console.log('ok   remix com bichos no original: quadro do original como guia de enquadramento');
+}
