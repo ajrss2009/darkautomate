@@ -17,6 +17,9 @@ export interface GuruModel { id: string; byte: string; name: string; durations: 
 export const GURU_MODELS: Record<string, GuruModel> = {
   'seedance-2-5': { id: 'byte-seedance-2-5', byte: 'seedance-2-5', name: 'Seedance 2.5', durations: [5, 10, 15] },
 };
+/** Modelo de IMAGEM padrão (PixVerse · Nano Banana 2.1, até 14 referências, 0 créditos) — outro: binding.model = id do Guru Studio */
+export const GURU_IMAGE_DEFAULT = 'pv-gemini-nano-banana-2.1';
+export const GURU_IMAGE_MAX_REFS = 9;
 
 export interface GuruJob {
   port: number;
@@ -26,6 +29,10 @@ export interface GuruJob {
   seconds?: number;
   model?: string;
   audio?: boolean;
+  /** 'image' = imagem (modelo de imagem do Guru Studio); padrão vídeo */
+  media?: 'video' | 'image';
+  /** id do modelo no Guru Studio (ex.: 'pv-gemini-nano-banana-2.1'); vídeo: chave de GURU_MODELS */
+  modelId?: string;
   dest: string;
   log: (l: string) => void;
   signal?: AbortSignal;
@@ -86,7 +93,9 @@ const LIST = `fetch('/api/solicitacoes?limit=30', { cache: 'no-store' }).then((r
 
 /** Gera um vídeo no Guru Studio e grava em job.dest. */
 export async function guruGenerate(job: GuruJob): Promise<string> {
+  const image = job.media === 'image';
   const m = GURU_MODELS[job.model ?? 'seedance-2-5'] ?? GURU_MODELS['seedance-2-5']!;
+  const modelId = image ? (job.modelId || GURU_IMAGE_DEFAULT) : (job.modelId || m.id);
   const seconds = guruSeconds(job.seconds, m);
   const aspect = guruAspect(job.aspect);
   const prompt = guruPrompt(job.prompt);
@@ -105,8 +114,8 @@ export async function guruGenerate(job: GuruJob): Promise<string> {
     }
     const lim = await evalIn<{ success?: boolean; guru_studio_video?: { remaining?: number; limit?: number } }>(cdp, session, `fetch('/api/solicitacoes/daily-limits', { cache: 'no-store' }).then((r) => r.ok ? r.json() : { success: false })`);
     if (!lim?.success) throw new Error('a conta não está logada no Guru Studio: em Automações, use "Abrir Guru Studio" e faça o login');
-    const q = lim.guru_studio_video;
-    if (q && typeof q.remaining === 'number' && q.remaining <= 0) throw new Error(`Guru Studio: limite diário de vídeos atingido (${q.limit}) — renova às 00:00 de Brasília`);
+    const q = (lim as Record<string, { remaining?: number; limit?: number } | undefined>)[image ? 'guru_studio_image' : 'guru_studio_video'];
+    if (q && typeof q.remaining === 'number' && q.remaining <= 0) throw new Error(`Guru Studio: limite diário de ${image ? 'imagens' : 'vídeos'} atingido (${q.limit}) — renova às 00:00 de Brasília`);
 
     /* a página só aceita um pedido em geração por vez: espera o anterior terminar */
     const t0 = Date.now();
@@ -120,7 +129,7 @@ export async function guruGenerate(job: GuruJob): Promise<string> {
 
     /* referências: mesma rota de envio da página (assinatura + PUT), com a alternativa por data URL */
     const urls: string[] = [];
-    for (const f of job.images.slice(0, GURU_MAX_REFS)) {
+    for (const f of job.images.slice(0, image ? GURU_IMAGE_MAX_REFS : GURU_MAX_REFS)) {
       const b64 = fs.readFileSync(f).toString('base64');
       const ext = path.extname(f).slice(1).toLowerCase();
       const type = ext === 'png' ? 'image/png' : ext === 'webp' ? 'image/webp' : 'image/jpeg';
@@ -147,11 +156,31 @@ export async function guruGenerate(job: GuruJob): Promise<string> {
     if (urls.length) job.log(`Guru Studio: ${urls.length} referência(s) enviada(s)`);
 
     const before = new Set((await evalIn<Sol[]>(cdp, session, LIST)).map((s) => s.id));
-    const payload = guruPayload(prompt, urls, m, aspect, seconds, job.audio !== false);
+    /* o pedido é montado pela PRÓPRIA página (cada modelo tem campos próprios), com o modelo, as referências, a proporção e a duração;
+       sem o montador da página (mudou), vai o formato conhecido do Byte */
+    const built = await evalIn<Record<string, unknown> | null>(cdp, session, `(() => {
+      try {
+        if (typeof buildRequestPayload !== 'function' || typeof getModelById !== 'function' || !getModelById(${JSON.stringify(modelId)})) return null;
+        const inp = document.getElementById('studioPromptInput'); const old = { id: selectedModelId, v: inp.value, slots: Object.assign({}, refSlots), mode: typeof refMode !== 'undefined' ? refMode : undefined };
+        selectedModelId = ${JSON.stringify(modelId)}; inp.value = 'x';
+        for (const k of Object.keys(refSlots)) refSlots[k] = null;
+        ${JSON.stringify(urls)}.forEach((u, i) => { refSlots['elemento' + (i + 1)] = u; });
+        if (typeof refMode !== 'undefined') refMode = 'elements';
+        const p = buildRequestPayload();
+        selectedModelId = old.id; inp.value = old.v; for (const k of Object.keys(refSlots)) refSlots[k] = old.slots[k] ?? null; if (old.mode !== undefined) refMode = old.mode;
+        return p;
+      } catch (e) { return null; }
+    })()`).catch(() => null);
+    const payload = built ?? guruPayload(prompt, urls, m, aspect, seconds, job.audio !== false);
+    payload['prompt'] = prompt;
+    const cfg = (payload['configuracoes'] ??= {}) as Record<string, unknown>;
+    cfg['aspect_ratio'] = aspect;
+    if (!image) { cfg['duration'] = seconds; cfg['motion_has_audio'] = job.audio !== false; }
+    if (built) job.log(`Guru Studio: pedido montado pela página (${String(cfg['studio_model_name'] ?? modelId)})`);
     const sent = await evalIn<{ ok: boolean; status: number; data: Record<string, unknown> }>(cdp, session, `fetch('/api/solicitacoes', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: ${JSON.stringify(JSON.stringify(payload))} }).then(async (r) => ({ ok: r.ok, status: r.status, data: await r.json().catch(() => ({})) }))`);
     if (!sent.ok || sent.data['success'] === false) throw new Error(`Guru Studio recusou o pedido (${sent.status}): ${String(sent.data['error'] ?? sent.data['message'] ?? '').slice(0, 200)}`);
     const sentId = Number((sent.data['solicitacao'] as { id?: number } | undefined)?.id ?? sent.data['id']) || undefined;
-    job.log(`Guru Studio: pedido enviado (${m.name}, ${aspect}, ${seconds} s, ${prompt.length} caracteres${sentId ? `, #${sentId}` : ''}) — gerando…`);
+    job.log(`Guru Studio: pedido enviado (${String(cfg['studio_model_name'] ?? m.name)}, ${aspect}${image ? '' : `, ${seconds} s`}, ${prompt.length} caracteres${sentId ? `, #${sentId}` : ''}) — gerando…`);
 
     /* acompanha o histórico até o clipe ficar pronto */
     const deadline = Date.now() + (job.timeoutMs ?? 30 * 60_000);
@@ -171,10 +200,10 @@ export async function guruGenerate(job: GuruJob): Promise<string> {
     const data = await evalIn<string>(cdp, session, `fetch(${JSON.stringify(mine.resultado_url)}).then((r) => { if (!r.ok) throw new Error('download ' + r.status); return r.arrayBuffer(); }).then((buf) => {
       const u8 = new Uint8Array(buf); let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); })`, 300_000);
     const buf = Buffer.from(data, 'base64');
-    if (buf.length < 10_000) throw new Error('Guru Studio: o arquivo baixado veio vazio');
+    if (buf.length < (image ? 2000 : 10_000)) throw new Error('Guru Studio: o arquivo baixado veio vazio');
     fs.mkdirSync(path.dirname(job.dest), { recursive: true });
     fs.writeFileSync(job.dest, buf);
-    job.log(`Guru Studio: clipe #${mine.id} baixado (${(buf.length / 1e6).toFixed(1)} MB)`);
+    job.log(`Guru Studio: ${image ? 'imagem' : 'clipe'} #${mine.id} baixado (${(buf.length / 1e6).toFixed(1)} MB)`);
     return job.dest;
   } finally {
     cdp.close();

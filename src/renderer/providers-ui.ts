@@ -147,7 +147,8 @@ export function bindingArt(b: Binding): { icon: string; title: string; sub: stri
     case 'builtin': return b.tool === 'media-folder'
       ? { icon: '📁', title: 'Pasta / banco de mídia', sub: b.bank ? (bankNames.get(b.bank) ?? b.bank) : 'todas as pastas, sem repetir', where: 'seus arquivos' }
       : { icon: '🧰', title: 'Ferramenta do app', sub: b.tool, where: 'local' };
-    case 'flow': if (b.site === 'guru') return { icon: '🎬', title: 'Guru Studio · Seedance 2.5', sub: `${b.seconds ?? 10} s · até 9 referências${b.account ? ` · conta ${b.account}` : ''}`, where: 'HubGuru (navegador da conta)' };
+    case 'flow': if (b.site === 'guru') return b.seconds ? { icon: '🎬', title: 'Guru Studio · Seedance 2.5', sub: `${b.seconds} s · até 9 referências${b.account ? ` · conta ${b.account}` : ''}`, where: 'HubGuru (navegador da conta)' }
+        : { icon: '🎬', title: 'Guru Studio · imagem', sub: `${b.model || 'Nano Banana 2.1'}${b.account ? ` · conta ${b.account}` : ''}`, where: 'HubGuru (navegador da conta)' };
       return { icon: '🌊', title: 'Google Flow', sub: b.account ? `conta ${b.account}` : 'primeira conta com login', where: 'sua conta Google' };
     default: return { icon: '✋', title: 'Manual', sub: 'você fornece o arquivo', where: '—' };
   }
@@ -188,9 +189,10 @@ function optionsFor(cat: ExecutorCategory, catalog: Catalog): Binding[] {
     out.push({ type: 'flow' });
     for (const a of catalog.flowAccounts ?? []) out.push({ type: 'flow', account: a.id });
   }
-  if (cat === 'video') {   // Guru Studio (HubGuru · Byte Seedance 2.5) pelo navegador da conta de Automações
-    out.push({ type: 'flow', site: 'guru', seconds: 10 });
-    for (const a of catalog.flowAccounts ?? []) out.push({ type: 'flow', site: 'guru', seconds: 10, account: a.id });
+  if (cat === 'video' || cat === 'image') {   // Guru Studio (HubGuru) pelo navegador da conta de Automações: vídeo Byte Seedance 2.5, imagem Nano Banana 2.1
+    const vid = cat === 'video' ? { seconds: 10 } : {};
+    out.push({ type: 'flow', site: 'guru', ...vid });
+    for (const a of catalog.flowAccounts ?? []) out.push({ type: 'flow', site: 'guru', ...vid, account: a.id });
   }
   for (const a of catalog.apis.filter((x) => x.categories.includes(API_CAT[cat]))) {
     const models = apiModels(a, cat);

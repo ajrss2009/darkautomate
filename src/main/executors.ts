@@ -21,7 +21,7 @@ import { runShowrunner, showrunnerKind } from './showrunner';
 import * as prov from './providers';
 import * as ff from './ffmpeg';
 import { clipDefectScore, judgeClipWith } from './vision';
-import { guruGenerate, guruPrompt, GURU_MAX_PROMPT, GURU_MAX_REFS, GURU_MODELS } from './guru';
+import { guruGenerate, guruPrompt, GURU_IMAGE_DEFAULT, GURU_MAX_PROMPT, GURU_MAX_REFS, GURU_MODELS } from './guru';
 import { graphFamily, injectModelLora, projectPeriod } from '../shared/period-style';
 import { spawn } from 'node:child_process';
 import { decodeMono, hexColor, isAppVisualizer, visualizerBox, writeVisualizer } from './visualizer';
@@ -1890,7 +1890,9 @@ const flowExec = (o: ExecutorOptions): Executor => {
 const guruLocks = new Map<string, Promise<void>>();
 async function guruExec(c: ExecContext): Promise<ExecResult> {
   const b = c.binding as FlowBinding;
-  if (c.step.kind !== 'video' || !c.scene) throw new Error('o Guru Studio gera o vídeo das cenas (etapa de vídeo)');
+  const k = c.step.kind;
+  if (k !== 'video' && k !== 'image' && k !== 'thumbnail') throw new Error(`o Guru Studio gera imagem ou vídeo (etapa "${k}" não suportada)`);
+  if (k === 'video' && !c.scene) throw new Error('o Guru Studio gera o vídeo das cenas (etapa de vídeo)');
   const acc = flowAccount(c.settings, c.project.flowAccount || b.account);
   const prev = guruLocks.get(acc.id) ?? Promise.resolve();
   let release!: () => void;
@@ -1898,22 +1900,33 @@ async function guruExec(c: ExecContext): Promise<ExecResult> {
   guruLocks.set(acc.id, prev.then(() => mine));
   await prev.catch(() => {});
   try {
+    /* IMAGEM (cena ou thumbnail): o prompt visual da cena e os retratos de quem aparece, como no Google Flow */
+    if (k !== 'video') {
+      const prompt = guruPrompt(k === 'thumbnail' ? thumbnailPrompt(c) : visualPrompt(c));
+      const imgs = c.scene ? charactersInScene(c.projectDir, c.scene, 4).map((ch) => characterPhoto(c.project, c.projectDir, ch.name) ?? portraitFile(c.projectDir, ch.name)).filter((f): f is string => !!f && fs.existsSync(f)) : [];
+      saveScenePrompt(c, prompt, `Guru Studio ${b.model || GURU_IMAGE_DEFAULT}`);
+      const port = await ensureFlowBrowser(c.settings, acc.id, c.log);
+      const dest = primaryFile(k, c);
+      await guruGenerate({ port, prompt, images: imgs, aspect: c.project.aspect ?? '16:9', media: 'image', modelId: b.model, dest, log: c.log, signal: c.signal });
+      return { files: [dest] };
+    }
+    const scene = c.scene!;
     const seconds = b.seconds ?? 10;
     let prompt: string; let images: string[] = [];
-    if (c.scene.shots?.length) {
-      const body = nameTheBody(c.project, c.projectDir, c.scene);
-      if (body) { c.scene.shots = body.shots; c.log(`o corpo da cena é ${body.name} (cenas vizinhas)`); }
-      const refs = ref2vPictures(c.settings, c.project, c.projectDir, c.scene);
+    if (scene.shots?.length) {
+      const body = nameTheBody(c.project, c.projectDir, scene);
+      if (body) { scene.shots = body.shots; c.log(`o corpo da cena é ${body.name} (cenas vizinhas)`); }
+      const refs = ref2vPictures(c.settings, c.project, c.projectDir, scene);
       const n = Math.min(refs.files.length, GURU_MAX_REFS);
       for (const [i, f0] of refs.files.slice(0, n).entries()) {
         images.push(refs.pictures[i]?.role === 'character' && !/--(?:folha(?:--frente|--costas)?|rosto)\.png$/i.test(f0) ? await singleViewOf(c.settings.ffmpeg, f0, path.join(c.projectDir, 'cache', 'ref-vista-unica'), c.log) : f0);
       }
-      prompt = buildRef2vPrompt({ durationSec: seconds, shots: c.scene.shots, style: storyStyle(c.project, { video: true }), setting: c.scene.setting, wardrobe: refs.wardrobe, ages: refs.ages,
-        soundscape: c.scene.soundscape, music: 'N/A', language: c.project.language, pictures: refs.pictures.slice(0, n), voices: [], identities: refs.identities });
-      c.log(`Guru Studio: ${c.scene.shots.length} plano(s), ${n} referência(s) (${refs.pictures.slice(0, n).map((p) => p.role === 'panel' ? 'painel' : p.name).join(', ') || 'nenhuma'})`);
+      prompt = buildRef2vPrompt({ durationSec: seconds, shots: scene.shots, style: storyStyle(c.project, { video: true }), setting: scene.setting, wardrobe: refs.wardrobe, ages: refs.ages,
+        soundscape: scene.soundscape, music: 'N/A', language: c.project.language, pictures: refs.pictures.slice(0, n), voices: [], identities: refs.identities });
+      c.log(`Guru Studio: ${scene.shots.length} plano(s), ${n} referência(s) (${refs.pictures.slice(0, n).map((p) => p.role === 'panel' ? 'painel' : p.name).join(', ') || 'nenhuma'})`);
     } else {
       prompt = visualPrompt(c);
-      images = charactersInScene(c.projectDir, c.scene, 4).map((ch) => characterPhoto(c.project, c.projectDir, ch.name) ?? portraitFile(c.projectDir, ch.name)).filter((f): f is string => !!f && fs.existsSync(f));
+      images = charactersInScene(c.projectDir, scene, 4).map((ch) => characterPhoto(c.project, c.projectDir, ch.name) ?? portraitFile(c.projectDir, ch.name)).filter((f): f is string => !!f && fs.existsSync(f));
     }
     const sent = guruPrompt(prompt);
     if (sent.length < prompt.replace(/\s+/g, ' ').trim().length) c.log(`Guru Studio: prompt de ${prompt.length} caracteres cortado em ${sent.length} (limite ${GURU_MAX_PROMPT})`);
