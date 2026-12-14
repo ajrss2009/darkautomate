@@ -407,7 +407,7 @@ export function h3ShotsRule(p: Pick<Project, 'attachments' | 'language'>): strin
     `"wardrobe" ({"NOME": "INGLÊS: roupa completa desta cena com cores e tecido, ex.: pale blue cotton hospital gown"} para cada personagem em quadro — FIGURINO: a roupa muda quando a história muda (outro dia, lugar ou ocasião: camisola de hospital, uniforme, roupa de sair, pijama, vestido de noiva) e repete IGUAL, com o mesmo texto, enquanto for a mesma situação), "setting" (INGLÊS, 1 frase: lugar, época, luz e paleta; a roupa de "wardrobe" segue SEMPRE a época da história — faroeste ou século XIX nunca tem terno moderno, blazer ou relógio de pulso), "soundscape" (INGLÊS, 1–2 frases de som ambiente, passos, tecido, respiração — sem fala), "music" ("N/A" ou INGLÊS: instrumentos e andamento), ` +
     `e "shots": [{"t": segundo em que o plano começa dentro da cena (0 no primeiro, sempre crescente), "framing": "extreme close-up|close-up|medium close-up|medium shot|two-shot|wide shot|extreme wide shot|insert" (NUNCA over-the-shoulder: o ombro/nuca em primeiro plano vira uma cópia do personagem), ` +
     `"camera": "INGLÊS: the camera holds a static shot | pushes in with small amplitude at slow speed | pulls back slowly | arcs around the subject | handheld", ` +
-    `"action": "INGLÊS, só o visual: NOME em MAIÚSCULAS, posição no quadro (left/right/foreground/background), gesto, olhar, expressão e a COR da roupa; diga quantas pessoas estão em quadro", ` +
+    `"action": "INGLÊS, só o visual: NOME em MAIÚSCULAS — TODO personagem do elenco SEMPRE pelo NOME, também morto, desacordado, de costas, ao longe ou só uma parte do corpo (ERNE's lifeless body, ELENA's hand), nunca the body, a man, the woman, the husband —, posição no quadro (left/right/foreground/background), gesto, olhar, expressão e a COR da roupa; diga quantas pessoas estão em quadro", ` +
     `"speaker": "NOME de quem fala neste plano (vazio se ninguém)", "line": "a fala em ${languageName(p.language)}", "offscreen": true quando quem fala não mostra a boca (de costas, longe, fora do quadro), "thought": true quando a fala é PENSAMENTO do personagem (voz interior: ele fica calado, boca fechada, olhar perdido — use em momentos de dúvida, segredo, plano ou sentimento que ele não diz em voz alta; no máximo 1 em cada 4 falas), "voice": "INGLÊS, só na 1ª fala do personagem: idade, gênero, tom, timbre, ritmo, sotaque brasileiro"}]. ` +
     `RITMO (medido em dramas com milhões de views): plano de diálogo de 2 a 4 s; insert/detalhe de 1 a 1,5 s; plano de situação de 3 a 6 s; nenhum plano acima de 6 s. ` +
     `UM plano por fala, com SÓ quem fala em quadro (close ou plano médio; plano/contraplano); DIÁLOGO DE VERDADE (ninguém fala para a câmera): EIXO FIXO na cena — o primeiro personagem fica à ESQUERDA e olha para a direita, o outro fica à DIREITA e olha para a esquerda; num plano de UMA pessoa a "action" diz o lado e o olhar sem citar o nome do outro (ex.: "in three-quarter profile facing right, talking to someone just off-screen right, eyes on them"); a cena de diálogo abre com um two-shot dos dois de perfil, frente a frente, conversando; ninguém olha para a lente. a resposta do outro personagem é um NOVO plano com corte. ` +
@@ -529,7 +529,7 @@ function visualPromptBody(c: ExecContext): string {
     const hit = characterSheet(c.projectDir).filter((ch) => ch.age && ch.name.split(/\s+/).some((w) => w.length > 2 && text.includes(w.toLowerCase())));
     return hit.length ? `AGES (declared before hair, face, body and outfit — keep them stable in every shot): ${hit.map((ch) => `${ch.name} is ${ch.age} years old`).join('; ')}. ` : '';
   })();
-  return [ageLine + (s?.visualIntent ?? c.project.idea), s?.notes, characterLock(c.projectDir, s?.visualIntent ?? ''), lib, styleVisual(c.project), c.project.videoStyle, pal && `color palette: ${pal}`,
+  return [ageLine + (s?.visualIntent ?? c.project.idea), s?.notes, characterLock(c.projectDir, sceneCastText(s)), sceneWardrobe(s), lib, styleVisual(c.project), c.project.videoStyle, pal && `color palette: ${pal}`,
     c.project.styleRef ? '' : vt?.stylePrompt, s?.camera ? `camera: ${s.camera}` : '',
     /* DIÁLOGO: todo gerador de vídeo (Flow/Veo, Wan2GP, ComfyUI, Snapgen, Seedance) recebe o olhar quando a cena tem fala entre personagens */
     c.step?.kind === 'video' ? dialogueGaze(c.project, s) : '']
@@ -583,6 +583,15 @@ export function characterSheet(projectDir: string): Array<{ name: string; look: 
     return (end < 0 ? rest : rest.slice(0, end)).map((l) => /^\s*[-*]\s*\*\*([^*]+)\*\*\s*[:—–-]\s*(.+)$/.exec(l)).filter((m): m is RegExpExecArray => !!m)
       .map((m) => { const look = m[2]!.trim(); const age = (look.match(/\b(\d{1,2})\s*(?:anos|years?(?:[- ]old)?)/i) || [])[1]; return { name: m[1]!.trim().replace(/:$/, ''), look, age }; });
   } catch { return []; }
+}
+/** Texto onde procurar quem está na cena: visual + planos (nomes que só aparecem nos planos também levam descrição). */
+export function sceneCastText(s?: Pick<Scene, 'visualIntent'> & { shots?: Array<{ action?: string; speaker?: string; offscreen?: boolean }> }): string {
+  return [s?.visualIntent ?? '', ...(s?.shots ?? []).map((x) => `${x.action ?? ''} ${x.speaker && !x.offscreen ? x.speaker : ''}`)].join(' ');
+}
+/** ROUPA DA CENA também na imagem/storyboard (antes só ia para o vídeo H3): cada personagem com o figurino desta cena. */
+export function sceneWardrobe(s?: { wardrobe?: Record<string, string> }): string {
+  const w = Object.entries(s?.wardrobe ?? {}).filter(([k, v]) => k.trim() && String(v).trim());
+  return w.length ? `WARDROBE in this scene (exactly this outfit): ${w.map(([k, v]) => `${k} wears ${String(v).trim().replace(/\.$/, '')}`).join('; ')}` : '';
 }
 export function characterLock(projectDir: string, visual: string): string {
   const low = visual.toLowerCase();
@@ -1330,6 +1339,8 @@ export function buildPromptMarked(c: ExecContext): string {
         `Se o trecho é de ÉPOCA/histórico, ponha a década e "archival" nos termos (ex.: "1930s factory workers archival", "1960s TV studio vintage"); se é espaço, termos como "NASA astronaut spacewalk" — os bancos são consultados por tema (antigo → Internet Archive primeiro; espaço → NASA; museu/natureza → Smithsonian). ` +
         `${mixed ? `Use SOMENTE e de forma equilibrada os tipos ${mixKinds(p)}. ` : ''}${availableKinds}` +
         (!isLyricVideo(p) && !isMusicClip(p) ? ` EMOÇÃO DA FALA (a voz segue): em toda cena com narração/fala ponha "emotion" = UM destes rótulos: neutro, alegre, triste, raiva, medo, surpresa, carinho, tenso, sussurro, empolgado, ironico, cansado, choro, decidido — e "delivery" = como dizer em até 12 palavras (ritmo, intensidade, pausas; ex.: "devagar, quase sem voz, pausa antes do nome"). Varie conforme a cena pede; narração informativa costuma ser neutro/empolgado. PENSAMENTO: se a fala da cena é o que o personagem PENSA e não diz (voz interior, boca fechada, olhar perdido), ponha "thought": true na cena (no máximo 1 cena em cada 4).${p.h3Speech ? ' A fala é gerada pelo MiniMax H3 junto com o vídeo: cada cena com fala até 15 s e a fala cabendo na duração; escreva "visualIntent" e "videoPrompt" em INGLÊS (o H3 pode FALAR qualquer texto em outro idioma que esteja fora da fala) e "delivery" curto.' : ''} ` : '') +
+        /* PERSONAGENS SEMPRE PELO NOME, em qualquer dramatização ou remix (com ou sem H3): sem nome não vai retrato nem descrição */
+        ((p.characters?.length || multi) ? ' PERSONAGENS SEMPRE PELO NOME: em visualIntent, videoPrompt e nos planos, todo personagem do elenco é citado pelo NOME, também morto, desacordado, de costas, ao longe ou só uma parte do corpo (ERNE\'s lifeless body, ELENA\'s hand), nunca "o corpo", "um homem", "a mulher", "o marido". ' : '') +
         (usesRef2vShots(p) ? h3ShotsRule(p) : '') + storyClipRule(p) +
         (multi && !usesRef2vShots(p) ? ` DIÁLOGO: cada cena tem UMA fala; "speaker" = nome do personagem que fala (o mesmo nome em todas as falas dele${p.cast?.length ? `; elenco: ${p.cast.map((m) => m.speaker).join(', ')}` : ''}); "narration" = só a fala, sem o nome. ` : '') +
         (timing ? ` LYRIC VIDEO: tempos dos versos da canção (out/lyrics-timing.json):\n${timing}\n${lyricSceneRule(p, sceneKinds)} ` : '') +

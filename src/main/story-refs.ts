@@ -17,7 +17,7 @@ import { characterSheet } from './prompts';
 import { attachmentPath, characterPhoto } from './attachments';
 import { portraitFile } from './cast';
 import type { RefPicture } from './h3-ref2v';
-import { emptyShot } from './h3-ref2v';
+import { emptyShot, BODY_WORDS, lifelessNames } from './h3-ref2v';
 import { projectPeriod } from '../shared/period-style';
 import * as os from 'node:os';
 import { spawnSync } from 'node:child_process';
@@ -248,6 +248,26 @@ export function comicGuide(s: Pick<Settings, 'ffmpeg'>, panel: string): string |
     try { spawnSync(resolveBin(s.ffmpeg), ['-y', '-v', 'error', '-i', panel, '-filter_complex', COMIC_GUIDE_FC, '-q:v', '4', g], { timeout: 20_000, windowsHide: true }); } catch { /* sem guia */ }
   }
   return fs.existsSync(g) ? g : undefined;
+}
+
+/**
+ * "O CORPO" SEM NOME: "eyes on the chest of the body" não levava retrato nenhum e o H3 inventou uma MULHER no altar
+ * (ressuscitei s16, o morto é o ERNE). Procura nas cenas vizinhas quem está morto/deitado imóvel e põe o nome no plano.
+ */
+export function nameTheBody(p: Pick<Project, 'scenes' | 'characters'>, projectDir: string, scene: Pick<Scene, 'id' | 'shots'>): { name: string; shots: NonNullable<Scene['shots']> } | undefined {
+  const shots = scene.shots ?? [];
+  if (!shots.some((s) => new RegExp(BODY_WORDS.source, 'i').test(s.action ?? ''))) return undefined;
+  const names = [...new Set([...characterSheet(projectDir).map((c) => c.name), ...(p.characters ?? []).filter((c) => !(c as { entity?: string }).entity).map((c) => c.name)].map((n) => n.trim().toUpperCase()).filter(Boolean))];
+  if (lifelessNames(shots.map((s) => s.action ?? ''), names).length) return undefined;   // já tem nome
+  const list = p.scenes ?? [];
+  const k = list.findIndex((x) => x.id === scene.id);
+  for (const d of [0, -1, 1, -2, 2, -3, 3, -4, 4, -5, 5, -6, 6]) {
+    const sc = list[k + d];
+    if (!sc) continue;
+    const hit = lifelessNames([sc.visualIntent ?? '', ...(sc.shots ?? []).map((s) => s.action ?? '')], names)[0];
+    if (hit) return { name: hit, shots: shots.map((s) => (s.action ? { ...s, action: s.action.replace(new RegExp(BODY_WORDS.source, 'gi'), `${hit}'s lifeless body`) } : s)) };
+  }
+  return undefined;
 }
 
 /** A história é filmada em live-action (estilo fotográfico, não desenho/anime/cartoon/3D)? */

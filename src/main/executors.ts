@@ -68,7 +68,7 @@ import { editParamsFromRef, ensureCutTimes } from './references';
 import { REMIX_SINGLE_PASS_MAX, linesIn, remixBlocks, remixTargets, remixWords, targetFrames, targetsText } from './remix-long';
 import { analysisMdPath, analysisPrompt, measureReference, measuresText, readAnalysis } from './remix-analysis';
 import { buildRef2vPrompt, distantShot } from './h3-ref2v';
-import { castInShots, cloneCharacterRef, libraryRefsTool, projectSeed, ref2vPictures, speechScore, storyStyle, voiceRefFile } from './story-refs';
+import { castInShots, cloneCharacterRef, libraryRefsTool, nameTheBody, projectSeed, ref2vPictures, speechScore, storyStyle, voiceRefFile } from './story-refs';
 import { singleViewOf } from './sheet-crop';
 import * as libChars from './characters';
 /* referências já salvas na Biblioteca nesta execução (cenas em paralelo não repetem a cópia) */
@@ -1145,6 +1145,11 @@ const comfyExec = (o: ExecutorOptions): Executor => async (c) => {
   if (c.step.kind === 'video' && c.scene && !c.scene.shots?.length && side.ref2vFull && (c.step.params as Record<string, unknown> | undefined)?.['refVideo']) {
     c.scene.shots = [{ t: 0, action: (c.scene.visualIntent || c.scene.title || '').trim() }];
     c.log('clone: a cena não tinha planos (shots) — a descrição da cena vira um plano único');
+  }
+  /* "o corpo" sem nome: vira o personagem morto das cenas vizinhas (retrato dele vai junto) */
+  if (c.step.kind === 'video' && c.scene?.shots?.length && side.ref2vFull) {
+    const body = nameTheBody(c.project, c.projectDir, c.scene);
+    if (body) { c.scene.shots = body.shots; c.log(`o corpo da cena é ${body.name} (cenas vizinhas) — vai o retrato de ${body.name}`); }
   }
   if (c.step.kind === 'video' && c.scene?.shots?.length && side.ref2vFull) {
     const rnode = Object.entries(graph as Record<string, { class_type?: string; inputs?: Record<string, unknown> }>).find(([, n]) => n?.class_type === 'MiniMaxH3ReferenceToVideo');

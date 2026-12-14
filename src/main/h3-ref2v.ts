@@ -154,6 +154,18 @@ export function gazeLine(speaker: string, castNames: string[], action: string): 
 export const EMPTY_SHOT = /\b(?:empty (?:frame|room|shot)|no (?:people|one|person|characters?) (?:in|on) (?:the )?(?:frame|shot|screen)|no people|nobody (?:in|on) (?:the )?(?:frame|shot)|unpopulated|quadro vazio|sem (?:ningu[eé]m|pessoas)|ningu[eé]m (?:em|no) (?:cena|quadro))\b/i;
 export const emptyShot = (action?: string): boolean => EMPTY_SHOT.test(action ?? '');
 
+/** "o corpo / o morto" sem nome no plano */
+export const BODY_WORDS = /\b(?:(?:the|his|her|a)\s+(?:dead\s+|lifeless\s+)?(?:body|corpse)|the dead (?:man|woman|husband|wife|boy|girl)|the deceased|o morto|a morta|o corpo|o cad[áa]ver)\b/gi;
+const esc = (v: string) => v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+/** Quem do elenco é um CORPO (morto, desacordado, deitado imóvel) nos planos? (função pura) */
+export function lifelessNames(actions: string[], names: string[]): string[] {
+  const text = actions.join(' ');
+  return names.filter((n) => {
+    const N = `(?<![\\p{L}\\p{N}_])${esc(n)}(?![\\p{L}\\p{N}_])`;
+    return new RegExp(`${N}'s (?:lifeless |dead )?(?:body|corpse)|(?:body|corpse) of ${N}|${N}[^.]{0,50}\\b(?:lies|lying|laid|lay)\\b[^.]{0,50}\\b(?:still|motionless|dead|lifeless|unconscious|on (?:the|a|an) (?:altar|bier|bed|table|slab)|in (?:the|a) coffin)`, 'iu').test(text);
+  });
+}
+
 const CUT_PHRASES = ['the camera cuts to', 'the shot cuts to', 'the camera cuts to', 'the shot switches to'];
 
 /**
@@ -184,7 +196,12 @@ export function buildRef2vPrompt(spec: H3SceneSpec): string {
   if (spec.sourceVideo) head.push('<Video 1> is the source video: the result follows its exact camera, shots, cuts, motion, timing, poses, the other characters, background, art style and soundtrack, frame by frame; ONLY the main character changes into the new character shown in the pictures, everywhere it appears. The video starts exactly on the opening frame picture.');
   /* página de gibi num vídeo realista: o H3 copiava os traços (chuva desenhada em riscos) — dizer em termos POSITIVOS que vira filmagem real */
   const live = !/\b(2d|cartoon|anime|manga|comic|drawn|illustrat\w*|ink|cel[- ]shad\w*|watercolou?r|painted|pixar|3d animation)\b/i.test(spec.style || '');
-  if (pics.length) head.push(sentence(`${pics.map((p, i) => pictureClause(p.role === 'panel' && !p.note && live ? { ...p, note: 'live-action' } : p, i)).join('; ')}`));
+  const allCast = pics.filter((p) => p.role === 'character').map((p) => p.name.trim().toUpperCase());
+  const dead = lifelessNames(shots.map((s) => s.action ?? ''), allCast);
+  /* retrato EM PÉ de quem é um corpo na cena: o H3 punha esse ERNE em pé ao lado do ERNE deitado (ressuscitei s05/s16) */
+  if (pics.length) head.push(sentence(`${pics.map((p, i) => p.role === 'character' && dead.includes(p.name.trim().toUpperCase())
+    ? `<Picture ${i + 1}> is ${p.name.trim().toUpperCase()} (only the face, hair and outfit come from it; in the video ${p.name.trim().toUpperCase()} is only the lifeless body lying flat with eyes closed, never standing as in this picture)`
+    : pictureClause(p.role === 'panel' && !p.note && live ? { ...p, note: 'live-action' } : p, i)).join('; ')}`));
   /* ref2video com retratos: sem esta regra o modelo repetia o personagem (clones) no mesmo quadro */
   /* PROMPT CURTO como no THE BOSS (05/12, o que ficou bom): as frases acrescentadas depois (elenco fechado, 'nomes não aparecem
      escritos', 'sem texto legível', 'sem fotos/reflexos', identidade repetida) citavam o que não devia aparecer — com CFG 1 o H3
@@ -208,7 +225,7 @@ export function buildRef2vPrompt(spec: H3SceneSpec): string {
     ? (/anthropomorphic/i.test(l) ? l.replace(/\b(?:hyper|ultra)[- ]?realistic\s*/gi, '') : l.replace(/\b(?:hyper|ultra)[- ]?realistic\b/i, 'anthropomorphic').replace(/\b(?:hyper|ultra)[- ]?realistic\s*/gi, ''))
     : l;
   /* identidade repetida só para elenco de ANIMAIS (gato não vira gente); com pessoas o retrato basta (como no The Boss) */
-  if (spec.identities?.length && spec.identities.some((x) => vidLook(x.look) !== x.look || /(cat|kitten|feline|tabby|dog|puppy|canine|fox|rabbit|wolf|animal)s?/i.test(x.look))) head.push(sentence(`Identity stays exactly the same in every shot: ${spec.identities.map((x) => `${x.name} is ${flat(vidLook(x.look))}`).join('; ')}`));
+  /* DESCRIÇÃO PESSOAL SEMPRE para todo personagem em quadro (pedido do usuário, 14/12) */ if (spec.identities?.length) head.push(sentence(`Identity stays exactly the same in every shot: ${spec.identities.map((x) => `${x.name} is ${flat(vidLook(x.look))}`).join('; ')}`));
   if (spec.ages?.length) head.push(sentence(`Ages stay fixed: ${spec.ages.map((a) => `${a.name} is ${a.age} years old`).join(', ')}`));
   if (spec.wardrobe) head.push(sentence(`Wardrobe and colors stay exactly the same in every shot: ${flat(spec.wardrobe)}`));
   if (spec.setting) head.push(sentence(spec.setting));
@@ -221,6 +238,9 @@ export function buildRef2vPrompt(spec: H3SceneSpec): string {
   }
 
   /* CORTE dentro do clipe: no novo ângulo o H3 redesenhava a sala (outra parede, outra janela — niji s05) */
+  /* MORTO EM CENA: a regra de olhar ("os dois conversam", "olhos em quem escuta") fazia o H3 criar um ERNE vivo, em pé,
+     ao lado do ERNE no altar (ressuscitei s05). O corpo fica imóvel, uma vez só, e quem fala olha para ele. */
+  for (const n of dead) head.push(`${n} is a lifeless body in the whole video: lying flat and motionless with eyes closed; ${n} never stands up, never moves and never talks, and appears only once, as that body.`);
   if (shots.length > 1) head.push('Every shot happens in the same place: the same walls, windows, furniture, decoration and light continue across the cuts, only seen from a new angle.');
 
   const parts: string[] = [];
@@ -250,7 +270,7 @@ export function buildRef2vPrompt(spec: H3SceneSpec): string {
     /* OLHAR: sem direção escrita, o H3 punha quem fala de frente para a câmera (retratos de estúdio são frontais).
        Eixo fixo: 1º personagem à esquerda olhando para a direita; o outro à direita olhando para a esquerda. */
     {
-      const castNames = pics.filter((p) => p.role === 'character').map((p) => p.name.trim().toUpperCase());
+      const castNames = pics.filter((p) => p.role === 'character').map((p) => p.name.trim().toUpperCase()).filter((n) => !dead.includes(n));
       const gaze = /toward|towards|looks? at|look(?:s|ing)? (?:left|right)|facing|profile|across|turns? to|off-screen|face each other|to each other|eyes on/i;
       if (far) bits.push(/behind|from the back|backs?\b|walking away/i.test(s.action ?? '') ? 'They are seen from behind, faces not visible.' : 'The figures stay small and far away, faces not visible; the landscape fills most of the frame.');
       else if (!empty && !s.thought && castNames.length >= 2 && !gaze.test(s.action ?? '')) {
@@ -263,7 +283,9 @@ export function buildRef2vPrompt(spec: H3SceneSpec): string {
       /* NUNCA PARA A LENTE (só se a cena pedir): quem fala olha para quem escuta — no quadro ou fora dele — e quem escuta
          olha para quem fala. Antes a regra só valia com 2+ retratos: sozinha no quadro, a EVELYN falava para a câmera
          (test-remix-3, s02), e "facing forward" no plano levava a CLAIRE a encarar a lente (s03). */
-      if (!far && !empty && !s.thought && s.speaker && !s.offscreen && !talksToLens) bits.push(gazeLine(s.speaker, castNames, s.action ?? ''));
+      /* fala PARA o corpo (altar, peito, caixão): olhos no corpo — nunca "a pessoa com quem fala", que virava gente inventada */
+      const toBody = dead.length && /\b(altar|body|corpse|chest|coffin|bier|dead|lifeless)\b/i.test(s.action ?? '') && !castNames.some((n) => n !== s.speaker?.trim().toUpperCase() && new RegExp(`(?<![\\p{L}\\p{N}_])${esc(n)}(?![\\p{L}\\p{N}_])`, 'iu').test(s.action ?? ''));
+      if (!far && !empty && !s.thought && s.speaker && !s.offscreen && !talksToLens) bits.push(toBody ? `${s.speaker} never looks into the camera lens: ${s.speaker}'s eyes stay on ${dead[0]}'s lifeless body.` : gazeLine(s.speaker, castNames, s.action ?? ''));
     }
     if (s.line && s.speaker) {
       const first = !ids.has(s.speaker.trim().toUpperCase());

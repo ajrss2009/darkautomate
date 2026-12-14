@@ -311,3 +311,41 @@ console.log('drama-extras tests: OK');
   assert.ok(/^Empty frame/.test(mixed[0]!.action!) && mixed[1]!.action === 'ELENA walks in');
   console.log('ok   quadrinho vazio com balões: abertura + quem fala em cena');
 }
+
+/* morto em cena: não conversa, não é clonado em pé; "o corpo" sem nome vira o personagem morto (ressuscitei s05/s16) */
+{
+  const { buildRef2vPrompt, lifelessNames } = require('../main/h3-ref2v') as typeof import('../main/h3-ref2v');
+  const { nameTheBody } = require('../main/story-refs') as typeof import('../main/story-refs');
+  assert.deepEqual(lifelessNames(['Two people in frame: ERNE lies still in his light-gray suit on the dark stone altar at center'], ['ERNE', 'SACERDOTE']), ['ERNE']);
+  const pics = [{ role: 'character', name: 'ERNE' }, { role: 'character', name: 'SACERDOTE' }];
+  const pr = buildRef2vPrompt({ language: 'pt-BR', durationSec: 8, pictures: pics, shots: [
+    { t: 0, framing: 'wide shot', action: 'Two people in frame: ERNE lies still on the dark stone altar at center, and SACERDOTE stands to the left.' },
+    { t: 3, framing: 'medium close-up', action: 'SACERDOTE, one person in frame, speaking solemnly toward the altar off-screen right.', speaker: 'SACERDOTE', line: 'Descanse.' },
+  ] } as never);
+  assert.ok(/<Picture 1> is ERNE \(only the face, hair and outfit come from it; in the video ERNE is only the lifeless body/.test(pr) && /ERNE is a lifeless body in the whole video/.test(pr) && !/face each other/.test(pr) && /eyes stay on ERNE's lifeless body/.test(pr) && !/person SACERDOTE is talking to/.test(pr), pr);
+  const proj = { characters: [{ name: 'ERNE' }, { name: 'SACERDOTE' }], scenes: [
+    { id: 's05', shots: [{ t: 0, action: 'ERNE lies still on the dark stone altar.' }] },
+    { id: 's16', shots: [{ t: 0, action: 'SACERDOTE, eyes fixed on the chest of the body off-screen right.' }] },
+  ] };
+  const named = nameTheBody(proj as never, os.tmpdir(), proj.scenes[1] as never);
+  assert.ok(named && named.name === 'ERNE' && /chest of ERNE's lifeless body/.test(named.shots[0]!.action!), JSON.stringify(named));
+  console.log('ok   morto em cena: corpo imóvel, olhar no corpo, "o corpo" ganha nome');
+}
+
+/* descrição pessoal sempre, também para pessoas */
+{
+  const { buildRef2vPrompt } = require('../main/h3-ref2v') as typeof import('../main/h3-ref2v');
+  const pr = buildRef2vPrompt({ language: 'pt-BR', durationSec: 4, pictures: [{ role: 'character', name: 'ELENA' }], identities: [{ name: 'ELENA', look: '22-year-old woman, long black wavy hair, pale skin' }], wardrobe: 'ELENA wears deep purple gown', shots: [{ t: 0, action: 'ELENA smiles' }] } as never);
+  assert.ok(/Identity stays exactly the same in every shot: ELENA is 22-year-old woman, long black wavy hair/.test(pr) && /ELENA wears deep purple gown/.test(pr), pr);
+  console.log('ok   descrição pessoal e roupa sempre no prompt');
+}
+
+/* storyboard/imagem: nomes dos planos levam descrição e a roupa da cena vai junto */
+{
+  const { sceneCastText, sceneWardrobe } = require('../main/prompts') as typeof import('../main/prompts');
+  const txt = sceneCastText({ visualIntent: 'A cold ritual hall', shots: [{ action: "ERNE's lifeless body on the altar" }, { action: 'x', speaker: 'SACERDOTE' }] } as never);
+  assert.ok(/ERNE/.test(txt) && /SACERDOTE/.test(txt));
+  assert.equal(sceneWardrobe({ wardrobe: { ERNE: 'light-gray Victorian suit.', SACERDOTE: 'dark hooded robe' } }), 'WARDROBE in this scene (exactly this outfit): ERNE wears light-gray Victorian suit; SACERDOTE wears dark hooded robe');
+  assert.equal(sceneWardrobe({}), '');
+  console.log('ok   storyboard/imagem: nomes dos planos e roupa da cena');
+}
