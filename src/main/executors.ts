@@ -1202,7 +1202,7 @@ const comfyExec = (o: ExecutorOptions): Executor => async (c) => {
         for (const [ci, ch] of chars.entries()) {
           const idn = refs.identities.find((x) => x.name.trim().toUpperCase() === ch.p.name.trim().toUpperCase()) ?? refs.identities[ci];
           const sai = pairs[ci]?.sai;
-          const who = `${ch.p.name}${idn?.look ? `, ${idn.look}` : ''}.${sai ? ` It replaces ${/^the\b/i.test(sai) ? sai : `the ${sai}`}.` : ''}`;
+          const who = `${ch.p.name}${idn?.look ? `, ${idn.look}` : ''}.${sai ? ` It replaces ${swapTarget(sai)}.` : ''}`;
           edited = await qwenSwapFrame(c, o, edited, [ch.f!], path.join(dir, chars.length > 1 ? `first-frame-edit-${ci + 1}.png` : 'first-frame-edit.png'), who);
           if (chars.length > 1) c.log(`quadro de abertura: ${ch.p.name} no lugar de ${sai ?? 'o personagem correspondente'} (${ci + 1}/${chars.length})`);
         }
@@ -1901,6 +1901,14 @@ const flowExec = (o: ExecutorOptions): Executor => {
  * (planos da cena, elenco, cenário, painel — até 9), prompt cortado em 5000 caracteres, proporção do projeto, 10 s.
  */
 /** Pares de troca do roteiro do clone: "SAI: …/ENTRA: …" ou numerados "SAI 1:/ENTRA 1:", "SAI 2:/ENTRA 2:". Função pura. */
+/** Alvo CURTO da troca para o Qwen Image Swap: "the <bicho/pessoa> on the <lado>" (gatos-sapecas: a descrição longa do SAI,
+ *  com posições de vários planos e o mesmo laço do novo, fazia o Qwen achar que o gatinho já era o novo e não trocava). Função pura. */
+export function swapTarget(sai: string): string {
+  const pos = /\b(?:on|at) the (left|right|center|centre|middle|background|foreground)\b/i.exec(sai)?.[1]?.toLowerCase();
+  const noun = /\b(?:an?|the)\s+((?:[\w-]+\s+){0,6}?(?:cat|kitten|dog|puppy|man|woman|boy|girl|child|person|lady|guy|animal|bird|rabbit|fox|bear))\b/i.exec(sai)?.[1];
+  if (!noun) return /^the\b/i.test(sai) ? sai : `the ${sai}`;
+  return `the ${noun.trim()}${pos ? ` on the ${pos}` : ''}`;
+}
 export function cloneSwapPairs(script: string): Array<{ sai: string; entra?: string }> {
   const sai = [...script.matchAll(/^SAI(?:\s*(\d+))?\s*:\s*(.+)$/gim)].map((m) => ({ n: Number(m[1] ?? 1), v: m[2]!.trim() }));
   const ent = [...script.matchAll(/^ENTRA(?:\s*(\d+))?\s*:\s*(.+)$/gim)].map((m) => ({ n: Number(m[1] ?? 1), v: m[2]!.trim() }));
@@ -3233,7 +3241,7 @@ async function qwenSwapFrame(c: ExecContext, o: ExecutorOptions, frame: string, 
   const sz = fitArea(dims[0] || 1080, dims[1] || 1920, 1, 16);
   c.log(`Wan2GP Qwen Image Swap: trocando ${replaced} no quadro (o modelo é baixado no 1º uso)…`);
   const r = await client.generate('qwen_image_21_viggle_image_swap_7B', {
-    prompt: `Replace ${replaced} in image 1 with the character from image 2, with the same facial expression and gaze as ${replaced}. Keep everything else exactly as in image 1: the pose, framing, background, other characters, art style and lighting.${noCaptions ? ' Remove the caption/subtitle words written over image 1 and paint the image behind them; no text anywhere.' : ''}`,
+    prompt: `Replace ${replaced} in image 1 with the character from image 2 (its exact fur or skin color, pattern, eyes and accessories come ONLY from image 2, even if the old one looks similar), with the same facial expression and gaze as ${replaced}. Keep everything else exactly as in image 1: the pose, framing, background, other characters, art style and lighting.${noCaptions ? ' Remove the caption/subtitle words written over image 1 and paint the image behind them; no text anywhere.' : ''}`,
     image_refs: [frame, sheet], video_prompt_type: 'KI', resolution: `${sz.width}x${sz.height}`, num_inference_steps: 6, guidance_scale: 1, seed: 1916624739,
   }, c.signal, c.log);
   const out = r.files.find((x) => /\.(png|jpe?g|webp)$/i.test(x) && fs.existsSync(x));

@@ -461,3 +461,12 @@ console.log('drama-extras tests: OK');
   assert.ok(cloneSwapPairs('SAI: the man in red\nENTRA: a fox').length === 1);
   console.log('ok   clone com dois personagens: um par por troca');
 }
+
+/* alvo curto da troca (Qwen): bicho + lado */
+{
+  const { swapTarget } = require('../main/executors') as typeof import('../main/executors');
+  const t = swapTarget('On the right standing on its hind legs reaching for the jar (and later on the left edge of the kitchen counter), a young smaller grey-brown striped tabby kitten with amber eyes, wearing a red bow');
+  assert.ok(t === 'the young smaller grey-brown striped tabby kitten on the right', t);
+  assert.ok(swapTarget('the man in red') === 'the man', swapTarget('the man in red'));
+  console.log('ok   alvo curto da troca no quadro de abertura');
+}
