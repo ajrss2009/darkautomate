@@ -150,6 +150,10 @@ export function gazeLine(speaker: string, castNames: string[], action: string): 
     (others.length ? `, and ${others.join(' and ')} ${others.length > 1 ? 'look' : 'looks'} at ${speaker}, not at the camera.` : '.');
 }
 
+/** Plano SEM gente (insert do cenário, vozes em off)? Aí não vai retrato, guia de pose nem regra de olhar (niji s05). */
+export const EMPTY_SHOT = /\b(?:empty (?:frame|room|shot)|no (?:people|one|person|characters?) (?:in|on) (?:the )?(?:frame|shot|screen)|no people|nobody (?:in|on) (?:the )?(?:frame|shot)|unpopulated|quadro vazio|sem (?:ningu[eé]m|pessoas)|ningu[eé]m (?:em|no) (?:cena|quadro))\b/i;
+export const emptyShot = (action?: string): boolean => EMPTY_SHOT.test(action ?? '');
+
 const CUT_PHRASES = ['the camera cuts to', 'the shot cuts to', 'the camera cuts to', 'the shot switches to'];
 
 /**
@@ -216,6 +220,9 @@ export function buildRef2vPrompt(spec: H3SceneSpec): string {
     else if (/\b(snow\w*|blizzard|neve|nevasca)\b/i.test(spec.setting)) head.push('Real snow falls through the whole shot, settling on hair, shoulders and the ground.');
   }
 
+  /* CORTE dentro do clipe: no novo ângulo o H3 redesenhava a sala (outra parede, outra janela — niji s05) */
+  if (shots.length > 1) head.push('Every shot happens in the same place: the same walls, windows, furniture, decoration and light continue across the cuts, only seen from a new angle.');
+
   const parts: string[] = [];
   shots.forEach((s, i) => {
     const bits: string[] = [];
@@ -231,6 +238,7 @@ export function buildRef2vPrompt(spec: H3SceneSpec): string {
     const talksToLens = LENS.test(`${s.action ?? ''} ${s.framing ?? ''}`);
     /* PLANO DE LONGE OU DE COSTAS (painel de HQ): sem regra de olhar/conversa — ela puxava o trio para um plano médio frontal */
     const far = distantShot(s);
+    const empty = emptyShot(s.action);
     if (s.action) bits.push(sentence(talksToLens ? s.action : unfront(s.action)));
     /* CAVALEIRO: "LUCAS rides into the clearing" + "os dois se olham" fazia o H3 pôr um LUCAS montado e OUTRO em pé (s189) */
     {
@@ -245,7 +253,7 @@ export function buildRef2vPrompt(spec: H3SceneSpec): string {
       const castNames = pics.filter((p) => p.role === 'character').map((p) => p.name.trim().toUpperCase());
       const gaze = /toward|towards|looks? at|look(?:s|ing)? (?:left|right)|facing|profile|across|turns? to|off-screen|face each other|to each other|eyes on/i;
       if (far) bits.push(/behind|from the back|backs?\b|walking away/i.test(s.action ?? '') ? 'They are seen from behind, faces not visible.' : 'The figures stay small and far away, faces not visible; the landscape fills most of the frame.');
-      else if (!s.thought && castNames.length >= 2 && !gaze.test(s.action ?? '')) {
+      else if (!empty && !s.thought && castNames.length >= 2 && !gaze.test(s.action ?? '')) {
         if (/two-?shot|wide/i.test(s.framing ?? '')) bits.push('The two face each other in three-quarter profile and talk to each other, eye to eye.');
         else if (s.speaker && !s.offscreen) {
           const left = castNames.indexOf(s.speaker.trim().toUpperCase()) <= 0;
@@ -255,7 +263,7 @@ export function buildRef2vPrompt(spec: H3SceneSpec): string {
       /* NUNCA PARA A LENTE (só se a cena pedir): quem fala olha para quem escuta — no quadro ou fora dele — e quem escuta
          olha para quem fala. Antes a regra só valia com 2+ retratos: sozinha no quadro, a EVELYN falava para a câmera
          (test-remix-3, s02), e "facing forward" no plano levava a CLAIRE a encarar a lente (s03). */
-      if (!far && !s.thought && s.speaker && !s.offscreen && !talksToLens) bits.push(gazeLine(s.speaker, castNames, s.action ?? ''));
+      if (!far && !empty && !s.thought && s.speaker && !s.offscreen && !talksToLens) bits.push(gazeLine(s.speaker, castNames, s.action ?? ''));
     }
     if (s.line && s.speaker) {
       const first = !ids.has(s.speaker.trim().toUpperCase());

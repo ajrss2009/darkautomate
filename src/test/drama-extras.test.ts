@@ -280,3 +280,18 @@ console.log('drama-extras tests: OK');
   assert.ok(/LUCAS is the rider and stays in the saddle/.test(ride) && !/TAINÁ is the rider/.test(ride), ride);
   console.log('ok   gibi: guia sem balão/borda, pós-tempestade seco, cavaleiro único');
 }
+
+/* plano vazio (insert do cenário): sem regra de olhar; corte no clipe mantém o mesmo lugar (niji s05) */
+{
+  const { buildRef2vPrompt, emptyShot } = require('../main/h3-ref2v') as typeof import('../main/h3-ref2v');
+  assert.ok(emptyShot('Empty frame with no people: tall white-framed window') && !emptyShot('ELENA walks to the window'));
+  const pics = [{ role: 'character', name: 'ELENA' }, { role: 'character', name: 'ARTHUR' }];
+  const pr = buildRef2vPrompt({ language: 'pt-BR', durationSec: 6, pictures: pics, shots: [
+    { t: 0, framing: 'wide shot', action: 'Empty frame with no people: tall window with dusty-rose curtains.', speaker: 'ELENA', line: 'Eu sou a condessa?', offscreen: true },
+    { t: 2.5, framing: 'medium shot', action: 'Empty frame with no people: closer view of the curtains.', speaker: 'ARTHUR', line: 'São seus.', offscreen: true },
+  ] } as never);
+  assert.ok(!/face each other|eye to eye/.test(pr) && /same place: the same walls, windows/.test(pr), pr);
+  const one = buildRef2vPrompt({ language: 'pt-BR', durationSec: 4, pictures: pics, shots: [{ t: 0, framing: 'wide shot', action: 'ELENA and ARTHUR stand by the window' }] } as never);
+  assert.ok(!/same place: the same walls/.test(one));
+  console.log('ok   plano vazio sem olhar; corte mantém o mesmo lugar');
+}
