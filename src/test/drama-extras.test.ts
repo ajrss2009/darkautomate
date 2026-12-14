@@ -452,3 +452,12 @@ console.log('drama-extras tests: OK');
   fs.rmSync(d, { recursive: true, force: true });
   console.log('ok   remix com bichos no original: quadro do original como guia de enquadramento');
 }
+
+/* clone com dois personagens trocados: pares SAI n / ENTRA n */
+{
+  const { cloneSwapPairs } = require('../main/executors') as typeof import('../main/executors');
+  const p = cloneSwapPairs('SAI 1: orange tabby cat with black headphones, left\nENTRA 1: GATO MALHADO\nSAI 2: small grey-brown tabby with red bow, right\nENTRA 2: GATO CINZA\n');
+  assert.ok(p.length === 2 && /headphones/.test(p[0]!.sai) && p[1]!.entra === 'GATO CINZA', JSON.stringify(p));
+  assert.ok(cloneSwapPairs('SAI: the man in red\nENTRA: a fox').length === 1);
+  console.log('ok   clone com dois personagens: um par por troca');
+}

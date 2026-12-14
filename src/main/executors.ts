@@ -1158,7 +1158,10 @@ const comfyExec = (o: ExecutorOptions): Executor => async (c) => {
     if (rnode) {
       const refs = ref2vPictures(c.settings, c.project, c.projectDir, c.scene, { direct: !!(c.step.params as Record<string, unknown> | undefined)?.['refsDirect'] });
       /* CHARACTER SWAP (LoRA h3_character_swap): só o retrato do personagem novo entra, como <Picture 1> */
-      const charSwap = !!(c.step.params as Record<string, unknown> | undefined)?.['charSwap'];
+      /* Character Swap (LoRA) troca UMA pessoa: pedido com dois ou mais trocados (SAI 1/SAI 2) vai pelo vídeo-para-vídeo com as trocas em sequência */
+      const swapPairs = (() => { try { return cloneSwapPairs(fs.readFileSync(path.join(c.projectDir, 'script.md'), 'utf8')).length; } catch { return 0; } })();
+      const charSwap = !!(c.step.params as Record<string, unknown> | undefined)?.['charSwap'] && swapPairs <= 1;
+      if ((c.step.params as Record<string, unknown> | undefined)?.['charSwap'] && swapPairs > 1) c.log(`clone com ${swapPairs} personagens trocados: vídeo-para-vídeo com as trocas em sequência no quadro de abertura (o Character Swap troca um só)`);
       if (charSwap) {
         /* quem entra: imagem enviada pelo usuário > item da biblioteca/projeto > retrato gerado */
         const who = cloneCharacterRef(c.settings, c.project, c.projectDir);
@@ -1190,9 +1193,19 @@ const comfyExec = (o: ExecutorOptions): Executor => async (c) => {
         const first = path.join(dir, 'first-frame.png');
         await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-i', v2vClip, '-frames:v', '1', first], c.signal);
         if (!charSwap) {
-        const castPic = refs.files[refs.pictures.findIndex((p) => p.role === 'character')];
-        const who = refs.identities[0] ? `${refs.identities[0].name}, ${refs.identities[0].look}` : undefined;
-        const edited = await qwenSwapFrame(c, o, first, castPic ? [castPic] : [], path.join(dir, 'first-frame-edit.png'), who);
+        /* VÁRIOS personagens trocados (SAI 1/ENTRA 1, SAI 2/ENTRA 2…): o quadro de abertura recebe as trocas em sequência,
+           uma por personagem novo, cada uma no lugar do antigo correspondente (gatos-sapecas: os dois gatos) */
+        let script = ''; try { script = fs.readFileSync(path.join(c.projectDir, 'script.md'), 'utf8'); } catch { /* sem roteiro */ }
+        const pairs = cloneSwapPairs(script);
+        const chars = refs.pictures.map((p, i) => ({ p, f: refs.files[i] })).filter((x) => x.p.role === 'character' && x.f).slice(0, Math.max(1, Math.min(3, pairs.length || 1)));
+        let edited = first;
+        for (const [ci, ch] of chars.entries()) {
+          const idn = refs.identities.find((x) => x.name.trim().toUpperCase() === ch.p.name.trim().toUpperCase()) ?? refs.identities[ci];
+          const sai = pairs[ci]?.sai;
+          const who = `${ch.p.name}${idn?.look ? `, ${idn.look}` : ''}.${sai ? ` It replaces ${/^the\b/i.test(sai) ? sai : `the ${sai}`}.` : ''}`;
+          edited = await qwenSwapFrame(c, o, edited, [ch.f!], path.join(dir, chars.length > 1 ? `first-frame-edit-${ci + 1}.png` : 'first-frame-edit.png'), who);
+          if (chars.length > 1) c.log(`quadro de abertura: ${ch.p.name} no lugar de ${sai ?? 'o personagem correspondente'} (${ci + 1}/${chars.length})`);
+        }
         refs.pictures.unshift({ role: 'first_frame', name: 'opening frame', retention: 'fully_preserved' });
         refs.files.unshift(edited);
         }
@@ -1887,6 +1900,12 @@ const flowExec = (o: ExecutorOptions): Executor => {
  * GURU STUDIO (Byte · Seedance 2.5) no navegador da conta de Automações: o MESMO prompt e as MESMAS referências do MiniMax H3
  * (planos da cena, elenco, cenário, painel — até 9), prompt cortado em 5000 caracteres, proporção do projeto, 10 s.
  */
+/** Pares de troca do roteiro do clone: "SAI: …/ENTRA: …" ou numerados "SAI 1:/ENTRA 1:", "SAI 2:/ENTRA 2:". Função pura. */
+export function cloneSwapPairs(script: string): Array<{ sai: string; entra?: string }> {
+  const sai = [...script.matchAll(/^SAI(?:\s*(\d+))?\s*:\s*(.+)$/gim)].map((m) => ({ n: Number(m[1] ?? 1), v: m[2]!.trim() }));
+  const ent = [...script.matchAll(/^ENTRA(?:\s*(\d+))?\s*:\s*(.+)$/gim)].map((m) => ({ n: Number(m[1] ?? 1), v: m[2]!.trim() }));
+  return sai.sort((x, y) => x.n - y.n).map((s) => ({ sai: s.v, entra: ent.find((e) => e.n === s.n)?.v }));
+}
 const guruLocks = new Map<string, Promise<void>>();
 async function guruExec(c: ExecContext): Promise<ExecResult> {
   const b = c.binding as FlowBinding;
