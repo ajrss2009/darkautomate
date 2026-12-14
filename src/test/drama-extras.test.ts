@@ -322,7 +322,7 @@ console.log('drama-extras tests: OK');
     { t: 0, framing: 'wide shot', action: 'Two people in frame: ERNE lies still on the dark stone altar at center, and SACERDOTE stands to the left.' },
     { t: 3, framing: 'medium close-up', action: 'SACERDOTE, one person in frame, speaking solemnly toward the altar off-screen right.', speaker: 'SACERDOTE', line: 'Descanse.' },
   ] } as never);
-  assert.ok(/<Picture 1> is ERNE \(only the face, hair and outfit come from it; in the video ERNE is only the lifeless body/.test(pr) && /ERNE is a lifeless body in the whole video/.test(pr) && !/face each other/.test(pr) && /eyes stay on ERNE's lifeless body/.test(pr) && !/person SACERDOTE is talking to/.test(pr), pr);
+  assert.ok(/<Picture 1> is ERNE \(only the face, hair and outfit come from it; in the video ERNE is only the lifeless body/.test(pr) && /ERNE is a lifeless body in the whole video/.test(pr) && !/face each other/.test(pr) && /eyes stay on ERNE's lifeless body/.test(pr) && /ERNE is visible only as the lifeless body lying flat and still, never standing/.test(pr) && !/person SACERDOTE is talking to/.test(pr), pr);
   const proj = { characters: [{ name: 'ERNE' }, { name: 'SACERDOTE' }], scenes: [
     { id: 's05', shots: [{ t: 0, action: 'ERNE lies still on the dark stone altar.' }] },
     { id: 's16', shots: [{ t: 0, action: 'SACERDOTE, eyes fixed on the chest of the body off-screen right.' }] },
@@ -348,4 +348,15 @@ console.log('drama-extras tests: OK');
   assert.equal(sceneWardrobe({ wardrobe: { ERNE: 'light-gray Victorian suit.', SACERDOTE: 'dark hooded robe' } }), 'WARDROBE in this scene (exactly this outfit): ERNE wears light-gray Victorian suit; SACERDOTE wears dark hooded robe');
   assert.equal(sceneWardrobe({}), '');
   console.log('ok   storyboard/imagem: nomes dos planos e roupa da cena');
+}
+
+/* morto SEM foto: reconhecido pela descrição; nenhuma <Picture> dele */
+{
+  const { buildRef2vPrompt } = require('../main/h3-ref2v') as typeof import('../main/h3-ref2v');
+  const pr = buildRef2vPrompt({ language: 'pt-BR', durationSec: 6, pictures: [{ role: 'character', name: 'SACERDOTE' }], identities: [{ name: 'ERNE', look: 'blond young man' }, { name: 'SACERDOTE', look: 'hooded man' }], shots: [
+    { t: 0, framing: 'wide shot', action: 'ERNE lies still on the altar while SACERDOTE prays.' },
+    { t: 3, framing: 'close-up', action: 'SACERDOTE points toward the altar.', speaker: 'SACERDOTE', line: 'Aqui.' },
+  ] } as never);
+  assert.ok(/ERNE is a lifeless body in the whole video/.test(pr) && !/Picture \d> is ERNE/.test(pr) && /ERNE is visible only as the lifeless body/.test(pr), pr);
+  console.log('ok   morto sem foto: só pelo texto');
 }

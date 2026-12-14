@@ -965,7 +965,8 @@ function commonVars(c: ExecContext, side: { maxSide?: number; multiple?: number;
     /* seed em 32 bits: vários nós (OmniVoice, etc.) validam max=2147483647 e recusam o prompt inteiro */
     /* histórias (quadrinho, dorama, storyboard…): a MESMA semente em todas as cenas (defaults.storySeed) — semente
        aleatória por cena gerava artefatos ("pétalas") em parte das cenas do H3 Taomate */
-    seed: projectSeed(c.project, c.settings) || (seedBase + (c.scene?.index ?? 0) + (c.scene?.variation ?? 0) * 1000) % 2147483647, ...size,
+    /* história: semente fixa do projeto (mesmo visual), mas "Refazer" (variation) precisa mudar — antes saía o MESMO clipe (cache do ComfyUI) */
+    seed: (projectSeed(c.project, c.settings) ? (projectSeed(c.project, c.settings) + (c.scene?.variation ?? 0) * 7919) % 2147483647 : 0) || (seedBase + (c.scene?.index ?? 0) + (c.scene?.variation ?? 0) * 1000) % 2147483647, ...size,
     resolution: `${size.width}x${size.height}`,
     frames: Math.round(sceneSec * 24) + 1, fps: 24,
     seconds: clamp(Math.round(sceneSec * 2) / 2, 2, 15), seconds_int: clamp(Math.round(sceneSec), 2, 15), seconds_ceil: ceilSeconds(sceneSec),

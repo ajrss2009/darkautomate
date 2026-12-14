@@ -270,10 +270,24 @@ export function nameTheBody(p: Pick<Project, 'scenes' | 'characters'>, projectDi
   return undefined;
 }
 
+/** Cabeça e ombros de um retrato de corpo inteiro (parte de cima, ao centro). */
+export function headCrop(s: Pick<Settings, 'ffmpeg'>, projectDir: string, file: string): string | undefined {
+  try {
+    const st = fs.statSync(file);
+    const dir = path.join(projectDir, 'cache', 'ref-rosto'); fs.mkdirSync(dir, { recursive: true });
+    const out = path.join(dir, `${path.basename(file).replace(/\.[^.]+$/, '')}-${createHash('sha1').update(`${file}|${st.size}|${st.mtimeMs}`).digest('hex').slice(0, 8)}.png`);
+    if (!fs.existsSync(out)) spawnSync(resolveBin(s.ffmpeg), ['-y', '-v', 'error', '-i', file, '-vf', "crop='if(gt(ih,iw*1.2),iw*0.6,iw)':'if(gt(ih,iw*1.2),ih*0.26,ih)':'if(gt(ih,iw*1.2),iw*0.2,0)':0", out], { timeout: 20_000, windowsHide: true });
+    return fs.existsSync(out) ? out : undefined;
+  } catch { return undefined; }
+}
+
 /** A história é filmada em live-action (estilo fotográfico, não desenho/anime/cartoon/3D)? */
 export function liveActionStory(p: Parameters<typeof storyStyle>[0]): boolean {
   const st = storyStyle(p, { video: true });
-  return styleKind(st) === 'photo' && !/\b(comic|drawn|illustrat\w*|ink|cel[- ]shad\w*|watercolou?r|painted|painting|sketch\w*|quadrinho|desenho|aquarela)\b/i.test(st);
+  /* "not a painting, not an illustration" (estilo Niji) NÃO é desenho: tira as negações antes de procurar */
+  const pos = st.replace(/\b(?:not|never|no|without|nunca|sem|não)\s+(?:an?\s+|any\s+)?[\w-]+/gi, '');
+  /* Niji realista (CROWN: 'Cinematic realistic photograph') também é filmagem real */
+  return (styleKind(st) === 'photo' || (styleKind(st) === 'niji' && /realistic photo|photograph|live-action/i.test(pos))) && !/\b(comic|drawn|illustrat\w*|ink|cel[- ]shad\w*|watercolou?r|painted|painting|sketch\w*|quadrinho|desenho|aquarela)\b/i.test(pos);
 }
 
 /**
@@ -548,6 +562,8 @@ export function ref2vPictures(s: Settings, p: Project, projectDir: string, scene
      coladas na cena (Quatro Dedos, s160–s164). Vai um GUIA DESFOCADO como no remix: posição, tamanho, ângulo e cor de cada figura. */
   /* algum plano vazio (insert/abertura): o quadro do storyboard vale para um plano só e puxava o clipe inteiro para ele (niji s05) */
   if (pf && (scene.shots ?? []).length && (scene.shots ?? []).some((x) => emptyShot(x.action))) pf = undefined;
+  /* MORTO EM CENA: a figura em pé do quadrinho virava o morto em pé (ressuscitei s16, 4 tentativas) — sem quadro */
+  if (pf && lifelessNames((scene.shots ?? []).map((x) => x.action ?? ''), cast.map((c) => c.name.trim().toUpperCase())).length) pf = undefined;
   let comic = false;
   if (pf && !isOrig && liveActionStory(p)) { const g = comicGuide(s, pf); if (g) { pf = g; comic = true; } }
   if (pf && files.length < 9) { pictures.push({ role: 'panel', name: scene.panelNote ?? 'panel', retention: isOrig || comic ? 'weak_reference' : 'partially_preserved', ...(isOrig ? { note: 'original-frame' } : comic ? { note: 'comic-guide' } : {}) }); files.push(pf); }
@@ -560,6 +576,14 @@ export function ref2vPictures(s: Settings, p: Project, projectDir: string, scene
   const ages = cast.filter((ch) => ch.age).map((ch) => ({ name: ch.name, age: String(ch.age) }));
   /* identidade (espécie, rosto, pele/pelagem) — sem ela o H3 trocava um gato antropomórfico por um homem */
   const identities = cast.map((ch) => ({ name: ch.name, look: ch.look.split(/,\s*|;\s*/).filter((x) => x.trim() && !WARDROBE.test(x) || /\bfur\b/i.test(x)).slice(0, 4).join(', ').replace(/\.$/, '') })).filter((x) => x.look);
+  /* MORTO EM CENA: o retrato de corpo inteiro EM PÉ fazia o H3 pôr um ERNE em pé ao lado do corpo. Dele vai só o ROSTO
+     (cabeça e ombros) — sem foto nenhuma o corpo perdia a identidade (ressuscitei s16 v7: ERNE moreno). A roupa vem do texto. */
+  const deadNow = lifelessNames((scene.shots ?? []).map((x) => x.action ?? ''), cast.map((c) => c.name.trim().toUpperCase()));
+  pictures.forEach((pic, i) => {
+    if (pic.role !== 'character' || !deadNow.includes(pic.name.trim().toUpperCase()) || !files[i]) return;
+    const head = headCrop(s, projectDir, files[i]!);
+    if (head) { files[i] = head; pictures[i] = { ...pic, note: 'face' }; }
+  });
   return { pictures, files, wardrobe, ages, identities };
 }
 

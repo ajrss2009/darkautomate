@@ -196,7 +196,8 @@ export function buildRef2vPrompt(spec: H3SceneSpec): string {
   if (spec.sourceVideo) head.push('<Video 1> is the source video: the result follows its exact camera, shots, cuts, motion, timing, poses, the other characters, background, art style and soundtrack, frame by frame; ONLY the main character changes into the new character shown in the pictures, everywhere it appears. The video starts exactly on the opening frame picture.');
   /* página de gibi num vídeo realista: o H3 copiava os traços (chuva desenhada em riscos) — dizer em termos POSITIVOS que vira filmagem real */
   const live = !/\b(2d|cartoon|anime|manga|comic|drawn|illustrat\w*|ink|cel[- ]shad\w*|watercolou?r|painted|pixar|3d animation)\b/i.test(spec.style || '');
-  const allCast = pics.filter((p) => p.role === 'character').map((p) => p.name.trim().toUpperCase());
+  /* quem está morto pode ir SEM foto (só texto): procura também nas descrições e idades */
+  const allCast = [...new Set([...pics.filter((p) => p.role === 'character').map((p) => p.name), ...(spec.identities ?? []).map((x) => x.name), ...(spec.ages ?? []).map((x) => x.name)].map((n) => n.trim().toUpperCase()))];
   const dead = lifelessNames(shots.map((s) => s.action ?? ''), allCast);
   /* retrato EM PÉ de quem é um corpo na cena: o H3 punha esse ERNE em pé ao lado do ERNE deitado (ressuscitei s05/s16) */
   if (pics.length) head.push(sentence(`${pics.map((p, i) => p.role === 'character' && dead.includes(p.name.trim().toUpperCase())
@@ -260,6 +261,8 @@ export function buildRef2vPrompt(spec: H3SceneSpec): string {
     const far = distantShot(s);
     const empty = emptyShot(s.action);
     if (s.action) bits.push(sentence(talksToLens ? s.action : unfront(s.action)));
+    /* plano que não cita o morto (o padre apontando para o altar): onde está o corpo, para o retrato não virar gente em pé */
+    for (const n of dead) if (!lifelessNames([s.action ?? ''], [n]).length) bits.push(`${n} is visible only as the lifeless body lying flat and still, never standing.`);
     /* CAVALEIRO: "LUCAS rides into the clearing" + "os dois se olham" fazia o H3 pôr um LUCAS montado e OUTRO em pé (s189) */
     {
       const rider = /(?<![\p{L}\p{N}_])([\p{Lu}][\p{Lu}\p{N}_-]+)(?:\s+\p{Ll}+)?\s+(?:rides?|riding|rode|is on horseback|sits in the saddle|is mounted)(?![\p{L}])/u.exec(s.action ?? '');
