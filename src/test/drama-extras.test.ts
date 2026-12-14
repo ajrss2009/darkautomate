@@ -228,7 +228,7 @@ console.log('drama-extras tests: OK');
   const src = path.join(dir, 'p.png');
   spawnSync('ffmpeg', ['-y', '-v', 'error', '-f', 'lavfi', '-i', 'testsrc=size=320x240', '-frames:v', '1', src]);
   const g = comicGuide({ ffmpeg: 'ffmpeg' } as never, src);
-  assert.ok(g && /\.comicguide\.jpg$/.test(g) && fs.existsSync(g), String(g));
+  assert.ok(g && /\.comicguide2\.jpg$/.test(g) && fs.existsSync(g), String(g));
   const pr = buildRef2vPrompt({ language: 'pt-BR', durationSec: 4, pictures: [{ role: 'panel', retention: 'weak_reference', note: 'comic-guide' }], shots: [{ t: 0, framing: 'wide shot', action: 'HENRIQUE in the storm' }] } as never);
   assert.ok(/blurred layout of the comic panel, a weak reference/.test(pr) && /real photographed live-action footage/.test(pr), pr);
   fs.rmSync(dir, { recursive: true, force: true });
@@ -259,4 +259,24 @@ console.log('drama-extras tests: OK');
   const dry = buildRef2vPrompt({ language: 'pt-BR', durationSec: 4, setting: 'Harsh midday sun.', pictures: pics, shots: [{ t: 0, framing: 'close-up', action: 'TAINÁ glares' }] } as never);
   assert.ok(!/real rain|snow falls/i.test(dry));
   console.log('ok   gibi desfocado: chuva do cenário aparece no texto');
+}
+
+/* guia de gibi sem balão nem borda; depois da tempestade não chove; cavaleiro sem clone */
+{
+  const { comicGuide } = require('../main/story-refs') as typeof import('../main/story-refs');
+  const { buildRef2vPrompt } = require('../main/h3-ref2v') as typeof import('../main/h3-ref2v');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'comic-balloon-'));
+  const src = path.join(dir, 'b.png');
+  /* quadro marrom com borda branca e um balão branco grande no alto */
+  spawnSync('ffmpeg', ['-y', '-v', 'error', '-f', 'lavfi', '-i', 'color=c=0x6a4a30:size=400x300', '-vf', 'pad=440:340:20:20:white,drawbox=x=60:y=40:w=200:h=90:color=white:t=fill', '-frames:v', '1', src]);
+  const g = comicGuide({ ffmpeg: 'ffmpeg' } as never, src)!;
+  const raw = spawnSync('ffmpeg', ['-v', 'error', '-i', g, '-vf', 'scale=11:8,format=gray', '-f', 'rawvideo', '-']).stdout as Buffer;
+  assert.ok(raw.length === 88 && Math.max(...raw) < 170, 'balão/borda ainda claros: ' + Math.max(...raw));
+  fs.rmSync(dir, { recursive: true, force: true });
+  const pics = [{ role: 'panel', retention: 'weak_reference', note: 'comic-guide' }];
+  const post = buildRef2vPrompt({ language: 'pt-BR', durationSec: 4, setting: 'Damp post-storm clearing with low morning mist.', pictures: pics, shots: [{ t: 0, framing: 'wide shot', action: 'TAINÁ waits' }] } as never);
+  assert.ok(!/real rain/.test(post), post);
+  const ride = buildRef2vPrompt({ language: 'pt-BR', durationSec: 4, pictures: [{ role: 'character', name: 'LUCAS' }, { role: 'character', name: 'TAINÁ' }], shots: [{ t: 0, framing: 'wide shot', action: 'TAINÁ in the foreground turns as LUCAS rides Égua Ventania into the clearing.' }] } as never);
+  assert.ok(/LUCAS is the rider and stays in the saddle/.test(ride) && !/TAINÁ is the rider/.test(ride), ride);
+  console.log('ok   gibi: guia sem balão/borda, pós-tempestade seco, cavaleiro único');
 }

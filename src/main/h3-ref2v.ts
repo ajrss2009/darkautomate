@@ -210,7 +210,9 @@ export function buildRef2vPrompt(spec: H3SceneSpec): string {
   if (spec.setting) head.push(sentence(spec.setting));
   /* gibi com quadro desfocado: a chuva vinha dos riscos do quadro nítido — agora o texto precisa MOSTRAR o tempo, com o que se vê */
   if (spec.setting && pics.some((p) => p.role === 'panel' && p.note === 'comic-guide')) {
-    if (/\b(rain\w*|storm\w*|downpour|chuva|tempestade)\b/i.test(spec.setting)) head.push('Heavy real rain pours down through the whole shot, drops falling across the frame and splashing on the ground, hair and clothes soaked and dripping.');
+    /* "post-storm clearing"/"depois da chuva" é tempo SECO: a regra fez chover na s189 */
+    const after = /\b(post[- ]?(storm|rain)|after the (storm|rain)|rain[- ]?(soaked|washed)|depois da (chuva|tempestade)|p[óo]s[- ]?(chuva|tempestade))\b/i.test(spec.setting);
+    if (!after && /\b(rain\w*|storm\w*|downpour|chuva|tempestade)\b/i.test(spec.setting)) head.push('Heavy real rain pours down through the whole shot, drops falling across the frame and splashing on the ground, hair and clothes soaked and dripping.');
     else if (/\b(snow\w*|blizzard|neve|nevasca)\b/i.test(spec.setting)) head.push('Real snow falls through the whole shot, settling on hair, shoulders and the ground.');
   }
 
@@ -230,6 +232,13 @@ export function buildRef2vPrompt(spec: H3SceneSpec): string {
     /* PLANO DE LONGE OU DE COSTAS (painel de HQ): sem regra de olhar/conversa — ela puxava o trio para um plano médio frontal */
     const far = distantShot(s);
     if (s.action) bits.push(sentence(talksToLens ? s.action : unfront(s.action)));
+    /* CAVALEIRO: "LUCAS rides into the clearing" + "os dois se olham" fazia o H3 pôr um LUCAS montado e OUTRO em pé (s189) */
+    {
+      const rider = /(?<![\p{L}\p{N}_])([\p{Lu}][\p{Lu}\p{N}_-]+)(?:\s+\p{Ll}+)?\s+(?:rides?|riding|rode|is on horseback|sits in the saddle|is mounted)(?![\p{L}])/u.exec(s.action ?? '');
+      const rn = rider?.[1];
+      if (rn && pics.some((p) => p.role === 'character' && p.name.trim().toUpperCase() === rn)) bits.push(`${rn} is the rider and stays in the saddle on the horse the whole shot; there is only one ${rn}, the one on the horse.`);
+    }
+
     /* OLHAR: sem direção escrita, o H3 punha quem fala de frente para a câmera (retratos de estúdio são frontais).
        Eixo fixo: 1º personagem à esquerda olhando para a direita; o outro à direita olhando para a esquerda. */
     {

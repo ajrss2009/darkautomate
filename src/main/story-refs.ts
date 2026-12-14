@@ -231,11 +231,19 @@ export function guideFrame(s: Pick<Settings, 'ffmpeg'>, frame: string): string |
 
 /** Guia de composição de quadro de GIBI para vídeo realista: reduzido a 24 px, ampliado e borrado, com metade da cor —
  *  ficam onde cada figura está, o tamanho, o ângulo e as manchas de cor; somem contorno, hachura, chuva desenhada e letras. */
-export const COMIC_GUIDE_VF = 'scale=24:24:force_original_aspect_ratio=decrease:flags=area,scale=480:480:force_original_aspect_ratio=decrease:flags=bicubic,gblur=sigma=10,hue=s=0.5';
+/* BALÕES E BORDA: no guia borrado eles ainda eram manchas brancas e o H3 os redesenhava como balão e moldura de gibi
+   (s165, 13/12). Antes de borrar, o papel branco (quase branco e sem cor) vira a cor das redondezas: 1º a média do quadro,
+   depois a versão borrada dela. */
+const GUIDE_WHITE = "255*gte(min(min(r(X,Y),g(X,Y)),b(X,Y)),190)*lte(max(max(r(X,Y),g(X,Y)),b(X,Y))-min(min(r(X,Y),g(X,Y)),b(X,Y)),45)";
+export const COMIC_GUIDE_FC = '[0]scale=96:96:force_original_aspect_ratio=decrease:flags=area,format=gbrp,split=4[a][b][c][d];'
+  + `[b]geq=r='${GUIDE_WHITE}':g='${GUIDE_WHITE}':b='${GUIDE_WHITE}',dilation,dilation,split=2[m1][m2];`
+  + '[c]scale=1:1:flags=area[avg];[avg][d]scale2ref[fill][dd];[dd]nullsink;[a]split[a1][a2];'
+  + '[a1][fill][m1]maskedmerge,gblur=sigma=12[f2];[a2][f2][m2]maskedmerge,'
+  + 'scale=24:24:force_original_aspect_ratio=decrease:flags=area,scale=480:480:force_original_aspect_ratio=decrease:flags=bicubic,gblur=sigma=10,hue=s=0.5,format=yuv420p';
 export function comicGuide(s: Pick<Settings, 'ffmpeg'>, panel: string): string | undefined {
-  const g = panel.replace(/\.(png|jpe?g|webp)$/i, '') + '.comicguide.jpg';
+  const g = panel.replace(/\.(png|jpe?g|webp)$/i, '') + '.comicguide2.jpg';
   if (!fs.existsSync(g)) {
-    try { spawnSync(resolveBin(s.ffmpeg), ['-y', '-v', 'error', '-i', panel, '-vf', COMIC_GUIDE_VF, '-q:v', '4', g], { timeout: 20_000, windowsHide: true }); } catch { /* sem guia */ }
+    try { spawnSync(resolveBin(s.ffmpeg), ['-y', '-v', 'error', '-i', panel, '-filter_complex', COMIC_GUIDE_FC, '-q:v', '4', g], { timeout: 20_000, windowsHide: true }); } catch { /* sem guia */ }
   }
   return fs.existsSync(g) ? g : undefined;
 }
