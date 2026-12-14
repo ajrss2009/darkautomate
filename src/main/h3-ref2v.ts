@@ -115,6 +115,8 @@ function pictureClause(p: RefPicture, i: number): string {
   const tag = `<Picture ${i + 1}>`;
   /* remix: quadro do vídeo original — só composição; quem aparece nele vira o elenco do remix (nunca copiar rosto/corpo) */
   if (p.role === 'panel' && p.note === 'original-frame') return `${tag} is a blurred layout of the ORIGINAL shot, a ${RET_TEXT[p.retention]} used only for camera angle, framing, distance, where each figure stands and the light and color layout; faces, hair, bodies and clothes come only from the character pictures`;
+  /* gibi em vídeo realista: o quadro vai DESFOCADO (guia), como o do remix — só posição, tamanho, ângulo e cor */
+  if (p.role === 'panel' && p.note === 'comic-guide') return `${tag} is a blurred layout of the comic panel, a ${RET_TEXT[p.retention]} used only for camera angle, framing, distance and the light and color layout; the scene itself is real photographed live-action footage and the people in it are only the characters named in this description`;
   if (p.role === 'panel') return `${tag} is a storyboard/comic panel used only as a ${RET_TEXT[p.retention]} composition guide for camera framing, pose and blocking, never as a character or environment identity source${p.note === 'live-action' ? '; everything drawn in it is rendered as real photographed footage: its weather and motion become real falling rain, real wind and real dust, with natural motion blur' : ''}`;
   /* sem o nome do item (em português ele aparecia escrito no objeto, ex.: 'Caderno de anotações e caneta') */
   if (p.role === 'location') return `${tag} is the environment of the scene (${RET_TEXT[p.retention]}: ${p.note ?? 'architecture, set dressing, light and palette'})`;
@@ -206,6 +208,11 @@ export function buildRef2vPrompt(spec: H3SceneSpec): string {
   if (spec.ages?.length) head.push(sentence(`Ages stay fixed: ${spec.ages.map((a) => `${a.name} is ${a.age} years old`).join(', ')}`));
   if (spec.wardrobe) head.push(sentence(`Wardrobe and colors stay exactly the same in every shot: ${flat(spec.wardrobe)}`));
   if (spec.setting) head.push(sentence(spec.setting));
+  /* gibi com quadro desfocado: a chuva vinha dos riscos do quadro nítido — agora o texto precisa MOSTRAR o tempo, com o que se vê */
+  if (spec.setting && pics.some((p) => p.role === 'panel' && p.note === 'comic-guide')) {
+    if (/\b(rain\w*|storm\w*|downpour|chuva|tempestade)\b/i.test(spec.setting)) head.push('Heavy real rain pours down through the whole shot, drops falling across the frame and splashing on the ground, hair and clothes soaked and dripping.');
+    else if (/\b(snow\w*|blizzard|neve|nevasca)\b/i.test(spec.setting)) head.push('Real snow falls through the whole shot, settling on hair, shoulders and the ground.');
+  }
 
   const parts: string[] = [];
   shots.forEach((s, i) => {

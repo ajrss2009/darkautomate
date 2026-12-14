@@ -229,6 +229,23 @@ export function guideFrame(s: Pick<Settings, 'ffmpeg'>, frame: string): string |
   return fs.existsSync(g) ? g : undefined;
 }
 
+/** Guia de composição de quadro de GIBI para vídeo realista: reduzido a 24 px, ampliado e borrado, com metade da cor —
+ *  ficam onde cada figura está, o tamanho, o ângulo e as manchas de cor; somem contorno, hachura, chuva desenhada e letras. */
+export const COMIC_GUIDE_VF = 'scale=24:24:force_original_aspect_ratio=decrease:flags=area,scale=480:480:force_original_aspect_ratio=decrease:flags=bicubic,gblur=sigma=10,hue=s=0.5';
+export function comicGuide(s: Pick<Settings, 'ffmpeg'>, panel: string): string | undefined {
+  const g = panel.replace(/\.(png|jpe?g|webp)$/i, '') + '.comicguide.jpg';
+  if (!fs.existsSync(g)) {
+    try { spawnSync(resolveBin(s.ffmpeg), ['-y', '-v', 'error', '-i', panel, '-vf', COMIC_GUIDE_VF, '-q:v', '4', g], { timeout: 20_000, windowsHide: true }); } catch { /* sem guia */ }
+  }
+  return fs.existsSync(g) ? g : undefined;
+}
+
+/** A história é filmada em live-action (estilo fotográfico, não desenho/anime/cartoon/3D)? */
+export function liveActionStory(p: Parameters<typeof storyStyle>[0]): boolean {
+  const st = storyStyle(p, { video: true });
+  return styleKind(st) === 'photo' && !/\b(comic|drawn|illustrat\w*|ink|cel[- ]shad\w*|watercolou?r|painted|painting|sketch\w*|quadrinho|desenho|aquarela)\b/i.test(st);
+}
+
 /**
  * Filtro que tira a retícula (pontos Ben-Day) de quadrinho impresso, conforme o tamanho da imagem:
  *  - página/quadro escaneado GRANDE (> 700 px): média de área numa redução funde os pontos em cor chapada;
@@ -497,7 +514,11 @@ export function ref2vPictures(s: Settings, p: Project, projectDir: string, scene
   const isOrig = !!pf && /[\\/]targets[\\/]p\d+\.jpg$/i.test(pf);
   if (pf && isOrig) pf = guideFrame(s, pf);
   else if (pf) pf = descreenPanel(s, panelCrop(s, pf, scene.panelNote));
-  if (pf && files.length < 9) { pictures.push({ role: 'panel', name: scene.panelNote ?? 'panel', retention: isOrig ? 'weak_reference' : 'partially_preserved', ...(isOrig ? { note: 'original-frame' } : {}) }); files.push(pf); }
+  /* quadro de GIBI num vídeo REALISTA: nítido, o H3 copiava os traços — chuva em riscos, balões, árvore e gente desenhada
+     coladas na cena (Quatro Dedos, s160–s164). Vai um GUIA DESFOCADO como no remix: posição, tamanho, ângulo e cor de cada figura. */
+  let comic = false;
+  if (pf && !isOrig && liveActionStory(p)) { const g = comicGuide(s, pf); if (g) { pf = g; comic = true; } }
+  if (pf && files.length < 9) { pictures.push({ role: 'panel', name: scene.panelNote ?? 'panel', retention: isOrig || comic ? 'weak_reference' : 'partially_preserved', ...(isOrig ? { note: 'original-frame' } : comic ? { note: 'comic-guide' } : {}) }); files.push(pf); }
   const wardrobe = cast.map((ch) => {
     const sw = projectSceneOutfit(p, scene, ch.name);
     if (sw) return `${ch.name} wears ${sw.replace(/\.$/, '')}`;

@@ -217,3 +217,46 @@ console.log('drama-extras tests: OK');
   assert.ok(!/real photographed footage/.test(drawn));
   console.log('ok   quadro de gibi: vira filmagem real só em vídeo realista');
 }
+
+/* gibi em vídeo realista: o quadro vai desfocado (guia) e o prompt diz que é só layout */
+{
+  const { comicGuide, liveActionStory } = require('../main/story-refs') as typeof import('../main/story-refs');
+  const { buildRef2vPrompt } = require('../main/h3-ref2v') as typeof import('../main/h3-ref2v');
+  assert.equal(liveActionStory({ idea: 'Transforme para realista. Cinematográfico.' } as never), true);
+  assert.equal(liveActionStory({ idea: 'x', videoStyle: '2D cartoon' } as never), false);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'comic-guide-'));
+  const src = path.join(dir, 'p.png');
+  spawnSync('ffmpeg', ['-y', '-v', 'error', '-f', 'lavfi', '-i', 'testsrc=size=320x240', '-frames:v', '1', src]);
+  const g = comicGuide({ ffmpeg: 'ffmpeg' } as never, src);
+  assert.ok(g && /\.comicguide\.jpg$/.test(g) && fs.existsSync(g), String(g));
+  const pr = buildRef2vPrompt({ language: 'pt-BR', durationSec: 4, pictures: [{ role: 'panel', retention: 'weak_reference', note: 'comic-guide' }], shots: [{ t: 0, framing: 'wide shot', action: 'HENRIQUE in the storm' }] } as never);
+  assert.ok(/blurred layout of the comic panel, a weak reference/.test(pr) && /real photographed live-action footage/.test(pr), pr);
+  fs.rmSync(dir, { recursive: true, force: true });
+  console.log('ok   gibi em vídeo realista: guia desfocado do quadro');
+}
+
+/* ➕ Parte 2: nome, número e ideia da continuação */
+{
+  const { nextPartName, partNumber, nextPartIdea, NEXT_PART_KEEP } = require('../shared/next-part') as typeof import('../shared/next-part');
+  assert.equal(nextPartName('Quatro Dedos parte 1'), 'Quatro Dedos parte 2');
+  assert.equal(nextPartName('Quatro Dedos Parte 9'), 'Quatro Dedos Parte 10');
+  assert.equal(nextPartName('Quatro Dedos'), 'Quatro Dedos parte 2');
+  assert.equal(partNumber('Quatro Dedos'), 1);
+  const idea = nextPartIdea({ name: 'Quatro Dedos parte 1', idea: 'Transforme para realista.', scenes: [{ narration: 'Voltei!' }, { title: 'Fim' }] } as never);
+  assert.ok(/^Transforme para realista\.\nCONTINUAÇÃO de "Quatro Dedos parte 1"/.test(idea) && /terminou com: Voltei! \/ Fim/.test(idea), idea);
+  const again = nextPartIdea({ name: 'Quatro Dedos parte 2', idea, scenes: [] } as never);
+  assert.equal((again.match(/CONTINUAÇÃO/g) ?? []).length, 1, again);
+  assert.ok(NEXT_PART_KEEP.includes('characters') && NEXT_PART_KEEP.includes('route'));
+  console.log('ok   ➕ Parte 2: nome, ideia e campos herdados');
+}
+
+/* gibi com quadro desfocado: a chuva do cenário vira chuva visível no texto */
+{
+  const { buildRef2vPrompt } = require('../main/h3-ref2v') as typeof import('../main/h3-ref2v');
+  const pics = [{ role: 'panel', retention: 'weak_reference', note: 'comic-guide' }];
+  const rain = buildRef2vPrompt({ language: 'pt-BR', durationSec: 4, setting: 'Torrential rain at night.', pictures: pics, shots: [{ t: 0, framing: 'close-up', action: 'TAINÁ glares' }] } as never);
+  assert.ok(/Heavy real rain pours down/.test(rain) && !/where each figure stands/.test(rain), rain);
+  const dry = buildRef2vPrompt({ language: 'pt-BR', durationSec: 4, setting: 'Harsh midday sun.', pictures: pics, shots: [{ t: 0, framing: 'close-up', action: 'TAINÁ glares' }] } as never);
+  assert.ok(!/real rain|snow falls/i.test(dry));
+  console.log('ok   gibi desfocado: chuva do cenário aparece no texto');
+}

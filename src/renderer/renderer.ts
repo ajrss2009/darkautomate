@@ -13,6 +13,8 @@ import { THUMB_DESIGN_TEMPLATES } from '../shared/thumbdesign';
 import { routeIcon, skillIcon, withIcon } from '../shared/list-icons';
 import { bigPreview, clampEdLayout, TL_K_MIN } from '../shared/ed-layout';
 import { PERIOD_STYLES, projectPeriod } from '../shared/period-style';
+import { nextPartName as nextPartLabel, partNumber } from '../shared/next-part';
+const nextPartNo = (name: string): number => partNumber(name) + 1;
 import { PRESETS, paletteBox, type Pal } from './palette-editor';
 import { renderVideosPage, type VideosCtx } from './videos-page';
 import { renderChannelsPage, type ChannelsCtx } from './channels-page';
@@ -71,6 +73,7 @@ interface Forge {
   createProject(i: unknown): Promise<Project>;
   seriesFormulas(): Promise<Array<{ id: string; name: string; premise: string }>>;
   seriesNext(id: string, o?: { run?: boolean }): Promise<{ project: Project; run?: boolean }>;
+  projectNextPart(id: string): Promise<{ project?: Project; canceled?: boolean }>;
   listFolds(): Promise<Array<{ id: string; name: string; angle?: string; skillId?: string }>>;
   getProject(id: string): Promise<Project>;
   updateProject(id: string, patch: unknown): Promise<Project>;
@@ -4879,6 +4882,15 @@ function renderEditor(keepScroll = false) {
           toast(`${r.project.name} criado — gerando`);
           await (window as unknown as { __vilaOpenEditor?: (id?: string) => Promise<void> }).__vilaOpenEditor?.(r.project.id);
         }) }, `🔁 Próximo episódio (Ep. ${p.series.episode + 1})`) : null,
+      /* continuação de projeto que não é série (gibi em partes): mesmo elenco, rota e estilo; o usuário escolhe as páginas novas */
+      !p.series?.formula ? h('button', { id: 'btn-next-part', disabled: runningIds.has(p.id),
+        title: `Cria "${nextPartLabel(p.name)}": mesmo elenco (personagens, cenários e objetos), rota, vozes, estilo e legendas; você escolhe as páginas ou arquivos novos`,
+        onclick: () => void guard(async () => {
+          const r = await forge.projectNextPart(p.id);
+          if (!r.project) return;
+          toast(`${r.project.name} criado com o mesmo elenco — confira as páginas e clique em Executar`);
+          await (window as unknown as { __vilaOpenEditor?: (id?: string) => Promise<void> }).__vilaOpenEditor?.(r.project.id);
+        }) }, `➕ Parte ${nextPartNo(p.name)}`) : null,
       h('button', { onclick: () => void forge.openFolder(p.id) }, 'Abrir pasta')),
     progressNode(),
     ...(preflight && preflight.projectId === p.id && preflight.steps.some((s) => s.harness)

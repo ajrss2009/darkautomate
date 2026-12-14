@@ -115,6 +115,7 @@ import { deriveProject, type DeriveInput } from './derive';
 import { voicePreview, type VoicePreviewInput } from './voice-preview';
 import { languageName } from './prompts';
 import { SERIES_FORMULAS, episodeName, formulaById, nextEpisodeSeries, nextHookOf } from './microdrama-series';
+import { NEXT_PART_KEEP, nextPartIdea, nextPartName } from '../shared/next-part';
 import { BatchRunner, batchPending, readBatchState, writeBatchState, type BatchJob, type BatchState } from './batch';
 import { prepareReferences } from './references';
 import { importClaudeSkill, type SkillImportInput } from './skill-import';
@@ -1496,6 +1497,30 @@ async function createNextEpisode(prevId: string, o: { run?: boolean } = {}): Pro
   send({ t: 'log', projectId: p.id, line: `🔁 ${p.name}: continua do último quadro do Ep. ${n - 1}${hook ? ` — gancho: ${hook.slice(0, 140)}` : ''}` } as EngineEvent);
   if (o.run !== false) void startRun(p.id).catch((e) => console.error(`[série] ${p.id}: ${(e as Error).message}`));
   return { project: p, run: o.run !== false };
+}
+
+/**
+ * ➕ PARTE N de um projeto que não é série (ex.: gibi em várias partes): o usuário escolhe as páginas/arquivos novos e o
+ * projeto nasce com o mesmo elenco congelado (personagens, cenários, objetos), rota, vozes, estilo e legendas. Não começa a
+ * gerar sozinho — o usuário confere a ideia e as páginas antes de executar.
+ */
+async function createNextPart(prevId: string): Promise<{ project?: Project; canceled?: boolean }> {
+  const prev = ops.readProject(settings, prevId);
+  const name = nextPartName(prev.name);
+  const opts = { title: `${name}: páginas ou arquivos da nova parte`, properties: ['openFile', 'multiSelections'] as Array<'openFile' | 'multiSelections'>,
+    filters: [{ name: 'Imagens, PDF e vídeos', extensions: ['jpg', 'jpeg', 'png', 'webp', 'pdf', 'mp4', 'mov', 'mkv', 'webm'] }, { name: 'Todos', extensions: ['*'] }] };
+  const r = win ? await dialog.showOpenDialog(win, opts) : await dialog.showOpenDialog(opts);
+  if (r.canceled || !r.filePaths.length) return { canceled: true };
+  const p = await createProjectFull({
+    name, videoType: prev.videoType, skillId: prev.skillId, aspect: prev.aspect, targetDurationSec: prev.targetDurationSec,
+    language: prev.language, quality: prev.quality, channelId: prev.channelId, maxProductionMin: prev.maxProductionMin, sceneConcurrency: prev.sceneConcurrency,
+    idea: nextPartIdea(prev), attachFiles: r.filePaths.slice(0, 24),
+  } as CreateInput);
+  const src = prev as unknown as Record<string, unknown>, dst = p as unknown as Record<string, unknown>;
+  for (const k of NEXT_PART_KEEP) if (src[k] !== undefined) dst[k] = JSON.parse(JSON.stringify(src[k]));
+  ops.saveProjectFile(settings, p);
+  send({ t: 'log', projectId: p.id, line: `➕ ${p.name}: continuação de "${prev.name}" — mesmo elenco (${(p.characters ?? []).length} item(ns) da biblioteca), rota e estilo; ${r.filePaths.length} arquivo(s) anexado(s)` } as EngineEvent);
+  return { project: p };
 }
 
 async function createProjectFull(input0: CreateInput): Promise<Project> {
@@ -2910,6 +2935,7 @@ function registerIpc() {
   h('project:create', (input0: CreateInput) => createProjectFull(input0));
   h('series:formulas', () => SERIES_FORMULAS.map((f) => ({ id: f.id, name: f.name, premise: f.premise })));
   h('series:next', (id: string, o?: { run?: boolean }) => createNextEpisode(String(id), o ?? {}));
+  h('project:next-part', (id: string) => createNextPart(String(id)));
   h('projects:root', () => { fs.mkdirSync(projectsDir(settings), { recursive: true }); return projectsDir(settings); });
   h('projects:open-root', () => { fs.mkdirSync(projectsDir(settings), { recursive: true }); return shell.openPath(projectsDir(settings)); });
   h('project:get', (id: string) => ops.readProject(settings, id));
