@@ -166,6 +166,29 @@ export function lifelessNames(actions: string[], names: string[]): string[] {
   });
 }
 
+/**
+ * CORPO EM CENA + CLONE (revisor): no plano médio/aberto o H3 punha o morto EM PÉ ao lado do próprio corpo (ressuscitei s16,
+ * 8 tentativas). Só quando o revisor acha clone: todo plano vira close/médio-close com UMA pessoa viva (quem fala, senão a
+ * 1ª citada), olhando para o corpo. Perde o plano geral, mas sai certo. Devolve undefined se não há corpo na cena. (função pura)
+ */
+export function closeShotsForBody(shots: H3Shot[], cast: string[]): H3Shot[] | undefined {
+  const up = cast.map((n) => n.trim().toUpperCase());
+  const dead = lifelessNames(shots.map((s) => s.action ?? ''), up);
+  if (!dead.length) return undefined;
+  const d = dead[0]!;
+  const living = up.filter((n) => !dead.includes(n));
+  const named = (a: string) => living.filter((n) => new RegExp(`(?<![\\p{L}\\p{N}_])${esc(n)}(?![\\p{L}\\p{N}_])`, 'iu').test(a));
+  /* o 1º PLANO apresenta quem está nas referências: até num médio-close só do padre o H3 pôs o ERNE em pé (s16, revisor).
+     O 1º plano passa a ser o CORPO em close; a fala dele vai em off. */
+  return shots.map((s, i) => {
+    if (i === 0) return { ...s, framing: 'close-up', offscreen: s.speaker ? true : s.offscreen, action: `${d}'s lifeless body lying still on the altar, eyes closed, seen up close; nobody else in frame.` };
+    if (/close-?up/i.test(s.framing ?? '') && named(s.action ?? '').length <= 1) return s;
+    const who = s.speaker && !s.offscreen ? s.speaker.trim().toUpperCase() : named(s.action ?? '')[0];
+    if (!who) return { ...s, framing: 'close-up', action: `${d}'s lifeless body lying still on the altar, eyes closed, seen up close.` };
+    return { ...s, framing: 'medium close-up', action: `${who}, the only living person in frame, beside ${d}'s lifeless body lying at the lower edge of the frame, eyes on ${d}'s body.` };
+  });
+}
+
 const CUT_PHRASES = ['the camera cuts to', 'the shot cuts to', 'the camera cuts to', 'the shot switches to'];
 
 /**

@@ -217,6 +217,8 @@ export interface Scene {
   pluginsOverride?: string[];
   notes?: string;                      // instruções de ajuste (edição por prompt)
   variation?: number;                  // incrementa ao 'regenerar' para mudar seed/cache
+  /** o revisor achou clone numa cena com corpo: os planos viraram close/médio-close (não repete a conversão) */
+  bodyCloseUps?: boolean;
   manualDuration?: boolean;            // duração definida pelo usuário (ignora a do áudio)
   keepSpeech?: boolean;                // duração travada pelo app (remix): estica até o fim da fala; false = o usuário editou
   subtitle?: string;                   // texto da legenda (vazio = usa a narração)

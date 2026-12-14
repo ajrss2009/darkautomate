@@ -360,3 +360,33 @@ console.log('drama-extras tests: OK');
   assert.ok(/ERNE is a lifeless body in the whole video/.test(pr) && !/Picture \d> is ERNE/.test(pr) && /ERNE is visible only as the lifeless body/.test(pr), pr);
   console.log('ok   morto sem foto: só pelo texto');
 }
+
+/* revisor achou clone em cena com corpo: só planos fechados, uma pessoa viva por plano */
+{
+  const { closeShotsForBody } = require('../main/h3-ref2v') as typeof import('../main/h3-ref2v');
+  const shots = [
+    { t: 0, framing: 'medium shot', action: "Two people in frame beside ERNE's lifeless body lying on the stone altar: SACERDOTE on the left points at ERNE's chest, speaking to PARENTE, who listens.", speaker: 'SACERDOTE', line: 'Aqui.' },
+    { t: 3, framing: 'close-up', action: "SACERDOTE, one person in frame, eyes on ERNE's lifeless body.", speaker: 'SACERDOTE', line: 'No peito.' },
+    { t: 6, framing: 'medium shot', action: 'PARENTE on the right lowers his hand.', speaker: 'PARENTE', line: 'Pronto.' },
+  ];
+  const c = closeShotsForBody(shots as never, ['ERNE', 'SACERDOTE', 'PARENTE'])!;
+  assert.ok(c[0]!.framing === 'close-up' && /^ERNE's lifeless body lying still/.test(c[0]!.action!) && c[0]!.line === 'Aqui.' && c[0]!.offscreen === true, JSON.stringify(c[0]));
+  assert.equal(c[1], shots[1]);
+  assert.ok(/^PARENTE, the only living person/.test(c[2]!.action!));
+  assert.equal(closeShotsForBody([{ t: 0, action: 'ELENA smiles' }] as never, ['ELENA']), undefined);
+  console.log('ok   clone com corpo: só planos fechados');
+}
+
+/* revisor com o harness do projeto: lê o JSON da resposta e marca clone */
+{
+  const { judgeClipWith } = require('../main/vision') as typeof import('../main/vision');
+  (async () => {
+    let asked: string[] = [];
+    const qa = await judgeClipWith(async (_p, imgs) => { asked = imgs; return 'Vi o ERNE deitado e em pé.\n```json\n{"floating_particles":false,"text_or_balloons":false,"people":[4,3,2],"same_look_pairs":1,"why":"ERNE deitado e em pé"}\n```'; },
+      'C:/x/t1-folha.jpg', ['C:/x/t1-q1.jpg', 'C:/x/t1-q2.jpg', 'C:/x/t1-q3.jpg'], ['ERNE', 'SACERDOTE', 'PARENTE']);
+    assert.ok(qa && qa.duplicates && !qa.particles && asked.length === 4 && /ERNE deitado e em pé/.test(qa.why), JSON.stringify(qa));
+    const clean = await judgeClipWith(async () => '{"floating_particles":false,"text_or_balloons":false,"people":[2,1,1],"same_look_pairs":0,"why":"ok"}', 'a.jpg', ['b.jpg'], ['A', 'B']);
+    assert.ok(clean && !clean.duplicates && clean.why === 'limpo', JSON.stringify(clean));
+    console.log('ok   revisor com o harness do projeto');
+  })().catch((e) => { console.error('FAIL revisor harness', e); process.exitCode = 1; });
+}

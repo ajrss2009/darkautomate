@@ -130,3 +130,34 @@ export async function judgeClip(sheet: string, frames: string[], cast: string[],
     return { particles, duplicates, text, people, why: why || 'limpo', model };
   } catch (e) { log?.(`revisão visual: ${(e as Error).message}`); return undefined; }
 }
+
+/**
+ * REVISOR com o HARNESS/LLM DO PROJETO (pedido do usuário, 14/12: nada de Ollama). ask = uma pergunta com as imagens anexadas,
+ * devolve o texto da resposta. Uma chamada só: folha de 6 quadros + 3 quadros grandes. O corpo de um morto conta como pessoa;
+ * o mesmo personagem deitado E em pé no mesmo quadro é clone.
+ */
+export async function judgeClipWith(ask: (prompt: string, images: string[]) => Promise<string | undefined>, sheet: string, frames: string[], cast: string[], log?: (l: string) => void, model = 'harness'): Promise<ClipDefects | undefined> {
+  const names = (f: string) => f.split(/[\\/]/).pop()!;
+  const prompt = `Você é o REVISOR de vídeo deste projeto. Abra estas imagens de UM clipe live-action gerado por IA: ${names(sheet)} (6 quadros do clipe em 3 colunas x 2 linhas) e ${frames.map(names).join(', ')} (3 quadros grandes). ` +
+    `Elenco da cena: ${cast.length ? cast.join(', ') : '(não informado)'}. Procure defeitos de geração:\n` +
+    '- floating_particles: flocos, neve, confete, pedaços de papel, pontos ou orbes de luz espalhados ou flutuando (luminárias e janelas normais não contam);\n' +
+    '- text_or_balloons: letras ou palavras legíveis, placas com letras, rótulos ou balões de HQ;\n' +
+    '- clones: a MESMA pessoa duas vezes no mesmo quadro (mesmo rosto, cabelo E roupa) — inclusive alguém deitado/morto E a mesma pessoa em pé ao lado; ou mais pessoas no quadro do que o elenco.\n' +
+    'Para cada quadro grande conte as pessoas visíveis (um corpo deitado conta como pessoa). Responda SOMENTE com este JSON, sem texto antes ou depois: ' +
+    '{"floating_particles":false,"text_or_balloons":false,"people":[0,0,0],"same_look_pairs":0,"why":"motivo curto em português"}';
+  try {
+    const raw = await ask(prompt, [sheet, ...frames]);
+    const m = raw && /\{[\s\S]*\}/.exec(raw.replace(/```(?:json)?/g, ''));
+    if (!m) { log?.('revisor: a resposta não trouxe o JSON — clipe não revisado'); return undefined; }
+    const j = JSON.parse(m[0]) as Record<string, unknown>;
+    const people = Array.isArray(j['people']) ? (j['people'] as unknown[]).map((n) => Number(n) || 0) : [];
+    const pairs = Number(j['same_look_pairs']) || 0;
+    const crowd = cast.length > 0 && people.some((n) => n > cast.length);
+    const duplicates = pairs > 0 || crowd;
+    const particles = j['floating_particles'] === true;
+    const text = j['text_or_balloons'] === true;
+    const why = [particles ? 'flocos/partículas/pontos de luz' : '', duplicates ? (crowd ? `${Math.max(...people)} pessoas num quadro (elenco: ${cast.length})` : 'duas pessoas iguais no mesmo quadro (clone)') : '', text ? 'texto/balões' : '']
+      .filter(Boolean).join('; ') || 'limpo';
+    return { particles, duplicates, text, people, why: typeof j['why'] === 'string' && j['why'] && why !== 'limpo' ? `${why} — ${j['why']}` : why, model };
+  } catch (e) { log?.(`revisor: ${(e as Error).message.slice(0, 160)}`); return undefined; }
+}

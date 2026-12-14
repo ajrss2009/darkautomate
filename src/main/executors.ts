@@ -20,7 +20,7 @@ import { publishEverywhere } from './channel-publish';
 import { runShowrunner, showrunnerKind } from './showrunner';
 import * as prov from './providers';
 import * as ff from './ffmpeg';
-import { clipDefectScore, judgeClip } from './vision';
+import { clipDefectScore, judgeClipWith } from './vision';
 import { graphFamily, injectModelLora, projectPeriod } from '../shared/period-style';
 import { spawn } from 'node:child_process';
 import { decodeMono, hexColor, isAppVisualizer, visualizerBox, writeVisualizer } from './visualizer';
@@ -67,7 +67,7 @@ import { thumbStyleImage } from './thumb-ref';
 import { editParamsFromRef, ensureCutTimes } from './references';
 import { REMIX_SINGLE_PASS_MAX, linesIn, remixBlocks, remixTargets, remixWords, targetFrames, targetsText } from './remix-long';
 import { analysisMdPath, analysisPrompt, measureReference, measuresText, readAnalysis } from './remix-analysis';
-import { buildRef2vPrompt, distantShot } from './h3-ref2v';
+import { buildRef2vPrompt, distantShot, closeShotsForBody } from './h3-ref2v';
 import { castInShots, cloneCharacterRef, libraryRefsTool, nameTheBody, projectSeed, ref2vPictures, speechScore, storyStyle, voiceRefFile } from './story-refs';
 import { singleViewOf } from './sheet-crop';
 import * as libChars from './characters';
@@ -1376,11 +1376,13 @@ const comfyExec = (o: ExecutorOptions): Executor => async (c) => {
   }
   /* REVISÃO VISUAL (o app revisa cada cena): flocos/pontos de luz e clones → nova tomada com outra semente (até 2), fica a melhor */
   const vqaParams = c.step.params as Record<string, unknown> | undefined;
-  if (ref2vDone && c.scene && c.sceneDir && !vqaParams?.['refVideo'] && c.settings.defaults?.visualQa === true && !c.signal.aborted) {
+  /* REVISOR = harness/LLM DO PROJETO (etapa de revisão da rota; senão a do plano de cenas). Ligado por padrão; desliga com visualQa: false */
+  const qaStep = (c.project.route?.steps ?? []).filter((st) => st.enabled !== false && st.bindings?.some((bb) => bb.type === 'harness'));
+  const qaBind = (qaStep.find((st) => st.kind === 'review') ?? qaStep.find((st) => st.kind === 'scene_plan') ?? qaStep[0])?.bindings.find((bb) => bb.type === 'harness') as HarnessBinding | undefined;
+  if (ref2vDone && c.scene && c.sceneDir && !vqaParams?.['refVideo'] && c.settings.defaults?.visualQa !== false && qaBind && !c.signal.aborted) {
     const tools = o.toolsDir ?? path.resolve(__dirname, '../../tools');
     const qaDir = path.join(c.sceneDir, '.qa'); fs.mkdirSync(qaDir, { recursive: true });
     const cast = castInShots(c.projectDir, c.scene).map((x) => x.name);
-    const ollama = c.settings.providers.find((p) => /ollama/i.test(p.id))?.baseUrl?.replace(/\/v1\/?$/, '');
     const review = async (clip: string, tag: string) => {
       const dur = await ff.duration(c.settings.ffprobe, clip).catch(() => 0);
       if (!(dur > 0)) return undefined;
@@ -1392,7 +1394,11 @@ const comfyExec = (o: ExecutorOptions): Executor => async (c) => {
         await ff.run(c.settings.ffmpeg, ['-y', '-ss', (dur * at).toFixed(2), '-i', clip, '-frames:v', '1', '-vf', 'scale=1024:-2', f], c.signal);
         frames.push(f);
       }
-      return judgeClip(sheet, frames, cast, ollama, c.log);
+      const hq = await resolveHarness(c.settings, qaBind, c.project.route?.harnessFallback);
+      const ask = async (prompt: string, images: string[]) => (await runHarness(hq.cfg, { cwd: qaDir, prompt, model: hq.model, effort: (qaBind.effort ?? hq.cfg.effort) as never, signal: c.signal, timeoutSec: 600,
+        env: hq.id === 'antigravity' ? agyEnvForProject(c.settings, c.project) : undefined, images, tools: isHttpHarness(hq.cfg) ? undefined : { roots: [qaDir], allowShell: false } })).stdout;
+      c.log(`revisor: ${hq.id}${hq.model ? '/' + hq.model : ''} (harness do projeto)`);
+      return judgeClipWith(ask, sheet, frames, cast, c.log, `${hq.id}${hq.model ? '/' + hq.model : ''}`);
     };
     let qa = await review(finalDest, 't1');
     if (qa) c.log(`Revisão visual ${c.scene.id}: ${qa.why}${qa.people.length ? ` (pessoas por quadro: ${qa.people.join('/')})` : ''}`);
@@ -1404,6 +1410,16 @@ const comfyExec = (o: ExecutorOptions): Executor => async (c) => {
       try { const pj = path.join(c.projectDir, 'project.json'); const j = JSON.parse(fs.readFileSync(pj, 'utf8')) as Record<string, unknown>; j['h3NoImageLocations'] = c.project.h3NoImageLocations; fs.writeFileSync(pj, JSON.stringify(j, null, 2)); } catch { /* fica na memória da execução */ }
       c.log(`Revisão visual: partículas na cena ${c.scene.id} — a imagem do cenário "${loc}" gera pontos de luz no MiniMax H3; daqui em diante esse cenário vai só por texto. Gerando de novo sem a imagem.`);
       return comfyExec(o)(c);
+    }
+    /* CORPO EM CENA + CLONE: o revisor achou duas pessoas iguais (o morto em pé ao lado do corpo) — só planos fechados e gera de novo */
+    if (qa?.duplicates && !c.scene.bodyCloseUps) {
+      const closed = closeShotsForBody(c.scene.shots ?? [], cast);
+      if (closed) {
+        c.scene.shots = closed; c.scene.bodyCloseUps = true;
+        try { const pj = path.join(c.projectDir, 'project.json'); const j = JSON.parse(fs.readFileSync(pj, 'utf8')) as { scenes?: Array<Record<string, unknown>> }; const sj = j.scenes?.find((x) => x['id'] === c.scene!.id); if (sj) { sj['shots'] = closed; sj['bodyCloseUps'] = true; fs.writeFileSync(pj, JSON.stringify(j, null, 2)); } } catch { /* fica só na memória */ }
+        c.log(`Revisão visual: clone na cena ${c.scene.id}, que tem um corpo — o H3 põe o morto em pé no plano aberto; a cena passa a usar só close e médio-close. Gerando de novo.`);
+        return comfyExec(o)(c);
+      }
     }
     const speechNow = () => { try { const t = String(JSON.parse(fs.readFileSync(wordsPath(c.sceneDir!), 'utf8')).text ?? ''); return c.scene!.narration?.trim() ? speechScore(t, c.scene!.narration).score : 1; } catch { return 1; } };
     const takeFiles = [finalDest, path.join(c.sceneDir, 'audio', 'narration.wav'), wordsPath(c.sceneDir)];

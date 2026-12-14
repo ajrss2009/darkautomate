@@ -584,6 +584,11 @@ export function ref2vPictures(s: Settings, p: Project, projectDir: string, scene
     const head = headCrop(s, projectDir, files[i]!);
     if (head) { files[i] = head; pictures[i] = { ...pic, note: 'face' }; }
   });
+  /* e vai por ÚLTIMO: a Picture 1 é a que o H3 mais põe em cena (em pé) */
+  for (const n of deadNow) {
+    const k = pictures.findIndex((x) => x.role === 'character' && x.name.trim().toUpperCase() === n);
+    if (k >= 0) { pictures.push(pictures.splice(k, 1)[0]!); files.push(files.splice(k, 1)[0]!); }
+  }
   return { pictures, files, wardrobe, ages, identities };
 }
 
