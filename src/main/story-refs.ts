@@ -281,6 +281,11 @@ export function headCrop(s: Pick<Settings, 'ffmpeg'>, projectDir: string, file: 
   } catch { return undefined; }
 }
 
+/** O pedido troca personagens/cenário do gibi ("troque X por Y", "no lugar de", "substitua")? */
+export function comicSwap(p: Pick<Project, 'idea'>): boolean {
+  return /\b(troque|trocar|troca|substitua|substituir|substitui|no lugar d[eoa]s?|em vez d[eoa]s?|swap|replace)\b/i.test(p.idea ?? '');
+}
+
 /** A história é filmada em live-action (estilo fotográfico, não desenho/anime/cartoon/3D)? */
 export function liveActionStory(p: Parameters<typeof storyStyle>[0]): boolean {
   const st = storyStyle(p, { video: true });
@@ -565,8 +570,13 @@ export function ref2vPictures(s: Settings, p: Project, projectDir: string, scene
   /* MORTO EM CENA: a figura em pé do quadrinho virava o morto em pé (ressuscitei s16, 4 tentativas) — sem quadro */
   if (pf && lifelessNames((scene.shots ?? []).map((x) => x.action ?? ''), cast.map((c) => c.name.trim().toUpperCase())).length) pf = undefined;
   let comic = false;
+  /* GIBI COM TROCA DE ELENCO/CENÁRIO ("troque CONAN por MARLOCK…"): nítido, o quadro levava o rosto, o corpo e o lugar do original —
+     vai o mesmo guia desfocado, em qualquer estilo (desenhado também) */
+  const swap = comicSwap(p);
+  let swapGuide = false;
   if (pf && !isOrig && liveActionStory(p)) { const g = comicGuide(s, pf); if (g) { pf = g; comic = true; } }
-  if (pf && files.length < 9) { pictures.push({ role: 'panel', name: scene.panelNote ?? 'panel', retention: isOrig || comic ? 'weak_reference' : 'partially_preserved', ...(isOrig ? { note: 'original-frame' } : comic ? { note: 'comic-guide' } : {}) }); files.push(pf); }
+  else if (pf && !isOrig && swap) { const g = comicGuide(s, pf); if (g) { pf = g; swapGuide = true; } }
+  if (pf && files.length < 9) { pictures.push({ role: 'panel', name: scene.panelNote ?? 'panel', retention: isOrig || comic || swapGuide ? 'weak_reference' : 'partially_preserved', ...(isOrig ? { note: 'original-frame' } : comic ? { note: 'comic-guide' } : swapGuide ? { note: 'comic-swap' } : {}) }); files.push(pf); }
   const wardrobe = cast.map((ch) => {
     const sw = projectSceneOutfit(p, scene, ch.name);
     if (sw) return `${ch.name} wears ${sw.replace(/\.$/, '')}`;

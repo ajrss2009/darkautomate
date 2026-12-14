@@ -390,3 +390,16 @@ console.log('drama-extras tests: OK');
     console.log('ok   revisor com o harness do projeto');
   })().catch((e) => { console.error('FAIL revisor harness', e); process.exitCode = 1; });
 }
+
+/* gibi com troca de elenco: guia desfocado em qualquer estilo e regra de nomes novos */
+{
+  const { comicSwap } = require('../main/story-refs') as typeof import('../main/story-refs');
+  const { buildRef2vPrompt } = require('../main/h3-ref2v') as typeof import('../main/h3-ref2v');
+  const { h3ShotsRule } = require('../main/prompts') as typeof import('../main/prompts');
+  assert.ok(comicSwap({ idea: 'Troque CONAN pelo MARLOCK e a mulher pela KYRA' }) && !comicSwap({ idea: 'Transforme para realista' }));
+  const pr = buildRef2vPrompt({ language: 'pt-BR', durationSec: 4, pictures: [{ role: 'panel', retention: 'weak_reference', note: 'comic-swap' }], shots: [{ t: 0, action: 'MARLOCK grabs the RAT' }] } as never);
+  assert.ok(/blurred layout of the original comic panel/.test(pr) && /never from this layout/.test(pr), pr);
+  const rule = h3ShotsRule({ language: 'pt-BR', idea: 'Troque CONAN pelo MARLOCK', attachments: [{ kind: 'image', use: 'scene', file: 'p1.jpg' }] } as never);
+  assert.ok(/HQ COM TROCA DE ELENCO/.test(rule));
+  console.log('ok   gibi com troca de elenco: guia desfocado e nomes novos');
+}
