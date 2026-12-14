@@ -1,0 +1,182 @@
+import * as fs from 'node:fs';
+import * as path from 'node:path';
+import { Cdp } from './flow';
+
+/*
+ * GURU STUDIO (HubGuru) como gerador de vídeo, no navegador da conta de Automações (o LOGIN é feito pelo usuário).
+ * O app usa a própria página logada: envia as referências e o pedido pelos mesmos endereços que o botão
+ * "Gerar Vídeo" da página usa, acompanha o histórico e baixa o clipe pronto. Um pedido por vez (a página bloqueia dois).
+ * Padrão: Byte · Seedance 2.5 · 720p · 10 s · até 9 referências · prompt de até 5000 caracteres.
+ */
+
+export const GURU_URL = 'https://hubguru.ferramentasguru.com/guru-studio';
+export const GURU_MAX_PROMPT = 5000;
+export const GURU_MAX_REFS = 9;
+
+export interface GuruModel { id: string; byte: string; name: string; durations: number[] }
+export const GURU_MODELS: Record<string, GuruModel> = {
+  'seedance-2-5': { id: 'byte-seedance-2-5', byte: 'seedance-2-5', name: 'Seedance 2.5', durations: [5, 10, 15] },
+};
+
+export interface GuruJob {
+  port: number;
+  prompt: string;
+  images: string[];
+  aspect: string;
+  seconds?: number;
+  model?: string;
+  audio?: boolean;
+  dest: string;
+  log: (l: string) => void;
+  signal?: AbortSignal;
+  timeoutMs?: number;
+}
+
+/** Corta o prompt no limite, de preferência no fim de uma frase. */
+export function guruPrompt(text: string, max = GURU_MAX_PROMPT): string {
+  const t = text.replace(/\s+/g, ' ').trim();
+  if (t.length <= max) return t;
+  const cut = t.slice(0, max);
+  const dot = cut.lastIndexOf('. ');
+  return (dot > max * 0.7 ? cut.slice(0, dot + 1) : cut).trim();
+}
+
+/** Proporção aceita pelo modelo (a do projeto; 4:5 e afins viram a mais próxima). */
+export function guruAspect(aspect = '16:9'): string {
+  const ok = ['16:9', '9:16', '1:1', '4:3', '3:4', '21:9'];
+  if (ok.includes(aspect)) return aspect;
+  const [w, h] = aspect.split(':').map(Number);
+  if (!w || !h) return '16:9';
+  const r = w / h;
+  return ok.reduce((a, b) => { const ra = a.split(':').map(Number), rb = b.split(':').map(Number); return Math.abs(ra[0]! / ra[1]! - r) <= Math.abs(rb[0]! / rb[1]! - r) ? a : b; });
+}
+
+/** Duração aceita mais próxima da pedida. */
+export function guruSeconds(want: number | undefined, m: GuruModel): number {
+  const w = Number(want) || 10;
+  return m.durations.reduce((a, b) => (Math.abs(b - w) < Math.abs(a - w) ? b : a));
+}
+
+export function guruPayload(prompt: string, images: string[], m: GuruModel, aspect: string, seconds: number, audio = true): Record<string, unknown> {
+  return {
+    modelo: 'byte_ai',
+    prompt,
+    imagens: images.length ? images : null,
+    configuracoes: {
+      origem: 'guru_studio', studio_model_id: m.id, studio_model_name: m.name, model: m.byte, byte_model: m.byte, submodelo: m.byte,
+      media_type: 'video', aspect_ratio: aspect, resolution: '720p', duration: seconds, count: 1, num_videos: 1, quantity: 1,
+      generationType: images.length ? 'ELEMENTOS_REFERENCE' : 'TEXT_2_VIDEO', motion_has_audio: audio, quality: '720p',
+    },
+  };
+}
+
+async function evalIn<T>(cdp: Cdp, session: string, expression: string, timeoutMs = 120_000): Promise<T> {
+  const r = await cdp.send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true }, session, timeoutMs) as { result?: { value?: T }; exceptionDetails?: { exception?: { description?: string }; text?: string } };
+  if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description?.split('\n')[0] ?? r.exceptionDetails.text ?? 'erro na página do Guru Studio');
+  return r.result?.value as T;
+}
+
+const sleep = (ms: number, signal?: AbortSignal) => new Promise<void>((res, rej) => {
+  const t = setTimeout(res, ms);
+  signal?.addEventListener('abort', () => { clearTimeout(t); rej(new Error('cancelado')); }, { once: true });
+});
+
+interface Sol { id: number; status: string; prompt?: string; resultado_url?: string; erro_mensagem?: string; created_at?: string }
+const LIST = `fetch('/api/solicitacoes?limit=30', { cache: 'no-store' }).then((r) => r.json()).then((j) => (j.solicitacoes || []).map((s) => ({ id: s.id, status: s.status, prompt: String(s.prompt || '').slice(0, 200), resultado_url: s.resultado_url, erro_mensagem: s.erro_mensagem, created_at: s.created_at })))`;
+
+/** Gera um vídeo no Guru Studio e grava em job.dest. */
+export async function guruGenerate(job: GuruJob): Promise<string> {
+  const m = GURU_MODELS[job.model ?? 'seedance-2-5'] ?? GURU_MODELS['seedance-2-5']!;
+  const seconds = guruSeconds(job.seconds, m);
+  const aspect = guruAspect(job.aspect);
+  const prompt = guruPrompt(job.prompt);
+  const cdp = await Cdp.connect(job.port);
+  let targetId = '';
+  try {
+    /* aba do Guru Studio: reaproveita uma aberta; senão abre */
+    const { targetInfos } = await cdp.send('Target.getTargets', {}) as { targetInfos: Array<{ targetId: string; type: string; url: string }> };
+    const open = targetInfos.find((x) => x.type === 'page' && /hubguru\.ferramentasguru\.com\/guru-studio/.test(x.url));
+    targetId = open?.targetId ?? (await cdp.send('Target.createTarget', { url: GURU_URL }) as { targetId: string }).targetId;
+    const session = (await cdp.send('Target.attachToTarget', { targetId, flatten: true }) as { sessionId: string }).sessionId;
+    for (let i = 0; i < 60; i++) {
+      const st = await evalIn<{ href: string; ready: string }>(cdp, session, '({ href: location.href, ready: document.readyState })').catch(() => undefined);
+      if (st?.ready === 'complete' && /hubguru/.test(st.href)) { if (/\/login/.test(st.href)) throw new Error('a conta não está logada no Guru Studio: em Automações, use "Abrir Guru Studio" e faça o login'); break; }
+      await sleep(500, job.signal);
+    }
+    const lim = await evalIn<{ success?: boolean; guru_studio_video?: { remaining?: number; limit?: number } }>(cdp, session, `fetch('/api/solicitacoes/daily-limits', { cache: 'no-store' }).then((r) => r.ok ? r.json() : { success: false })`);
+    if (!lim?.success) throw new Error('a conta não está logada no Guru Studio: em Automações, use "Abrir Guru Studio" e faça o login');
+    const q = lim.guru_studio_video;
+    if (q && typeof q.remaining === 'number' && q.remaining <= 0) throw new Error(`Guru Studio: limite diário de vídeos atingido (${q.limit}) — renova às 00:00 de Brasília`);
+
+    /* a página só aceita um pedido em geração por vez: espera o anterior terminar */
+    const t0 = Date.now();
+    for (;;) {
+      const list = await evalIn<Sol[]>(cdp, session, LIST);
+      if (!list.some((s) => s.status === 'gerando')) break;
+      if (Date.now() - t0 > 25 * 60_000) throw new Error('Guru Studio: outra geração da conta não terminou em 25 min');
+      if (Date.now() - t0 < 2000) job.log('Guru Studio: já há uma geração em andamento na conta — aguardando terminar…');
+      await sleep(10_000, job.signal);
+    }
+
+    /* referências: mesma rota de envio da página (assinatura + PUT), com a alternativa por data URL */
+    const urls: string[] = [];
+    for (const f of job.images.slice(0, GURU_MAX_REFS)) {
+      const b64 = fs.readFileSync(f).toString('base64');
+      const ext = path.extname(f).slice(1).toLowerCase();
+      const type = ext === 'png' ? 'image/png' : ext === 'webp' ? 'image/webp' : 'image/jpeg';
+      const url = await evalIn<string>(cdp, session, `(async () => {
+        const b64 = ${JSON.stringify(b64)}, type = ${JSON.stringify(type)}, name = ${JSON.stringify(path.basename(f))};
+        const bin = atob(b64); const arr = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+        const blob = new Blob([arr], { type });
+        try {
+          const sr = await fetch('/api/upload-media/sign', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ filename: name, contentType: type, mediaType: 'image', size: blob.size, prefix: 'studio-img' }) });
+          const sd = await sr.json();
+          if (!sr.ok || !sd.success || !sd.uploadUrl || !sd.publicUrl) throw new Error(sd && sd.error || 'sem assinatura');
+          const pr = await fetch(sd.uploadUrl, { method: 'PUT', headers: { 'Content-Type': sd.contentType || type }, body: blob });
+          if (!pr.ok) throw new Error('envio ' + pr.status);
+          return sd.publicUrl;
+        } catch (e) {
+          const ur = await fetch('/api/upload-image', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ image: 'data:' + type + ';base64,' + b64, filename: name, prefix: 'studio-img' }) });
+          const ud = await ur.json();
+          if (ur.ok && ud && ud.url) return ud.url;
+          throw new Error('referência ' + name + ' não foi enviada: ' + (e && e.message || e));
+        }
+      })()`, 180_000);
+      urls.push(url);
+    }
+    if (urls.length) job.log(`Guru Studio: ${urls.length} referência(s) enviada(s)`);
+
+    const before = new Set((await evalIn<Sol[]>(cdp, session, LIST)).map((s) => s.id));
+    const payload = guruPayload(prompt, urls, m, aspect, seconds, job.audio !== false);
+    const sent = await evalIn<{ ok: boolean; status: number; data: Record<string, unknown> }>(cdp, session, `fetch('/api/solicitacoes', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: ${JSON.stringify(JSON.stringify(payload))} }).then(async (r) => ({ ok: r.ok, status: r.status, data: await r.json().catch(() => ({})) }))`);
+    if (!sent.ok || sent.data['success'] === false) throw new Error(`Guru Studio recusou o pedido (${sent.status}): ${String(sent.data['error'] ?? sent.data['message'] ?? '').slice(0, 200)}`);
+    const sentId = Number((sent.data['solicitacao'] as { id?: number } | undefined)?.id ?? sent.data['id']) || undefined;
+    job.log(`Guru Studio: pedido enviado (${m.name}, ${aspect}, ${seconds} s, ${prompt.length} caracteres${sentId ? `, #${sentId}` : ''}) — gerando…`);
+
+    /* acompanha o histórico até o clipe ficar pronto */
+    const deadline = Date.now() + (job.timeoutMs ?? 30 * 60_000);
+    const head = prompt.slice(0, 120);
+    let mine: Sol | undefined;
+    while (Date.now() < deadline) {
+      await sleep(8000, job.signal);
+      const list = await evalIn<Sol[]>(cdp, session, LIST).catch(() => [] as Sol[]);
+      mine = sentId ? list.find((s) => s.id === sentId) : list.find((s) => !before.has(s.id) && (s.prompt ?? '').startsWith(head));
+      if (!mine) continue;
+      if (mine.status === 'erro') throw new Error(`Guru Studio: a geração #${mine.id} falhou — ${mine.erro_mensagem || 'sem motivo informado'}`);
+      if (mine.status === 'gerado' && mine.resultado_url) break;
+    }
+    if (!mine?.resultado_url) throw new Error('Guru Studio: o vídeo não ficou pronto a tempo');
+
+    /* baixa pela própria página (mesma sessão) */
+    const data = await evalIn<string>(cdp, session, `fetch(${JSON.stringify(mine.resultado_url)}).then((r) => { if (!r.ok) throw new Error('download ' + r.status); return r.arrayBuffer(); }).then((buf) => {
+      const u8 = new Uint8Array(buf); let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); })`, 300_000);
+    const buf = Buffer.from(data, 'base64');
+    if (buf.length < 10_000) throw new Error('Guru Studio: o arquivo baixado veio vazio');
+    fs.mkdirSync(path.dirname(job.dest), { recursive: true });
+    fs.writeFileSync(job.dest, buf);
+    job.log(`Guru Studio: clipe #${mine.id} baixado (${(buf.length / 1e6).toFixed(1)} MB)`);
+    return job.dest;
+  } finally {
+    cdp.close();
+  }
+}

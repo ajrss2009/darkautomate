@@ -415,3 +415,18 @@ console.log('drama-extras tests: OK');
   fs.rmSync(dir, { recursive: true, force: true });
   console.log('ok   prompts do projeto em prompts/videos.txt');
 }
+
+/* Guru Studio: prompt até 5000, proporção do projeto, 10 s, até 9 referências, Byte Seedance 2.5 */
+{
+  const g = require('../main/guru') as typeof import('../main/guru');
+  const long = ('Uma frase longa da cena. ').repeat(400);
+  const p = g.guruPrompt(long);
+  assert.ok(p.length <= 5000 && p.endsWith('.'), String(p.length));
+  assert.ok(g.guruAspect('9:16') === '9:16' && g.guruAspect('4:5') === '3:4' && g.guruAspect('16:9') === '16:9');
+  const m = g.GURU_MODELS['seedance-2-5']!;
+  assert.ok(g.guruSeconds(10, m) === 10 && g.guruSeconds(8, m) === 10 && g.guruSeconds(undefined, m) === 10);
+  const pl = g.guruPayload('x', ['u1', 'u2'], m, '9:16', 10) as { modelo: string; imagens: string[]; configuracoes: Record<string, unknown> };
+  assert.ok(pl.modelo === 'byte_ai' && pl.imagens.length === 2 && pl.configuracoes['studio_model_id'] === 'byte-seedance-2-5' && pl.configuracoes['duration'] === 10 && pl.configuracoes['aspect_ratio'] === '9:16' && pl.configuracoes['generationType'] === 'ELEMENTOS_REFERENCE');
+  assert.ok(g.GURU_MAX_REFS === 9);
+  console.log('ok   Guru Studio: prompt, proporção, duração e pedido');
+}

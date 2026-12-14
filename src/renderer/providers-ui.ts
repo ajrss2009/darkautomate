@@ -147,7 +147,8 @@ export function bindingArt(b: Binding): { icon: string; title: string; sub: stri
     case 'builtin': return b.tool === 'media-folder'
       ? { icon: '📁', title: 'Pasta / banco de mídia', sub: b.bank ? (bankNames.get(b.bank) ?? b.bank) : 'todas as pastas, sem repetir', where: 'seus arquivos' }
       : { icon: '🧰', title: 'Ferramenta do app', sub: b.tool, where: 'local' };
-    case 'flow': return { icon: '🌊', title: 'Google Flow', sub: b.account ? `conta ${b.account}` : 'primeira conta com login', where: 'sua conta Google' };
+    case 'flow': if (b.site === 'guru') return { icon: '🎬', title: 'Guru Studio · Seedance 2.5', sub: `${b.seconds ?? 10} s · até 9 referências${b.account ? ` · conta ${b.account}` : ''}`, where: 'HubGuru (navegador da conta)' };
+      return { icon: '🌊', title: 'Google Flow', sub: b.account ? `conta ${b.account}` : 'primeira conta com login', where: 'sua conta Google' };
     default: return { icon: '✋', title: 'Manual', sub: 'você fornece o arquivo', where: '—' };
   }
 }
@@ -187,6 +188,10 @@ function optionsFor(cat: ExecutorCategory, catalog: Catalog): Binding[] {
     out.push({ type: 'flow' });
     for (const a of catalog.flowAccounts ?? []) out.push({ type: 'flow', account: a.id });
   }
+  if (cat === 'video') {   // Guru Studio (HubGuru · Byte Seedance 2.5) pelo navegador da conta de Automações
+    out.push({ type: 'flow', site: 'guru', seconds: 10 });
+    for (const a of catalog.flowAccounts ?? []) out.push({ type: 'flow', site: 'guru', seconds: 10, account: a.id });
+  }
   for (const a of catalog.apis.filter((x) => x.categories.includes(API_CAT[cat]))) {
     const models = apiModels(a, cat);
     if (models[0]) out.push({ type: 'api', provider: a.provider, model: models[0], ...(cat === 'voice' && a.voices[0] ? { voice: a.voices[0] } : {}) });
@@ -194,7 +199,7 @@ function optionsFor(cat: ExecutorCategory, catalog: Catalog): Binding[] {
   if (cat === 'music') out.push({ type: 'builtin', tool: 'library-music' });
   return out;
 }
-const key = (b: Binding) => b.type === 'harness' ? `h:${b.harness}` : b.type === 'comfyui' ? `c:${b.workflow}` : b.type === 'wan2gp' ? `w:${b.template}` : b.type === 'api' ? `a:${b.provider}` : b.type === 'builtin' ? `b:${b.tool}${b.bank ? ':' + b.bank : ''}` : b.type === 'flow' ? `f:${b.account ?? ''}` : b.type;
+const key = (b: Binding) => b.type === 'harness' ? `h:${b.harness}` : b.type === 'comfyui' ? `c:${b.workflow}` : b.type === 'wan2gp' ? `w:${b.template}` : b.type === 'api' ? `a:${b.provider}` : b.type === 'builtin' ? `b:${b.tool}${b.bank ? ':' + b.bank : ''}` : b.type === 'flow' ? `f:${b.site ?? ''}:${b.account ?? ''}` : b.type;
 
 /** Cartão ilustrado de um executor. */
 function tile(b: Binding, o: { selected?: boolean; status?: Record<string, { installed: boolean }>; onClick?: () => void; small?: boolean; label?: string }): HTMLElement {

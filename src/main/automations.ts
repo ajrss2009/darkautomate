@@ -159,14 +159,14 @@ function setDownloadDir(profile: string, dir: string) {
   fs.writeFileSync(prefFile, JSON.stringify(prefs));
 }
 
-export function openBrowser(s: Settings, id: string, target: 'login' | 'flow' | 'url', url?: string): { browser: string; url: string } {
+export function openBrowser(s: Settings, id: string, target: 'login' | 'flow' | 'guru' | 'url', url?: string): { browser: string; url: string } {
   const acc = config(s).accounts.find((x) => x.id === id);
   if (!acc) throw new Error('conta não encontrada');
   const b = detectBrowser(s);
   if (!b.path) throw new Error(b.note);
   const p = paths(s, id);
   for (const d of [p.browser, p.downloads]) fs.mkdirSync(d, { recursive: true });
-  const dest = target === 'login' ? 'https://accounts.google.com/' : target === 'flow' ? (config(s).flowUrl?.trim() || DEFAULT_FLOW_URL) : (url ?? 'about:blank');
+  const dest = target === 'login' ? 'https://accounts.google.com/' : target === 'guru' ? 'https://hubguru.ferramentasguru.com/guru-studio' : target === 'flow' ? (config(s).flowUrl?.trim() || DEFAULT_FLOW_URL) : (url ?? 'about:blank');
   const alreadyOpen = running.has(id);
   if (!alreadyOpen) { try { setDownloadDir(p.browser, p.downloads); } catch { /* segue com o padrão do navegador */ } }
   const ext = config(s).extensionDir?.trim();

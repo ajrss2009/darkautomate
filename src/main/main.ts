@@ -2503,7 +2503,7 @@ function registerIpc() {
   h('auto:account-add', (label: string, email?: string) => { auto.addAccount(settings, label, email); return autoSave(); });
   h('auto:account-update', (id: string, patch: { label?: string; email?: string }) => { auto.updateAccount(settings, id, patch); return autoSave(); });
   h('auto:account-remove', (id: string) => { const dir = auto.removeAccount(settings, id); return { ...autoSave(), keptDir: dir }; });
-  h('auto:open', (id: string, target: 'login' | 'flow') => { const r = auto.openBrowser(settings, id, target); saveSettings(settings); return r; });
+  h('auto:open', (id: string, target: 'login' | 'flow' | 'guru') => { const r = auto.openBrowser(settings, id, target); saveSettings(settings); return r; });
   h('auto:open-folder', (id: string) => shell.openPath(auto.accountDir(settings, id)));
   h('auto:agy-login', (id: string) => {
     const cmd = resolveHarnessCommand(settings.harnesses.antigravity);

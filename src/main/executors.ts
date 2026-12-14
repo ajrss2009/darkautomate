@@ -21,6 +21,7 @@ import { runShowrunner, showrunnerKind } from './showrunner';
 import * as prov from './providers';
 import * as ff from './ffmpeg';
 import { clipDefectScore, judgeClipWith } from './vision';
+import { guruGenerate, guruPrompt, GURU_MAX_PROMPT, GURU_MAX_REFS, GURU_MODELS } from './guru';
 import { graphFamily, injectModelLora, projectPeriod } from '../shared/period-style';
 import { spawn } from 'node:child_process';
 import { decodeMono, hexColor, isAppVisualizer, visualizerBox, writeVisualizer } from './visualizer';
@@ -1866,6 +1867,7 @@ const flowExec = (o: ExecutorOptions): Executor => {
   const one = flowExecFor(o);
   return async (c) => {
     const b = c.binding as FlowBinding;
+    if (b.site === 'guru') return guruExec(c);
     const fixed = c.project.flowAccount || b.account;
     if (fixed) return one(c, fixed);
     const ids = [...new Set([flowGoodAccount, ...(c.settings.automations?.accounts ?? []).map((a) => a.id)].filter((x): x is string => !!x))];
@@ -1881,6 +1883,47 @@ const flowExec = (o: ExecutorOptions): Executor => {
     throw last instanceof Error ? last : new Error('nenhuma conta logada no Flow');
   };
 };
+/**
+ * GURU STUDIO (Byte · Seedance 2.5) no navegador da conta de Automações: o MESMO prompt e as MESMAS referências do MiniMax H3
+ * (planos da cena, elenco, cenário, painel — até 9), prompt cortado em 5000 caracteres, proporção do projeto, 10 s.
+ */
+const guruLocks = new Map<string, Promise<void>>();
+async function guruExec(c: ExecContext): Promise<ExecResult> {
+  const b = c.binding as FlowBinding;
+  if (c.step.kind !== 'video' || !c.scene) throw new Error('o Guru Studio gera o vídeo das cenas (etapa de vídeo)');
+  const acc = flowAccount(c.settings, c.project.flowAccount || b.account);
+  const prev = guruLocks.get(acc.id) ?? Promise.resolve();
+  let release!: () => void;
+  const mine = new Promise<void>((r) => { release = r; });
+  guruLocks.set(acc.id, prev.then(() => mine));
+  await prev.catch(() => {});
+  try {
+    const seconds = b.seconds ?? 10;
+    let prompt: string; let images: string[] = [];
+    if (c.scene.shots?.length) {
+      const body = nameTheBody(c.project, c.projectDir, c.scene);
+      if (body) { c.scene.shots = body.shots; c.log(`o corpo da cena é ${body.name} (cenas vizinhas)`); }
+      const refs = ref2vPictures(c.settings, c.project, c.projectDir, c.scene);
+      const n = Math.min(refs.files.length, GURU_MAX_REFS);
+      for (const [i, f0] of refs.files.slice(0, n).entries()) {
+        images.push(refs.pictures[i]?.role === 'character' && !/--(?:folha(?:--frente|--costas)?|rosto)\.png$/i.test(f0) ? await singleViewOf(c.settings.ffmpeg, f0, path.join(c.projectDir, 'cache', 'ref-vista-unica'), c.log) : f0);
+      }
+      prompt = buildRef2vPrompt({ durationSec: seconds, shots: c.scene.shots, style: storyStyle(c.project, { video: true }), setting: c.scene.setting, wardrobe: refs.wardrobe, ages: refs.ages,
+        soundscape: c.scene.soundscape, music: 'N/A', language: c.project.language, pictures: refs.pictures.slice(0, n), voices: [], identities: refs.identities });
+      c.log(`Guru Studio: ${c.scene.shots.length} plano(s), ${n} referência(s) (${refs.pictures.slice(0, n).map((p) => p.role === 'panel' ? 'painel' : p.name).join(', ') || 'nenhuma'})`);
+    } else {
+      prompt = visualPrompt(c);
+      images = charactersInScene(c.projectDir, c.scene, 4).map((ch) => characterPhoto(c.project, c.projectDir, ch.name) ?? portraitFile(c.projectDir, ch.name)).filter((f): f is string => !!f && fs.existsSync(f));
+    }
+    const sent = guruPrompt(prompt);
+    if (sent.length < prompt.replace(/\s+/g, ' ').trim().length) c.log(`Guru Studio: prompt de ${prompt.length} caracteres cortado em ${sent.length} (limite ${GURU_MAX_PROMPT})`);
+    saveScenePrompt(c, sent, `Guru Studio ${GURU_MODELS[b.model ?? 'seedance-2-5']?.name ?? 'Seedance 2.5'}`);
+    const port = await ensureFlowBrowser(c.settings, acc.id, c.log);
+    const dest = primaryFile('video', c);
+    await guruGenerate({ port, prompt: sent, images, aspect: c.project.aspect ?? '16:9', seconds, model: b.model, dest, log: c.log, signal: c.signal });
+    return { files: [dest] };
+  } finally { release(); }
+}
 const flowExecFor = (_o: ExecutorOptions) => async (c: ExecContext, accountId?: string): Promise<ExecResult> => {
   const b = c.binding as FlowBinding;
   const k = c.step.kind;
