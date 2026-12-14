@@ -182,8 +182,28 @@ export async function downloadVideo(s: Settings, url: string, dir: string, signa
     '--restrict-filenames', '--ffmpeg-location', path.dirname(ffmpeg), '-o', tmpl, '--', url], signal);
   const got = fs.readdirSync(dir).filter((f) => f.startsWith(`ref-${stamp}-`) && /\.(mp4|mkv|webm|mov)$/i.test(f)).map((f) => path.join(dir, f))
     .sort((a, b) => fs.statSync(b).size - fs.statSync(a).size)[0];
-  if (r.code !== 0 || !got) throw new Error(`não deu para baixar o vídeo: ${(r.err || r.out).split('\n').filter(Boolean).slice(-2).join(' ').slice(0, 300)}`);
-  return got;
+  if (r.code === 0 && got) return got;
+  const why = (r.err || r.out).split('\n').filter(Boolean).slice(-2).join(' ').slice(0, 300);
+  /* SÓ SE FALHAR: rede que pede login (Instagram, Facebook, TikTok…) → tenta de novo com o login das contas de Automações */
+  const auto = await import('./automations');
+  const site = auto.socialSite(url);
+  if (site && auto.needsLogin(why)) {
+    const accs = auto.accountsWithProfile(s);
+    for (const a of accs) {
+      if (signal?.aborted) break;
+      let cookies: string | undefined;
+      try { cookies = await auto.socialCookiesFile(s, a.id, site, path.join(dir, '.cookies'), log); } catch (e) { log?.(`${site}: navegador da conta "${a.label}" indisponível (${(e as Error).message.slice(0, 120)})`); continue; }
+      if (!cookies) continue;
+      log?.(`${site} pediu login — tentando com o login da conta "${a.label}"`);
+      const r2 = await run(exe, ['-f', 'bv*[height<=1080]+ba/b[height<=1080]/b', '--merge-output-format', 'mp4', '--no-playlist', '--no-warnings', '--cookies', cookies,
+        '--restrict-filenames', '--ffmpeg-location', path.dirname(ffmpeg), '-o', tmpl, '--', url], signal);
+      try { fs.rmSync(cookies, { force: true }); } catch { /* ignora */ }
+      const got2 = fs.readdirSync(dir).filter((f) => f.startsWith(`ref-${stamp}-`) && /\.(mp4|mkv|webm|mov)$/i.test(f)).map((f) => path.join(dir, f)).sort((x, y) => fs.statSync(y).size - fs.statSync(x).size)[0];
+      if (r2.code === 0 && got2) { log?.(`vídeo baixado com o login da conta "${a.label}"`); return got2; }
+    }
+    throw new Error(`não deu para baixar o vídeo: o ${site} pede login (${why.slice(0, 160)}). Em Automações, clique em "🔑 Login nas redes" numa conta, entre no ${site} e tente de novo — ou baixe o vídeo e escolha o arquivo em "Vídeo de referência".`);
+  }
+  throw new Error(`não deu para baixar o vídeo: ${why}`);
 }
 
 export async function downloadSection(s: Settings, url: string, start: number, end: number, dest: string, signal?: AbortSignal, log?: (l: string) => void): Promise<string> {

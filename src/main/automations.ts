@@ -159,7 +159,7 @@ function setDownloadDir(profile: string, dir: string) {
   fs.writeFileSync(prefFile, JSON.stringify(prefs));
 }
 
-export function openBrowser(s: Settings, id: string, target: 'login' | 'flow' | 'guru' | 'url', url?: string): { browser: string; url: string } {
+export function openBrowser(s: Settings, id: string, target: 'login' | 'flow' | 'guru' | 'social' | 'url', url?: string): { browser: string; url: string } {
   const acc = config(s).accounts.find((x) => x.id === id);
   if (!acc) throw new Error('conta não encontrada');
   const b = detectBrowser(s);
@@ -174,7 +174,7 @@ export function openBrowser(s: Settings, id: string, target: 'login' | 'flow' | 
     `--remote-debugging-port=${portFor(id)}`, '--remote-debugging-address=127.0.0.1',
     /* tela travada / janela coberta: sem isto o Chrome para de desenhar a página (popovers do Flow não abrem, cliques não pegam) */
     '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', '--disable-background-timer-throttling', '--disable-features=CalculateNativeWinOcclusion',
-    ...(ext && fs.existsSync(ext) ? [`--load-extension=${ext}`] : []), dest];
+    ...(ext && fs.existsSync(ext) ? [`--load-extension=${ext}`] : []), ...(target === 'social' ? SOCIAL_LOGIN_URLS : [dest])];
   const child = spawn(b.path, args, { detached: true, stdio: 'ignore', windowsHide: false });
   child.unref();
   if (!alreadyOpen) {
@@ -337,4 +337,47 @@ export async function srtFromAudio(s: Settings, file: string, toolsDir: string, 
   fs.writeFileSync(out, cuesToSrt(cues), 'utf8');
   log(`SRT: ${cues.length} legendas → ${out}`);
   return { file: out, cues: cues.length, preview: cuesToSrt(cues.slice(0, 6)), source: w.source };
+}
+
+/* ── LOGIN DAS REDES PARA BAIXAR VÍDEOS (remix/clone): só usado quando o download sem login falha ── */
+export const SOCIAL_LOGIN_URLS = ['https://www.instagram.com/accounts/login/', 'https://www.facebook.com/login/', 'https://www.tiktok.com/login'];
+/** Rede que costuma exigir login para baixar (Instagram, Facebook, TikTok, Threads, X). Função pura. */
+export function socialSite(url: string): string | undefined {
+  const h = (() => { try { return new URL(url).hostname.replace(/^www\.|^m\.|^web\./, ''); } catch { return ''; } })();
+  return /(^|\.)instagram\.com$/.test(h) ? 'instagram.com' : /(^|\.)(facebook\.com|fb\.watch|fb\.com)$/.test(h) ? 'facebook.com' : /(^|\.)tiktok\.com$/.test(h) ? 'tiktok.com'
+    : /(^|\.)threads\.(net|com)$/.test(h) ? 'threads.net' : /(^|\.)(x\.com|twitter\.com)$/.test(h) ? 'x.com' : undefined;
+}
+/** Erro do yt-dlp que pede login/cookies (conteúdo privado, restrito ou bloqueado sem conta). Função pura. */
+export function needsLogin(err: string): boolean {
+  return /login|log in|cookies|sign in|private|restricted|authenticat|rate-?limit|not available|unable to extract|empty media|requested content is not available/i.test(err);
+}
+/** Linhas Netscape (cookies.txt) a partir dos cookies do CDP. Função pura. */
+export function netscapeCookies(cookies: Array<{ name: string; value: string; domain: string; path: string; expires?: number; secure?: boolean; httpOnly?: boolean }>): string {
+  return ['# Netscape HTTP Cookie File', ...cookies.map((c) => [(c.httpOnly ? '#HttpOnly_' : '') + c.domain, c.domain.startsWith('.') ? 'TRUE' : 'FALSE', c.path || '/', c.secure ? 'TRUE' : 'FALSE',
+    String(c.expires && c.expires > 0 ? Math.floor(c.expires) : 0), c.name, c.value].join('\t'))].join('\n') + '\n';
+}
+/** Contas de Automações com perfil de navegador criado (as que podem ter login nas redes). */
+export function accountsWithProfile(s: Settings): GoogleAccount[] {
+  return config(s).accounts.filter((a) => fs.existsSync(path.join(paths(s, a.id).browser, 'Default')));
+}
+/**
+ * cookies.txt da rede (site) a partir do navegador da conta (abre o navegador se preciso, pela porta de automação).
+ * undefined = a conta não tem login nessa rede.
+ */
+export async function socialCookiesFile(s: Settings, id: string, site: string, dir: string, log?: (l: string) => void): Promise<string | undefined> {
+  const port = await ensureFlowBrowser(s, id, log ?? (() => {}));
+  const { Cdp } = await import('./flow');
+  const cdp = await Cdp.connect(port);
+  try {
+    const r = await cdp.send('Storage.getCookies', {}) as { cookies?: Array<{ name: string; value: string; domain: string; path: string; expires?: number; secure?: boolean; httpOnly?: boolean }> };
+    const mine = (r.cookies ?? []).filter((c) => c.domain.replace(/^\./, '').endsWith(site));
+    /* sem cookie de sessão = sem login nessa rede */
+    const session = site === 'instagram.com' ? mine.some((c) => c.name === 'sessionid') : site === 'facebook.com' ? mine.some((c) => c.name === 'c_user')
+      : site === 'tiktok.com' ? mine.some((c) => /^sessionid/.test(c.name)) : mine.length > 0;
+    if (!session) return undefined;
+    fs.mkdirSync(dir, { recursive: true });
+    const f = path.join(dir, `cookies-${id}-${site.replace(/\W+/g, '_')}.txt`);
+    fs.writeFileSync(f, netscapeCookies(mine));
+    return f;
+  } finally { cdp.close(); }
 }

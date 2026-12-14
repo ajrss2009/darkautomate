@@ -430,3 +430,13 @@ console.log('drama-extras tests: OK');
   assert.ok(g.GURU_MAX_REFS === 9);
   console.log('ok   Guru Studio: prompt, proporção, duração e pedido');
 }
+
+/* link de rede social no remix/clone: login só se o download falhar */
+{
+  const a = require('../main/automations') as typeof import('../main/automations');
+  assert.ok(a.socialSite('https://www.instagram.com/reel/abc/') === 'instagram.com' && a.socialSite('https://fb.watch/xyz') === 'facebook.com' && a.socialSite('https://vm.tiktok.com/Z1/') === 'tiktok.com' && a.socialSite('https://youtu.be/x') === undefined);
+  assert.ok(a.needsLogin('ERROR: [Instagram] abc: Requested content is not available, rate-limit reached or login required') && !a.needsLogin('HTTP Error 404: Not Found'));
+  const txt = a.netscapeCookies([{ name: 'sessionid', value: 'v', domain: '.instagram.com', path: '/', expires: 1900000000.5, secure: true, httpOnly: true }]);
+  assert.ok(/^# Netscape HTTP Cookie File\n#HttpOnly_\.instagram\.com\tTRUE\t\/\tTRUE\t1900000000\tsessionid\tv\n$/.test(txt), txt);
+  console.log('ok   link de rede social: login das contas só se o download falhar');
+}

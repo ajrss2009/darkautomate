@@ -329,7 +329,7 @@ contextBridge.exposeInMainWorld('forge', {
   autoAccountAdd: (label: string, email?: string) => call('auto:account-add', label, email),
   autoAccountUpdate: (id: string, patch: unknown) => call('auto:account-update', id, patch),
   autoAccountRemove: (id: string) => call('auto:account-remove', id),
-  autoOpen: (id: string, target: 'login' | 'flow' | 'guru') => call('auto:open', id, target),
+  autoOpen: (id: string, target: 'login' | 'flow' | 'guru' | 'social') => call('auto:open', id, target),
   autoOpenFolder: (id: string) => call('auto:open-folder', id),
   autoAgyLogin: (id: string) => call('auto:agy-login', id),
   autoAgyUse: (id: string) => call('auto:agy-use', id),
