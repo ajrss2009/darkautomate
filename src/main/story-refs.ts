@@ -123,6 +123,11 @@ export async function libraryRefsTool(c: ExecContext, executors: Partial<Record<
     if (f) files.push(f);
     else if (!ok) c.log(`⚠ ${item.name} ficou sem referência — o vídeo segue sem ela`);
   }
+  /* prompts das imagens de referência (personagens, cenários, objetos) em prompts/referencias.txt na pasta do projeto */
+  try {
+    const parts = ids.map((id) => { try { const it = getCharacter(c.settings, id); const pf = path.join(charDir(c.settings, id), 'ref-prompt.txt'); return fs.existsSync(pf) ? `===== ${it.name} =====\n${fs.readFileSync(pf, 'utf8').trim()}\n` : ''; } catch { return ''; } }).filter(Boolean);
+    if (parts.length) { const d = path.join(c.projectDir, 'prompts'); fs.mkdirSync(d, { recursive: true }); fs.writeFileSync(path.join(d, 'referencias.txt'), parts.join('\n')); }
+  } catch { /* só registro */ }
   /* copia de novo para o projeto (agora o retrato único vem antes da folha) */
   applyCharacters(c.settings, c.project, c.projectDir, ids);
   for (const pc of c.project.characters ?? []) {

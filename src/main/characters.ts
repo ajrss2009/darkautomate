@@ -445,6 +445,8 @@ export async function generateReferenceImage(s: Settings, executors: Partial<Rec
   /* só o Flow recebe a folha como imagem; ComfyUI/Wan2GP/API de imagem aqui são texto→imagem */
   const textOnly = binding.type !== 'flow';
   const prompt = referencePrompt(c, style, !!sheet && !textOnly, textOnly);
+  /* o prompt fica gravado junto do item (o projeto junta em prompts/referencias.txt) */
+  try { fs.writeFileSync(path.join(charDir(s, id), 'ref-prompt.txt'), `# referência · ${binding.type}${(binding as { workflow?: string }).workflow ? ' ' + (binding as { workflow?: string }).workflow : ''} · ${new Date().toISOString()}\n${prompt}\n`); } catch { /* só registro */ }
   const attachments: Attachment[] = [];
   if (sheet) {
     const rel = `sheet${path.extname(sheet).toLowerCase()}`;

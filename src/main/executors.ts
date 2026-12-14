@@ -3931,6 +3931,22 @@ export function saveScenePrompt(c: Pick<ExecContext, 'scene' | 'sceneDir' | 'ste
   try {
     const d = path.join(c.sceneDir, 'prompts'); fs.mkdirSync(d, { recursive: true });
     fs.writeFileSync(path.join(d, `${c.step.id}.txt`), `# ${c.step.kind} · ${engine} · ${new Date().toISOString()}\n${text.trim()}\n`);
+    writeProjectPrompts(path.dirname(path.dirname(c.sceneDir)), c.step.kind, c.step.id);
+  } catch { /* só registro */ }
+}
+/**
+ * TODOS os prompts do projeto em .txt na pasta do projeto (pedido do usuário, 14/12): prompts/imagens.txt e prompts/videos.txt,
+ * cena por cena na ordem (o de cada cena continua em scenes/<id>/prompts/). Reescrito a cada cena gerada.
+ */
+export function writeProjectPrompts(projectDir: string, kind: string, stepId: string): void {
+  try {
+    const name = kind === 'video' ? 'videos' : kind === 'image' ? 'imagens' : 'midia';
+    const sd = path.join(projectDir, 'scenes');
+    const ids = fs.readdirSync(sd).filter((x) => fs.existsSync(path.join(sd, x, 'prompts', `${stepId}.txt`)))
+      .sort((x, y) => x.localeCompare(y, undefined, { numeric: true }));
+    const body = ids.map((id) => `===== ${id} =====\n${fs.readFileSync(path.join(sd, id, 'prompts', `${stepId}.txt`), 'utf8').trim()}\n`).join('\n');
+    const d = path.join(projectDir, 'prompts'); fs.mkdirSync(d, { recursive: true });
+    fs.writeFileSync(path.join(d, `${name}${stepId !== kind ? `-${stepId}` : ''}.txt`), body);
   } catch { /* só registro */ }
 }
 /** Textos de prompt de um grafo do ComfyUI (nós MiniMax H3, CLIPTextEncode, textos multilinha). */

@@ -403,3 +403,15 @@ console.log('drama-extras tests: OK');
   assert.ok(/HQ COM TROCA DE ELENCO/.test(rule));
   console.log('ok   gibi com troca de elenco: guia desfocado e nomes novos');
 }
+
+/* prompts do projeto em .txt na pasta do projeto */
+{
+  const { writeProjectPrompts } = require('../main/executors') as typeof import('../main/executors');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'proj-prompts-'));
+  for (const [id, txt] of [['s10', 'dez'], ['s2', 'dois']]) { fs.mkdirSync(path.join(dir, 'scenes', id, 'prompts'), { recursive: true }); fs.writeFileSync(path.join(dir, 'scenes', id, 'prompts', 'video.txt'), txt); }
+  writeProjectPrompts(dir, 'video', 'video');
+  const out = fs.readFileSync(path.join(dir, 'prompts', 'videos.txt'), 'utf8');
+  assert.ok(/^===== s2 =====\ndois\n\n===== s10 =====\ndez/.test(out), out);
+  fs.rmSync(dir, { recursive: true, force: true });
+  console.log('ok   prompts do projeto em prompts/videos.txt');
+}
