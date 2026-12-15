@@ -1,6 +1,6 @@
 import { providerNeedsKey } from './providers';
 import { ensureCutTimes } from './references';
-import { remixTargets } from './remix-long';
+import { remixPace, remixTargets } from './remix-long';
 import { musicKey, writeMusicSource } from './soundtrack';
 import * as fs from 'node:fs';
 import { shotDurations, shotsWanted } from './free-shots';
@@ -747,7 +747,8 @@ export async function runRoute(opts: RunOptions): Promise<{ ok: boolean; error?:
     /* remix: MESMO RITMO do original — uma cena por plano medido, com a mesma duração */
     if (/remix/i.test(project.skillId ?? '')) {
       ensureCutTimes(project);
-      const shots = remixTargets(project.refVideo?.edit, Number(project.refVideo?.durationSec) || 0).map((t) => t.dur);
+      const pace = remixPace(project);
+      const shots = remixTargets(project.refVideo?.edit, Number(project.refVideo?.durationSec) || 0).map((t) => Math.round(t.dur * pace * 100) / 100);
       if (shots?.length && list.length === shots.length) {
         /* a fala ADAPTADA tem de caber: plano curto do original (2,6 s) com 12 palavras cortava o diálogo no meio —
            a cena cresce até a fala caber (máx. 15 s, limite do H3); falas que já cabem mantêm o ritmo do original */

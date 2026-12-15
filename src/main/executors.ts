@@ -66,7 +66,7 @@ import { longToShorts } from './long-shorts-run';
 import * as sceneReview from './scene-review';
 import { thumbStyleImage } from './thumb-ref';
 import { editParamsFromRef, ensureCutTimes } from './references';
-import { REMIX_SINGLE_PASS_MAX, linesIn, remixBlocks, remixTargets, remixWords, targetFrames, targetsText } from './remix-long';
+import { REMIX_SINGLE_PASS_MAX, linesIn, remixBlocks, remixPace, remixTargets, remixWords, targetFrames, targetsText } from './remix-long';
 import { analysisMdPath, analysisPrompt, measureReference, measuresText, readAnalysis } from './remix-analysis';
 import { buildRef2vPrompt, distantShot, closeShotsForBody } from './h3-ref2v';
 import { originalShotFrame } from './story-refs';
@@ -490,9 +490,9 @@ async function ensureRemixSpeechAndLength(c: ExecContext, o: ExecutorOptions): P
     await ensureAttachmentTranscripts({ settings: c.settings, project: c.project, projectDir: c.projectDir, toolsDir: o.toolsDir ?? path.resolve(__dirname, '../../tools'), signal: c.signal, log: c.log });
     if (!attachmentTranscript(c.projectDir, ref)) throw new Error('remix: não foi possível transcrever as falas do vídeo original — sem elas o roteiro sairia sem diálogos. Verifique o Whisper nas configurações e rode de novo.');
   }
-  const refDur = Number(c.project.refVideo?.durationSec);
+  const refDur = Number(c.project.refVideo?.durationSec) * remixPace(c.project);
   if (refDur > 0 && Math.abs((c.project.targetDurationSec || 0) - refDur) > Math.max(1, refDur * 0.03)) {
-    c.log(`remix: duração alvo ${c.project.targetDurationSec || 0}s → ${Math.round(refDur)}s (a do original)`);
+    c.log(`remix: duração alvo ${c.project.targetDurationSec || 0}s → ${Math.round(refDur)}s (${remixPace(c.project) === 1 ? 'a do original' : 'escolhida; planos do original na mesma proporção'})`);
     c.project.targetDurationSec = Math.round(refDur);
   }
 }
@@ -595,7 +595,7 @@ const harnessExec = (o: ExecutorOptions): Executor => async (c) => {
       }
       if (blocks.length > 1) {
         /* ids e durações na ordem dos planos-alvo (o app garante o ritmo) */
-        const scenes = all.map((s, i) => ({ ...(s as Record<string, unknown>), id: sid(targets[i]!.n), durationSec: targets[i]!.dur }));
+        const scenes = all.map((s, i) => ({ ...(s as Record<string, unknown>), id: sid(targets[i]!.n), durationSec: Math.round(targets[i]!.dur * remixPace(c.project) * 100) / 100 }));
         fs.writeFileSync(file, JSON.stringify(scenes, null, 2));
         c.log(`remix: ${scenes.length} cenas em ${blocks.length} blocos juntadas em ${path.basename(file)}`);
       }
@@ -673,7 +673,7 @@ const harnessExec = (o: ExecutorOptions): Executor => async (c) => {
   /* REMIX: as falas têm de caber no ritmo do original (±20% de palavras em cada trecho). O roteiro saiu com 1762
      palavras para 335 do original (moeda 15/12) — as falas não cabiam nos planos. Fora da faixa → pede a correção (até 2×). */
   if (c.step.kind === 'script' && /remix/i.test(c.project.skillId ?? '') && c.project.remixMode !== 'new-story') {
-    const orig = remixWords(c.project, c.projectDir).words.length;
+    const orig = Math.round(remixWords(c.project, c.projectDir).words.length * remixPace(c.project));
     for (let round = 1; orig >= 20 && round <= 2 && !c.signal.aborted; round++) {
       const now = scriptSpeechWords(fs.readFileSync(file, 'utf8'));
       const lo = Math.round(orig * 0.8), hi = Math.round(orig * 1.25);

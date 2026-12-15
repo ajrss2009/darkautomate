@@ -1459,7 +1459,7 @@ function applyProjectConfig(p: Project, cfg: ProjectConfig, password?: string) {
 }
 
 /** Cria um projeto completo (tela Novo projeto e Telegram): link do vídeo é baixado, remix exige o original, anexos, música, referências. */
-type CreateInput = NewProjectInput & { seriesFormula?: string; seriesEpisodes?: number; remixMode?: Project['remixMode']; remixSimilarity?: number;cloneEngine?: Project['cloneEngine']; refScriptFile?: string; refVideoFile?: string; refVideoUrl?: string; refScriptUse?: boolean; attachFiles?: string[]; thumbRef?: { file?: string; url?: string; note?: string } };
+type CreateInput = NewProjectInput & { seriesFormula?: string; seriesEpisodes?: number; remixMode?: Project['remixMode']; remixSimilarity?: number; remixDurationSec?: number;cloneEngine?: Project['cloneEngine']; refScriptFile?: string; refVideoFile?: string; refVideoUrl?: string; refScriptUse?: boolean; attachFiles?: string[]; thumbRef?: { file?: string; url?: string; note?: string } };
 /**
  * PRÓXIMO EPISÓDIO de uma série: novo projeto com a mesma skill, rota, elenco e vozes; a série avança (+1) com o resumo
  * e o gancho deixado; o ÚLTIMO QUADRO do episódio anterior (do clipe da última cena, sem legenda queimada; na falta,
@@ -1563,6 +1563,7 @@ async function createProjectFull(input0: CreateInput): Promise<Project> {
   /* remix: modo escolhido + o vídeo de referência também vira anexo (as falas são transcritas com tempos) */
   if (/remix/i.test(p.skillId ?? '')) {
     if (input.remixMode) p.remixMode = input.remixMode;
+    if (Number(input.remixDurationSec) > 0) p.remixDurationSec = Math.round(Number(input.remixDurationSec));
     if (Number.isFinite(Number(input.remixSimilarity))) p.remixSimilarity = Math.max(0, Math.min(100, Math.round(Number(input.remixSimilarity))));
     if (input.refVideoFile && !(p.attachments ?? []).some((a) => a.kind === 'video')) {
       const [a] = attachments.addAttachments(p, projectDirOf(settings, p.id), [input.refVideoFile]);

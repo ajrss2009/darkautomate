@@ -668,3 +668,9 @@ console.log('drama-extras tests: OK');
   assert.match(pr, /KAELOR is a bipedal humanoid: always on two legs/);
   console.log('ok   criatura humanoide: sempre bípede no vídeo');
 }
+{
+  const { remixPace } = require('../main/remix-long') as typeof import('../main/remix-long');
+  assert.equal(remixPace({ refVideo: { durationSec: 855 } }), 1);
+  assert.ok(Math.abs(remixPace({ remixDurationSec: 720, refVideo: { durationSec: 855 } }) - 0.842) < 0.001);
+  console.log('ok   remix com duração escolhida: planos na mesma proporção');
+}

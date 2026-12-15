@@ -17,6 +17,14 @@ export interface TWord { w: string; start: number; end: number }
 const r2 = (x: number) => Math.round(x * 100) / 100;
 
 /** Planos-alvo a partir da medição (função pura). */
+/**
+ * Ritmo do remix com DURAÇÃO ESCOLHIDA (remixDurationSec, ex.: 12 min de um original de 14): os planos do original
+ * encolhem/crescem na mesma proporção — mesmo número de planos, mesma ordem de cortes. 1 = duração do original. Função pura.
+ */
+export function remixPace(p: { remixDurationSec?: number; refVideo?: { durationSec?: number } }): number {
+  const want = Number(p.remixDurationSec), ref = Number(p.refVideo?.durationSec);
+  return want > 0 && ref > 0 ? Math.max(0.5, Math.min(1.5, want / ref)) : 1;
+}
 export function remixTargets(edit: RefEditRhythm | undefined, durationSec: number, minSec = 2, maxSec = 10): RemixTarget[] {
   const total = Number(durationSec) || 0;
   if (!(total > 0)) return [];

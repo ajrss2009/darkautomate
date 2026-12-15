@@ -694,6 +694,8 @@ export interface Project {
   /** remix: o que muda em relação ao vídeo de referência (a forma — planos, durações, cortes, enquadramentos — sempre fica) */
   remixMode?: 'same' | 'new-lines' | 'new-story';
   /** remix: semelhança com o original, 0–100 % (100 = o mais próximo; 0 = o mais criativo). Padrão 85. */
+  /** remix: duração escolhida (s); os planos do original encolhem/crescem na mesma proporção (sem = a do original) */
+  remixDurationSec?: number;
   remixSimilarity?: number;
   /** Clonar vídeo: motor escolhido no projeto (Viggle 2 = clona quadro a quadro; MiniMax H3 = recria com o vídeo como referência) */
   cloneEngine?: 'viggle' | 'h3' | 'h3swap';
