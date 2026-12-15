@@ -4,7 +4,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { dramaticSfxPlan } from '../main/sfx';
-import { nameCardPlan, viggleSigmas, storyboardCleanPrompt, parseRemakeSet, parseTextBoxes, delogoRect, scriptSpeechWords } from '../main/executors';
+import { nameCardPlan, viggleSigmas, storyboardCleanPrompt, parseRemakeSet, parseTextBoxes, delogoRect, scriptSpeechWords, isCreatureLook, continuousShots } from '../main/executors';
 import { withDramaExtras, withMusicStep } from '../main/engine';
 import { nameCardFilters } from '../main/ffmpeg';
 import { BUILTIN_SKILLS as SKILLS } from '../main/skills-builtin';
@@ -623,4 +623,14 @@ console.log('drama-extras tests: OK');
   const sc = 'DURACAO: 10 s\nFALAS:\n  VARGAS: Cinco moedas de prata! (21,3 s)\n  LYRA: Pare com isso. (58,0 s)\n\nELENCO:\n  - LYRA: young woman with many words here\n';
   assert.equal(scriptSpeechWords(sc), 7);
   console.log('ok   palavras das FALAS do remix');
+}
+{
+  assert.equal(isCreatureLook('obsidian-scaled abyssal drake-kin humanoid, curved onyx horns'), true);
+  assert.equal(isCreatureLook('Young woman, early 20s, emerald-green eyes'), false);
+  const one = continuousShots([{ action: 'KAELOR sits in the cage.' }, { action: 'Cut to VARGAS.', speaker: 'VARGAS', line: 'Cinco pratas!' }]);
+  assert.equal(one.length, 1);
+  assert.equal(one[0]!.line, 'Cinco pratas!');
+  assert.match(one[0]!.action!, /^KAELOR sits in the cage\. One continuous shot/);
+  assert.equal(continuousShots([{ action: 'a', speaker: 'A', line: 'x' }, { action: 'b', speaker: 'B', line: 'y' }]).length, 2);
+  console.log('ok   criatura do elenco e plano contínuo');
 }

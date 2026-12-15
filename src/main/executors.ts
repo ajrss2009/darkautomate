@@ -1430,7 +1430,7 @@ const comfyExec = (o: ExecutorOptions): Executor => async (c) => {
       const style0 = keepLight ? 'Live-action, photorealistic, natural light: the lighting, light direction, color temperature, contrast and exposure stay exactly as in the first frame for the whole video, like the original footage; no added color grading, no HDR look, no glow, no oversharpening' : storyStyle(c.project, { video: true });
       const prompt0 = buildRef2vPrompt({ durationSec: Number(vars['seconds']) || c.scene.durationSec || 5, style: style0,
         /* o quadro-chave JÁ é a sala: nenhuma sala em texto (a antiga fazia voltar ao original; a nova, com detalhes que o quadro não mostra, fazia o fundo trocar no meio) */
-        setting: undefined, shots: scrubOldSet(c.scene.shots),
+        setting: undefined, shots: scrubOldSet(originalContinuous(c) ? continuousShots(c.scene.shots ?? []) : c.scene.shots),
         soundscape: c.scene.soundscape, music: 'N/A', language: c.project.language, pictures: [] } as never);
       const prompt = prompt0.replace('integrated_multimodal_description:', 'integrated_multimodal_description: The video starts exactly on the given first frame: the same framing, camera angle, distance, character positions and set; every character keeps exactly the look it has in that frame. The background, room, walls, window, furniture and decor stay exactly as in that frame for the whole video, unchanged (ignore any other set description). No captions, subtitles, watermarks, logos or written text anywhere.');
       g2['7']!.inputs['image'] = await client.upload(sbKeyframe);
@@ -2176,6 +2176,24 @@ function remakeSetting(projectDir: string): string | undefined {
   try { return remakeSettingFrom(JSON.parse(fs.readFileSync(path.join(projectDir, 'reference', 'set-change.json'), 'utf8'))); } catch { return undefined; }
 }
 /** tira das ações da cena os materiais/cores do cenário ORIGINAL (o vídeo segue o texto e voltava para a sala antiga) */
+/** Aparência de criatura (não humana)? Função pura. */
+export function isCreatureLook(look: string): boolean {
+  return /\b(creature|criatura|beast|fera|monster|monstro|drake|dragon|drag[aã]o|dracônic|draconic|wolf|lobo|werewolf|lobisomem|scaled|escamas?|horns?|chifres?|animal|cat|gato|dog|cachorro|demon|dem[oô]nio)\b/i.test(look);
+}
+/**
+ * Plano CONTÍNUO no original (sem corte): o vídeo também é um plano só, a partir do quadro-chave. O plano de cenas
+ * dividia o trecho em "planos" e o H3 cortava para uma pessoa inventada (moeda s002: corte para um homem que não é do elenco).
+ * Fica o 1º plano; a fala de outro plano entra nele se houver uma só. Função pura.
+ */
+export function continuousShots<T extends { action?: string; speaker?: string; line?: string; transition?: string }>(shots: T[]): T[] {
+  if (shots.length <= 1) return shots;
+  const talk = shots.filter((s) => s.line?.trim());
+  if (new Set(talk.map((s) => (s.speaker ?? '').trim().toUpperCase())).size > 1) return shots;
+  const first = shots[0]!;
+  const said = talk[0];
+  return [{ ...first, ...(said && !first.line?.trim() ? { speaker: said.speaker, line: said.line } : {}), transition: undefined,
+    action: `${first.action ?? ''} One continuous shot with no cuts: the camera stays on this framing for the whole clip.`.trim() }];
+}
 export function scrubOldSet<T>(shots: T): T {
   const clean = (s: string) => s.replace(/\s*\(#[0-9a-f]{3,8}(,\s*#[0-9a-f]{3,8})*\)/gi, '')
     .replace(/\b(warm |dark |light |rich )?(brown |honey |tan )?(wooden|wood|oak|walnut|mahogany|pine)\s+(?=(desk|table|floor|shelf|chair|cabinet)s?\b)/gi, '')
@@ -2252,6 +2270,16 @@ async function comfyQwenEdit(c: ExecContext, o: ExecutorOptions, frame: string, 
 
 /** REMIX: o quadro do INÍCIO do plano original, em resolução cheia (reference/targets/pNNN.inicio.jpg). O pNNN.jpg é do
  *  MEIO do plano e de 480 px: o vídeo começava com a ação já acontecida (ela já no chão) e o texto do plano 1 a repetia — "caiu do nada" */
+/** Remix: o trecho do original desta cena é UM plano contínuo (nenhum corte medido dentro dele)? */
+function originalContinuous(c: ExecContext): boolean {
+  const p = c.project;
+  if (!/remix/i.test(p.skillId ?? '') || !p.refVideo?.file || !(Number(p.refVideo.durationSec) > 0) || !c.scene) return false;
+  const i = p.scenes.findIndex((s) => s.id === c.scene!.id);
+  if (i < 0) return false;
+  ensureCutTimes(p);
+  const t = remixTargets(p.refVideo.edit, Number(p.refVideo.durationSec))[i];
+  return !!t && !(p.refVideo.edit?.times ?? []).some((x) => x > t.start + 0.3 && x < t.start + t.dur - 0.3);
+}
 async function originalOpeningFrame(c: ExecContext): Promise<string | undefined> {
   const p = c.project;
   if (!/remix/i.test(p.skillId ?? '') || !p.refVideo?.file || !(Number(p.refVideo.durationSec) > 0)) return undefined;
@@ -2277,19 +2305,26 @@ export function castRoles(script: string): Map<string, string> {
 }
 
 async function storyboardKeyframe(c: ExecContext, o: ExecutorOptions, orig: string, refs: { pictures: Array<{ role: string; name: string }>; files: string[]; identities: Array<{ name: string; look: string }> }): Promise<string | undefined> {
-  const cast = refs.pictures.map((p, i) => ({ p, f: refs.files[i] })).filter((x) => x.p.role === 'character' && x.f && fs.existsSync(x.f)).slice(0, 3);
-  if (!cast.length) return undefined;
+  const cast0 = refs.pictures.map((p, i) => ({ p, f: refs.files[i] })).filter((x) => x.p.role === 'character' && x.f && fs.existsSync(x.f)).slice(0, 3);
+  /* CRIATURA do elenco fora desta cena: o original mostra a fera ao fundo (jaula) e ela ficava como no original — o
+     lobisomem seguia na s003 da moeda. Só criaturas: um humano extra seria trocado por qualquer figurante */
+  const upper = (n: string) => n.trim().toUpperCase();
+  const creatures = (c.project.characters ?? []).filter((ch) => !(ch as { entity?: string }).entity && isCreatureLook(String(ch.look ?? ''))
+    && !cast0.some((x) => upper(x.p.name) === upper(ch.name))).map((ch) => ({ p: { role: 'character', name: ch.name }, f: characterPhoto(c.project, c.projectDir, ch.name) }))
+    .filter((x): x is { p: { role: string; name: string }; f: string } => !!x.f && fs.existsSync(x.f)).slice(0, Math.max(0, 4 - cast0.length));
+  const cast = [...cast0, ...creatures];
+  if (!cast0.length && !creatures.length) return undefined;
   const dir = path.join(c.sceneDir!, 'storyboard'); fs.mkdirSync(dir, { recursive: true });
   const out = path.join(dir, 'keyframe.png'), meta = path.join(dir, 'keyframe.json');
   const sp = (c.step.params ?? {}) as Record<string, unknown>;
   const sheetSig = refs.pictures.map((p, i) => ({ p, f: refs.files[i] })).filter((x) => (x.p.role === 'location' || x.p.role === 'prop') && x.f && fs.existsSync(x.f)).map((x) => [x.p.name, fs.statSync(x.f!).mtimeMs]);
   const sig = JSON.stringify({ v: sp['storyboardClean'] !== false ? 5 : 1, sheets: sheetSig, idea: sp['storyboardClean'] !== false ? c.project.idea : undefined, orig: path.basename(orig), cast: cast.map((x) => [x.p.name, path.basename(x.f!), fs.statSync(x.f!).mtimeMs]) });
   try { if (fs.existsSync(out) && fs.readFileSync(meta, 'utf8') === sig) { c.log('storyboard do original: quadro-chave reaproveitado'); return out; } } catch { /* refaz */ }
-  const look = (n: string) => refs.identities.find((x) => x.name.trim().toUpperCase() === n.trim().toUpperCase())?.look ?? '';
+  const look = (n: string) => refs.identities.find((x) => x.name.trim().toUpperCase() === n.trim().toUpperCase())?.look ?? String((c.project.characters ?? []).find((x) => upper(x.name) === upper(n))?.look ?? '');
   /* quem substitui quem vem do ROTEIRO ("- LOIRA (replaces the red-haired fighter): …"): o revisor casava pela aparência e trocava os papéis (lutadoras s01) */
   let scriptTxt = ''; try { scriptTxt = fs.readFileSync(path.join(c.projectDir, 'script.md'), 'utf8'); } catch { /* sem roteiro */ }
   const roles = castRoles(scriptTxt);
-  const prompt = `Image 1 is a frame of the ORIGINAL video. The NEW cast:\n${cast.map((x, i) => `${i + 1}. ${x.p.name}${roles.get(x.p.name.trim().toUpperCase()) ? ` — REPLACES ${roles.get(x.p.name.trim().toUpperCase())} (this role mapping is mandatory; find that original character in image 1 even if the new look is different)` : ''}: ${look(x.p.name).slice(0, 220)}`).join('\n')}\n`
+  const prompt = `Image 1 is a frame of the ORIGINAL video. The NEW cast:\n${cast.map((x, i) => `${i + 1}. ${x.p.name}${roles.get(x.p.name.trim().toUpperCase()) ? ` — REPLACES ${roles.get(x.p.name.trim().toUpperCase())} (this role mapping is mandatory; find that original character in image 1 even if the new look is different)` : ''}: ${look(x.p.name).slice(0, 220)}${creatures.includes(x as never) ? ' (not in this scene\'s script: replace ONLY a creature/beast of the same role visible in image 1, never a human; null if there is none)' : ''}`).join('\n')}\n`
     + 'For each new cast member, say which character VISIBLE in image 1 they replace, as a short phrase with species/kind, color and position (e.g. "the orange tabby cat on the left"), or null if none fits. Match by role and look; each visible character at most once.\n'
     + 'Also give each target\'s bounding box in image 1 as [x0,y0,x1,y1] on a 0-1000 scale.\n'
     + 'Also list in "text" the box of EVERY caption, subtitle, watermark, channel logo or written text visible in image 1 (same 0-1000 scale; [] if none).\n'
