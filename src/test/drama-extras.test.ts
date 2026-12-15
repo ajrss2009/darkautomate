@@ -656,3 +656,15 @@ console.log('drama-extras tests: OK');
   assert.equal(crowdAsked({ shots: [{ action: 'VARGAS pulls the chain.' }], visualIntent: 'O orc segura o monstro.' }), false);
   console.log('ok   revisor: figurantes pedidos na cena não reprovam');
 }
+/* criatura humanoide fica de pé (o draconiano ia de quatro como um bicho na moeda s002) */
+{
+  const { buildRef2vPrompt, humanoidCreature } = require('../main/h3-ref2v') as typeof import('../main/h3-ref2v');
+  assert.equal(humanoidCreature('Tall muscular abyssal drake-kin humanoid creature, obsidian scales'), true);
+  assert.equal(humanoidCreature('Burly orc merchant, greenish-gray skin, tusks'), true);
+  assert.equal(humanoidCreature('Young woman, early 20s, emerald eyes'), false);
+  assert.equal(humanoidCreature('real cat, four-legged, natural cat body'), false);
+  const pr = buildRef2vPrompt({ language: 'pt-BR', durationSec: 4, pictures: [], shots: [{ t: 0, framing: 'wide shot', action: 'KAELOR waits in the cage' }],
+    identities: [{ name: 'KAELOR', look: 'Tall abyssal drake-kin humanoid creature' }] } as never);
+  assert.match(pr, /KAELOR is a bipedal humanoid: always on two legs/);
+  console.log('ok   criatura humanoide: sempre bípede no vídeo');
+}

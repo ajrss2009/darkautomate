@@ -143,6 +143,12 @@ export const unfront = (a: string): string =>
   a.replace(/\b(?:facing|faces|looking|looks)\s+(?:straight\s+)?(?:forward|front|ahead|frontally|(?:the\s+)?camera)(?:\s+and\s+slightly\s+(left|right))?/gi, (_m, side: string | undefined) => `in three-quarter view${side ? ` turned ${side}` : ''}`);
 
 /** Para onde o plano manda olhar: "looking down at X", "staring at the X", "eyes fixed on X", "glances at X" → "X" (função pura). */
+/** Criatura HUMANOIDE (não humana, mas de pé como gente: orc, draconiano, demônio, homem-lagarto…)? Função pura. */
+export function humanoidCreature(look: string): boolean {
+  if (/four-legged|quadruped|centaur|on (?:all )?four (?:legs|paws)|\breal (?:cat|kitten|dog|puppy|animal)s?\b/i.test(look)) return false;
+  return /\b(humanoid|bipedal|anthropomorphic|antropom[oó]rfic\w*|orcs?|goblins?|trolls?|ogres?|demons?|dem[oô]nios?|drake-kin|dragonborn|lizard-?folk|lizardm[ae]n|minotaurs?|werewolf|lobisomem|beast-?man|homem-\w+)\b/i.test(look);
+}
+
 export function gazeTarget(action: string, speaker?: string): string | undefined {
   const m = /\b(?:look(?:s|ing)?|star(?:es|ing)|gaz(?:es|ing)|glanc(?:es|ing)|glar(?:es|ing)|peer(?:s|ing)|watch(?:es|ing)|eyes (?:fixed |locked |glued )?on)\s+(?:(?:down|up|over|back|straight|intently|coldly|angrily)\s+)*(?:at|on|toward|towards|into)?\s*((?:the |her |his |their |a |an )?[A-Za-zÀ-ÿ0-9_' -]{2,140}?)(?=[,.;:!?]| while | as | and | with |$)/i.exec(action);
   if (!m) return undefined;
@@ -261,6 +267,9 @@ export function buildRef2vPrompt(spec: H3SceneSpec): string {
   /* novela de bichos: animais DE VERDADE (sem corpo humano), falando com a boca do próprio animal */
   if (spec.identities?.some((x) => /four-legged|quadruped|on (?:all )?four (?:legs|paws)|natural (?:cat|feline|dog|canine|animal) body|\breal (?:cat|kitten|dog|puppy|animal)s?\b/i.test(x.look) && !/anthropomorphic|humanoid|bipedal/i.test(x.look)))
     head.push('The characters are REAL animals with natural animal anatomy, size, posture and movement (four paws, tails, ears; they sit, walk, jump and touch noses like real animals), never human bodies, human hands or standing upright like people; when they talk, the animal mouth moves naturally with the line.');
+  /* CRIATURA HUMANOIDE (orc, draconiano, demônio…): sempre bípede — o H3 punha o draconiano de quatro como um bicho (moeda s002, 15/12) */
+  const biped = (spec.identities ?? []).filter((x) => humanoidCreature(x.look)).map((x) => x.name);
+  if (biped.length) head.push(`${biped.join(' and ')} ${biped.length > 1 ? 'are bipedal humanoids' : 'is a bipedal humanoid'}: always on two legs — standing, walking, sitting and kneeling like a person, with hands (not paws); never on all fours, never crawling or moving like an animal.`);
   /* personagem animal com roupa: "hyper/ultra-realistic" da bíblia vira "anthropomorphic" no vídeo */
   const vidLook = (l: string) => /\b(cat|kitten|feline|tabby|dog|puppy|canine|fox|rabbit|wolf)s?\b/i.test(l) && !/four-legged|quadruped|\breal (?:cat|kitten|dog|puppy|animal)s?\b/i.test(l)
     ? (/anthropomorphic/i.test(l) ? l.replace(/\b(?:hyper|ultra)[- ]?realistic\s*/gi, '') : l.replace(/\b(?:hyper|ultra)[- ]?realistic\b/i, 'anthropomorphic').replace(/\b(?:hyper|ultra)[- ]?realistic\s*/gi, ''))
