@@ -470,3 +470,13 @@ console.log('drama-extras tests: OK');
   assert.ok(swapTarget('the man in red') === 'the man', swapTarget('the man in red'));
   console.log('ok   alvo curto da troca no quadro de abertura');
 }
+
+/* quem aparece no 1º quadro (revisor): só esses são trocados */
+{
+  const { parsePresent } = require('../main/executors') as typeof import('../main/executors');
+  assert.deepStrictEqual(parsePresent('ok ```json\n{"present":[1]}\n```', 2), [1]);
+  assert.deepStrictEqual(parsePresent('{"present":[2,1,5]}', 2), [2, 1]);
+  assert.deepStrictEqual(parsePresent('{"present":[]}', 2), []);
+  assert.strictEqual(parsePresent('não sei', 2), undefined);
+  console.log('ok   clone: troca só quem aparece no quadro de abertura');
+}

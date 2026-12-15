@@ -1198,8 +1198,25 @@ const comfyExec = (o: ExecutorOptions): Executor => async (c) => {
         let script = ''; try { script = fs.readFileSync(path.join(c.projectDir, 'script.md'), 'utf8'); } catch { /* sem roteiro */ }
         const pairs = cloneSwapPairs(script);
         const chars = refs.pictures.map((p, i) => ({ p, f: refs.files[i] })).filter((x) => x.p.role === 'character' && x.f).slice(0, Math.max(1, Math.min(3, pairs.length || 1)));
+        /* quem do original ESTÁ no 1º quadro? (gatos-sapecas s02: só o laranja aparecia e a 2ª troca botou o laço da cinza nele)
+           pergunta ao revisor = harness/LLM do projeto; sem resposta, troca todos como antes */
+        let present: number[] | undefined;
+        if (chars.length > 1 && pairs.length > 1) {
+          const qb = (c.project.route?.steps ?? []).filter((st) => st.enabled !== false).flatMap((st) => st.bindings ?? []).find((bb) => bb.type === 'harness') as HarnessBinding | undefined;
+          if (qb) {
+            try {
+              const hq = await resolveHarness(c.settings, qb, c.project.route?.harnessFallback);
+              const prompt = `Look at the attached image. Which of these characters are VISIBLE in it (even partially)?\n${pairs.slice(0, chars.length).map((p, i) => `${i + 1}. ${swapTarget(p.sai)}`).join('\n')}\nAnswer ONLY JSON: {"present":[numbers]}`;
+              const out = (await runHarness(hq.cfg, { cwd: dir, prompt, model: hq.model, effort: (qb.effort ?? hq.cfg.effort) as never, signal: c.signal, timeoutSec: 300,
+                env: hq.id === 'antigravity' ? agyEnvForProject(c.settings, c.project) : undefined, images: [first], tools: isHttpHarness(hq.cfg) ? undefined : { roots: [dir], allowShell: false } })).stdout;
+              present = parsePresent(out, chars.length);
+              if (present) c.log(`quadro de abertura: aparecem ${present.length ? present.map((n) => chars[n - 1]!.p.name + ' (no lugar de ' + swapTarget(pairs[n - 1]!.sai) + ')').join(', ') : 'nenhum dos trocados'} — revisor ${hq.id}`);
+            } catch (e) { if (c.signal.aborted) throw e; c.log(`quadro de abertura: revisor não respondeu (${(e as Error).message.slice(0, 120)}) — troca todos`); }
+          }
+        }
         let edited = first;
         for (const [ci, ch] of chars.entries()) {
+          if (present && !present.includes(ci + 1)) continue;
           const idn = refs.identities.find((x) => x.name.trim().toUpperCase() === ch.p.name.trim().toUpperCase()) ?? refs.identities[ci];
           const sai = pairs[ci]?.sai;
           const who = `${ch.p.name}${idn?.look ? `, ${idn.look}` : ''}.${sai ? ` It replaces ${swapTarget(sai)}.` : ''}`;
@@ -1908,6 +1925,12 @@ export function swapTarget(sai: string): string {
   const noun = /\b(?:an?|the)\s+((?:[\w-]+\s+){0,6}?(?:cat|kitten|dog|puppy|man|woman|boy|girl|child|person|lady|guy|animal|bird|rabbit|fox|bear))\b/i.exec(sai)?.[1];
   if (!noun) return /^the\b/i.test(sai) ? sai : `the ${sai}`;
   return `the ${noun.trim()}${pos ? ` on the ${pos}` : ''}`;
+}
+/** Resposta do revisor {"present":[1,2]} → números válidos (1..n); sem JSON → undefined. Função pura. */
+export function parsePresent(out: string, n: number): number[] | undefined {
+  const m = /\{[^{}]*"present"\s*:\s*\[([^\]]*)\][^{}]*\}/.exec(out);
+  if (!m) return undefined;
+  return [...new Set(m[1]!.split(',').map((x) => Number(x.trim())).filter((x) => Number.isInteger(x) && x >= 1 && x <= n))];
 }
 export function cloneSwapPairs(script: string): Array<{ sai: string; entra?: string }> {
   const sai = [...script.matchAll(/^SAI(?:\s*(\d+))?\s*:\s*(.+)$/gim)].map((m) => ({ n: Number(m[1] ?? 1), v: m[2]!.trim() }));
