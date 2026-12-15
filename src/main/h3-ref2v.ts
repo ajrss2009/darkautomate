@@ -219,6 +219,8 @@ export function buildRef2vPrompt(spec: H3SceneSpec): string {
   head.push(sentence(spec.style || 'Cinematic live-action, photorealistic, natural film grain'));
   /* vídeo-para-vídeo: o trecho original manda em tudo, menos no personagem trocado */
   if (spec.sourceVideo) head.push('<Video 1> is the source video: the result follows its exact camera, shots, cuts, motion, timing, poses, the other characters, background, art style and soundtrack, frame by frame; ONLY the main character changes into the new character shown in the pictures, everywhere it appears. The video starts exactly on the opening frame picture.');
+  /* remix com storyboard do original: o quadro-chave refeito com o elenco novo abre o vídeo — enquadramento do original */
+  else if (pics.some((p) => p.role === 'first_frame')) head.push('The video starts exactly on the opening frame picture: the same framing, camera angle, distance, character positions and set; then the action follows the shots below with the camera kept as in that frame unless a shot says otherwise.');
   /* página de gibi num vídeo realista: o H3 copiava os traços (chuva desenhada em riscos) — dizer em termos POSITIVOS que vira filmagem real */
   const live = !/\b(2d|cartoon|anime|manga|comic|drawn|illustrat\w*|ink|cel[- ]shad\w*|watercolou?r|painted|pixar|3d animation)\b/i.test(spec.style || '');
   /* quem está morto pode ir SEM foto (só texto): procura também nas descrições e idades */

@@ -4,7 +4,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { dramaticSfxPlan } from '../main/sfx';
-import { nameCardPlan } from '../main/executors';
+import { nameCardPlan, viggleSigmas } from '../main/executors';
 import { withDramaExtras, withMusicStep } from '../main/engine';
 import { nameCardFilters } from '../main/ffmpeg';
 import { BUILTIN_SKILLS as SKILLS } from '../main/skills-builtin';
@@ -487,4 +487,35 @@ console.log('drama-extras tests: OK');
   const a = v2vAction([{ sai: 'On the left, an adult orange tabby cat with headphones', entra: 'GATO MALHADO — brown tabby' }, { sai: 'On the right, a young grey-brown tabby kitten', entra: 'GATO CINZA — grey cat' }]);
   assert.ok(/Exactly the same shots/.test(a) && /GATO MALHADO takes the place of the adult orange tabby cat on the left/.test(a) && /GATO CINZA takes the place of the young grey-brown tabby kitten on the right/.test(a), a);
   console.log('ok   clone: plano único seguindo o vídeo original');
+}
+
+/* remix com storyboard do original: quem o revisor diz que cada personagem novo substitui */
+{
+  const { parseCastMap } = require('../main/executors') as typeof import('../main/executors');
+  const m = parseCastMap('```json\n{"map":[{"n":1,"target":"orange tabby cat on the left"},{"n":2,"target":null}]}\n```', 2);
+  assert.deepStrictEqual(m, ['the orange tabby cat on the left', undefined]);
+  assert.strictEqual(parseCastMap('nada', 2), undefined);
+  const { buildRef2vPrompt } = require('../main/h3-ref2v') as typeof import('../main/h3-ref2v');
+  const pr = buildRef2vPrompt({ durationSec: 4, shots: [{ t: 0, action: 'GATO CINZA reaches for the jar' }] as never, pictures: [{ role: 'first_frame', name: 'opening frame', retention: 'fully_preserved' }, { role: 'character', name: 'GATO CINZA', retention: 'fully_preserved' }] } as never);
+  assert.ok(/starts exactly on the opening frame picture: the same framing/.test(pr), pr.slice(0, 400));
+  console.log('ok   remix com storyboard do original: quadro-chave como abertura');
+}
+
+/* troca por recorte: caixas do revisor e o recorte com folga */
+{
+  const { parseCastBoxes, cropRect } = require('../main/executors') as typeof import('../main/executors');
+  const b = parseCastBoxes('{"map":[{"n":1,"target":"a","box":[10,100,450,700]},{"n":2,"target":"b","box":[600,300,900,1000]}]}', 2);
+  assert.deepStrictEqual(b, [[10, 100, 450, 700], [600, 300, 900, 1000]]);
+  const r = cropRect([600, 300, 900, 1000], 736, 1312);
+  assert.ok(r.x >= 0 && r.y >= 0 && r.x + r.w <= 736 && r.y + r.h <= 1312 && r.w % 2 === 0, JSON.stringify(r));
+  console.log('ok   storyboard: troca no recorte do personagem pequeno');
+}
+
+/* troca no quadro pelo ComfyUI: sigmas do Viggle Turbo com o shift do Qwen Image 2.1 (iguais ao Wan2GP a ~1 MP) */
+{
+  const s = viggleSigmas(1024, 1024).split(', ').map(Number);
+  assert.equal(s.length, 7); assert.equal(s[0], 1); assert.equal(s[6], 0);
+  assert.ok(Math.abs(s[1]! - 0.9678) < 1e-3 && Math.abs(s[5]! - 0.4001) < 1e-3, String(s));
+  for (let i = 1; i < s.length; i++) assert.ok(s[i]! < s[i - 1]!);
+  console.log('ok   troca no quadro: sigmas do Viggle Turbo no ComfyUI');
 }

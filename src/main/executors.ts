@@ -69,6 +69,7 @@ import { editParamsFromRef, ensureCutTimes } from './references';
 import { REMIX_SINGLE_PASS_MAX, linesIn, remixBlocks, remixTargets, remixWords, targetFrames, targetsText } from './remix-long';
 import { analysisMdPath, analysisPrompt, measureReference, measuresText, readAnalysis } from './remix-analysis';
 import { buildRef2vPrompt, distantShot, closeShotsForBody } from './h3-ref2v';
+import { originalShotFrame } from './story-refs';
 import { castInShots, cloneCharacterRef, libraryRefsTool, nameTheBody, projectSeed, ref2vPictures, speechScore, storyStyle, voiceRefFile } from './story-refs';
 import { singleViewOf } from './sheet-crop';
 import * as libChars from './characters';
@@ -1047,7 +1048,7 @@ const comfyExec = (o: ExecutorOptions): Executor => async (c) => {
   const sidecar = wfPath.replace(/\.json$/, '.map.json');
   const side = fs.existsSync(sidecar) ? JSON.parse(fs.readFileSync(sidecar, 'utf8')) : {};
   const mapping = b.mapping ?? side.mapping;
-  const outputNode = b.outputNode ?? side.outputNode;
+  let outputNode = b.outputNode ?? side.outputNode;
   const client = new ComfyClient(server);
   const ping = await client.ping();
   if (!ping.ok) throw new Error(`ComfyUI "${server.id}" offline: ${ping.error}`);
@@ -1143,7 +1144,8 @@ const comfyExec = (o: ExecutorOptions): Executor => async (c) => {
   /* MiniMax H3 ref2v Full-Reference: os PLANOS da cena (escritos pelo harness) viram o prompt de uma linha e as
      referências (elenco em quadro, cenário, objetos, painel de composição) entram como <Picture N> */
   let ref2vDone = false;
-  let nextSwapPass = 0; /* Character Swap com vários pares: a próxima passada (0 = nenhuma) */
+  let nextSwapPass = 0;
+  let sbKeyframe = ''; /* remix com storyboard do original: quadro-chave → H3 image-to-video (começa NELE) */ /* Character Swap com vários pares: a próxima passada (0 = nenhuma) */
   /* clone com vídeo de referência: sem planos escritos, a descrição da cena vira um plano único */
   if (c.step.kind === 'video' && c.scene && !c.scene.shots?.length && side.ref2vFull && (c.step.params as Record<string, unknown> | undefined)?.['refVideo']) {
     c.scene.shots = [{ t: 0, action: (c.scene.visualIntent || c.scene.title || '').trim() }];
@@ -1239,6 +1241,18 @@ const comfyExec = (o: ExecutorOptions): Executor => async (c) => {
         refs.files.unshift(edited);
         }
         c.log(`vídeo-para-vídeo: trecho ${start.toFixed(1)}–${(start + dur).toFixed(1)} s do original como <Video 1>; 1º quadro editado como abertura`);
+      }
+      /* REMIX COM STORYBOARD DO ORIGINAL: o quadro-chave do plano do original, com o elenco novo (Qwen Image Swap), vira o quadro de ABERTURA.
+         O guia desfocado era sugestão fraca e o H3 escolhia outro enquadramento (gatos-sapecas, 14/12). Desliga com storyboardKeyframes: false. */
+      if (!v2v && c.sceneDir && /remix/i.test(c.project.skillId ?? '') && (c.step.params as Record<string, unknown> | undefined)?.['storyboardKeyframes'] !== false) {
+        const oi = refs.pictures.findIndex((p) => p.role === 'panel' && p.note === 'original-frame');
+        const orig = oi >= 0 ? originalShotFrame(c.project, c.projectDir, c.scene) : undefined;
+        if (orig) {
+          try {
+            const kf = await storyboardKeyframe(c, o, orig, refs);
+            if (kf) { refs.pictures.splice(oi, 1); refs.files.splice(oi, 1); refs.pictures.unshift({ role: 'first_frame', name: 'opening frame', retention: 'fully_preserved' }); refs.files.unshift(kf); sbKeyframe = kf; }
+          } catch (e) { if (c.signal.aborted) throw e; c.log(`storyboard do original: quadro-chave falhou (${(e as Error).message.slice(0, 140)}) — segue com o guia desfocado`); }
+        }
       }
       const inputs = (rnode[1].inputs ??= {});
       const used = Object.keys(inputs).filter((k) => /^ref_images\.ref_image_\d+$/.test(k)).length;
@@ -1347,6 +1361,35 @@ const comfyExec = (o: ExecutorOptions): Executor => async (c) => {
     const node = Object.values(graph as Record<string, { class_type?: string; inputs?: Record<string, unknown> }>).find((n) => /^MiniMaxH3/i.test(n?.class_type ?? '') && typeof n?.inputs?.['prompt'] === 'string');
     const idx = c.scene!.speaker ? castNames.findIndex((n) => n.toLowerCase() === c.scene!.speaker!.toLowerCase()) + 1 : 0;
     if (node) { node.inputs!['prompt'] = addH3Speech(String(node.inputs!['prompt']), sceneSpeech(c.project, c.scene!, idx || undefined), videoVoice ? (dubAudio ? h3DubRef(idx || undefined, c.scene!.speaker) : h3AudioRef(idx || undefined, c.scene!.speaker ?? 'the narrator')) : undefined); c.log(`MiniMax H3: fala no vídeo${c.scene!.emotion ? ` (emoção: ${c.scene!.emotion})` : ''}`); }
+  }
+  /* REMIX COM STORYBOARD: o ref2v trata o quadro de abertura só como referência (começava em close); o H3 image-to-video
+     (minimax-h3-flf, só o 1º quadro) começa EXATAMENTE nele. LoRA turbo FL2V em 4 passos (~1 min/cena). storyboardI2v: false desliga. */
+  if (sbKeyframe && c.scene && (c.step.params as Record<string, unknown> | undefined)?.['storyboardI2v'] !== false) {
+    const flf = resolveWorkflowPath(o.workflowsDir, c.settings, 'minimax-h3-flf.json');
+    if (fs.existsSync(flf)) {
+      const g2 = JSON.parse(fs.readFileSync(flf, 'utf8')) as Record<string, { class_type: string; inputs: Record<string, unknown> }>;
+      delete g2['8']; delete g2['23']; delete g2['12']!.inputs['last_frame'];
+      const w0 = Number(vars['width']) || 768, h0 = Number(vars['height']) || 1376;
+      const sc = Math.sqrt(0.6e6 / (w0 * h0)), r32 = (n: number) => Math.max(256, Math.round((n * sc) / 32) * 32);
+      const W = r32(w0), H = r32(h0);
+      const sp = (c.step.params ?? {}) as Record<string, unknown>;
+      const prompt0 = buildRef2vPrompt({ durationSec: Number(vars['seconds']) || c.scene.durationSec || 5, shots: c.scene.shots, style: storyStyle(c.project, { video: true }),
+        setting: c.scene.setting, soundscape: c.scene.soundscape, music: 'N/A', language: c.project.language, pictures: [] } as never);
+      const prompt = prompt0.replace('integrated_multimodal_description:', 'integrated_multimodal_description: The video starts exactly on the given first frame: the same framing, camera angle, distance, character positions and set; every character keeps exactly the look it has in that frame.');
+      g2['7']!.inputs['image'] = await client.upload(sbKeyframe);
+      g2['10']!.inputs['value'] = Number(vars['seconds']) || c.scene.durationSec || 5;
+      Object.assign(g2['12']!.inputs, { prompt, width: W, height: H }); Object.assign(g2['22']!.inputs, { width: W, height: H });
+      g2['13']!.inputs['noise_seed'] = Number(vars['seed']) || 1;
+      g2['30'] = { class_type: 'LoraLoaderModelOnly', inputs: { lora_name: String(sp['storyboardLora'] ?? 'minimax_h3_lightx2v_fl2v_turbo_4step_alpha128_v1.0_768p_bf16.safetensors'), strength_model: 1, model: ['1', 0] } };
+      g2['2']!.inputs['model'] = ['30', 0];
+      g2['15']!.inputs['steps'] = Math.max(2, Math.min(20, Number(sp['storyboardSteps']) || 4)); g2['14']!.inputs['sampler_name'] = 'er_sde';
+      g2['21']!.inputs['filename_prefix'] = 'video/MiniMax_H3_storyboard';
+      for (const k of Object.keys(graph as object)) delete (graph as Record<string, unknown>)[k];
+      Object.assign(graph as object, g2);
+      outputNode = '21';
+      if (c.sceneDir) { fs.mkdirSync(path.join(c.sceneDir, 'clips'), { recursive: true }); fs.writeFileSync(path.join(c.sceneDir, 'clips', 'h3-prompt.txt'), prompt); }
+      c.log(`storyboard do original: H3 image-to-video a partir do quadro-chave (${W}x${H}, LoRA turbo, ${g2['15']!.inputs['steps']} passos)`);
+    }
   }
   saveScenePrompt(c, graphPrompts(graph as Record<string, { class_type?: string; inputs?: Record<string, unknown> }>), `ComfyUI ${b.workflow ?? ''}`);
   const pid = await client.submit(graph);
@@ -1970,6 +2013,101 @@ function v2vShots(c: ExecContext): Scene['shots'] {
 export function v2vAction(pairs: Array<{ sai: string; entra?: string }>): string {
   const sw = pairs.filter((p) => p.entra).map((p) => `${p.entra!.split(/\s+[—-]\s+/)[0]!.trim()} takes the place of ${swapTarget(p.sai)}`);
   return `Exactly the same shots, framing, camera angles, cuts, positions, actions and timing as <Video 1>, from its first frame to its last${sw.length ? `; ${sw.join('; ')}` : ''}. Everything else stays exactly as in <Video 1>`;
+}
+/** Pergunta ao revisor = harness/LLM DO PROJETO (1ª etapa com harness da rota), com imagens. */
+async function askProjectHarness(c: ExecContext, prompt: string, images: string[], cwd: string): Promise<string> {
+  const qb = (c.project.route?.steps ?? []).filter((st) => st.enabled !== false).flatMap((st) => st.bindings ?? []).find((bb) => bb.type === 'harness') as HarnessBinding | undefined;
+  if (!qb) throw new Error('a rota não tem etapa com harness');
+  const hq = await resolveHarness(c.settings, qb, c.project.route?.harnessFallback);
+  return (await runHarness(hq.cfg, { cwd, prompt, model: hq.model, effort: (qb.effort ?? hq.cfg.effort) as never, signal: c.signal, timeoutSec: 300,
+    env: hq.id === 'antigravity' ? agyEnvForProject(c.settings, c.project) : undefined, images, tools: isHttpHarness(hq.cfg) ? undefined : { roots: [cwd], allowShell: false } })).stdout;
+}
+/** Resposta {"map":[{"n":1,"target":"…"|null}]} → alvo por personagem novo (índice 0..n-1). Função pura. */
+export function parseCastMap(out: string, n: number): Array<string | undefined> | undefined {
+  const m = /\{[\s\S]*"map"[\s\S]*\}/.exec(out);
+  if (!m) return undefined;
+  try {
+    const j = JSON.parse(m[0]) as { map?: Array<{ n?: number; target?: string | null }> };
+    const r: Array<string | undefined> = Array.from({ length: n }, () => undefined);
+    for (const x of j.map ?? []) if (Number.isInteger(x.n) && x.n! >= 1 && x.n! <= n && typeof x.target === 'string' && x.target.trim()) r[x.n! - 1] = x.target.trim().replace(/^(?!the\b)/i, 'the ');
+    return r;
+  } catch { return undefined; }
+}
+/** Caixas [x0,y0,x1,y1] (0–1000) da resposta do revisor, por personagem novo. Função pura. */
+export function parseCastBoxes(out: string, n: number): Array<[number, number, number, number] | undefined> {
+  const r: Array<[number, number, number, number] | undefined> = Array.from({ length: n }, () => undefined);
+  const m = /\{[\s\S]*"map"[\s\S]*\}/.exec(out);
+  if (!m) return r;
+  try {
+    for (const x of (JSON.parse(m[0]) as { map?: Array<{ n?: number; box?: unknown }> }).map ?? []) {
+      const b = Array.isArray(x.box) ? (x.box as unknown[]).map(Number) : [];
+      if (Number.isInteger(x.n) && x.n! >= 1 && x.n! <= n && b.length === 4 && b.every((v) => Number.isFinite(v) && v >= 0 && v <= 1000) && b[2]! > b[0]! && b[3]! > b[1]!) r[x.n! - 1] = b as [number, number, number, number];
+    }
+  } catch { /* sem caixas */ }
+  return r;
+}
+/** Recorte com folga em volta da caixa (0–1000) → retângulo em pixels dentro da imagem. Função pura. */
+export function cropRect(box: [number, number, number, number], W: number, H: number, pad = 0.35): { x: number; y: number; w: number; h: number } {
+  const bw = (box[2] - box[0]) / 1000 * W, bh = (box[3] - box[1]) / 1000 * H;
+  const x0 = Math.max(0, box[0] / 1000 * W - bw * pad), y0 = Math.max(0, box[1] / 1000 * H - bh * pad);
+  const x1 = Math.min(W, box[2] / 1000 * W + bw * pad), y1 = Math.min(H, box[3] / 1000 * H + bh * pad);
+  const e = (v: number) => Math.floor(v / 2) * 2;
+  return { x: e(x0), y: e(y0), w: Math.max(32, e(x1 - x0)), h: Math.max(32, e(y1 - y0)) };
+}
+/** Qwen Image Swap num recorte ampliado do quadro, colado de volta no mesmo lugar. */
+async function cropSwap(c: ExecContext, o: ExecutorOptions, frame: string, ref: string, box: [number, number, number, number], dest: string, who: string): Promise<string> {
+  const dims = await ff.run(c.settings.ffprobe, ['-v', 'error', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', frame], c.signal).then((r) => r.stdout.trim().split(',').map(Number));
+  const W = dims[0] || 1080, H = dims[1] || 1920;
+  const r = cropRect(box, W, H);
+  const crop = dest.replace(/\.png$/, '-recorte.png');
+  await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-i', frame, '-vf', `crop=${r.w}:${r.h}:${r.x}:${r.y}`, crop], c.signal);
+  const swapped = await qwenSwapFrame(c, o, crop, [ref], dest.replace(/\.png$/, '-recorte-troca.png'), who);
+  await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-i', frame, '-i', swapped, '-filter_complex', `[1]scale=${r.w}:${r.h}[s];[0][s]overlay=${r.x}:${r.y}`, '-frames:v', '1', dest], c.signal);
+  c.log(`storyboard do original: troca no recorte ${r.w}x${r.h} em (${r.x},${r.y})`);
+  return dest;
+}
+/** Quadro-chave do STORYBOARD DO ORIGINAL: o quadro do plano original com cada personagem novo no lugar do correspondente
+ *  (o revisor diz quem é quem; Qwen Image Swap em sequência). Fica em storyboard/keyframe.png (reaproveitado se nada mudou). */
+async function storyboardKeyframe(c: ExecContext, o: ExecutorOptions, orig: string, refs: { pictures: Array<{ role: string; name: string }>; files: string[]; identities: Array<{ name: string; look: string }> }): Promise<string | undefined> {
+  const cast = refs.pictures.map((p, i) => ({ p, f: refs.files[i] })).filter((x) => x.p.role === 'character' && x.f && fs.existsSync(x.f)).slice(0, 3);
+  if (!cast.length) return undefined;
+  const dir = path.join(c.sceneDir!, 'storyboard'); fs.mkdirSync(dir, { recursive: true });
+  const out = path.join(dir, 'keyframe.png'), meta = path.join(dir, 'keyframe.json');
+  const sig = JSON.stringify({ orig: path.basename(orig), cast: cast.map((x) => [x.p.name, path.basename(x.f!), fs.statSync(x.f!).mtimeMs]) });
+  try { if (fs.existsSync(out) && fs.readFileSync(meta, 'utf8') === sig) { c.log('storyboard do original: quadro-chave reaproveitado'); return out; } } catch { /* refaz */ }
+  const look = (n: string) => refs.identities.find((x) => x.name.trim().toUpperCase() === n.trim().toUpperCase())?.look ?? '';
+  const prompt = `Image 1 is a frame of the ORIGINAL video. The NEW cast:\n${cast.map((x, i) => `${i + 1}. ${x.p.name}: ${look(x.p.name).slice(0, 220)}`).join('\n')}\n`
+    + 'For each new cast member, say which character VISIBLE in image 1 they replace, as a short phrase with species/kind, color and position (e.g. "the orange tabby cat on the left"), or null if none fits. Match by role and look; each visible character at most once.\n'
+    + 'Also give each target\'s bounding box in image 1 as [x0,y0,x1,y1] on a 0-1000 scale.\n'
+    + 'Answer ONLY JSON: {"map":[{"n":1,"target":"...","box":[x0,y0,x1,y1]}]}';
+  /* a imagem vai DENTRO da pasta do revisor (o harness só lê o que está nas raízes dele) */
+  const local = path.join(dir, 'original' + path.extname(orig)); fs.copyFileSync(orig, local);
+  const ans = await askProjectHarness(c, prompt, [local], dir);
+  const map = parseCastMap(ans, cast.length);
+  const boxes = parseCastBoxes(ans, cast.length);
+  if (!map || !map.some(Boolean)) { c.log(`storyboard do original: o revisor não achou quem trocar no quadro (${ans.replace(/\s+/g, ' ').slice(0, 200)}) — segue com o guia desfocado`); return undefined; }
+  /* troca pelo ComfyUI (Qwen Image 2.1 + Viggle) quando o workflow existe; senão Wan2GP */
+  const viaComfy = (c.step.params as Record<string, unknown> | undefined)?.['frameSwapEngine'] !== 'wan2gp'
+    && fs.existsSync(resolveWorkflowPath(o.workflowsDir, c.settings, String((c.step.params as Record<string, unknown> | undefined)?.['frameSwapWorkflow'] ?? 'qwen-image-21-viggle-swap.json')));
+  /* o Qwen no Wan2GP precisa de RAM: com o H3 ainda carregado no ComfyUI a troca falhava ("unsufficient RAM"). Fila do ComfyUI vazia → descarrega os modelos dele antes */
+  if (!viaComfy) try {
+    const srv = c.settings.comfyServers.find((x) => x.id === 'local') ?? c.settings.comfyServers[0];
+    if (srv) { const cc = new ComfyClient(srv); const q = await cc.queue(); if (!q.running.length && !q.pending.length) { await cc.freeMemory(); c.log('storyboard do original: memória do ComfyUI liberada para a troca'); } }
+  } catch { /* ComfyUI fora: segue */ }
+  let cur = local;
+  for (const [i, x] of cast.entries()) {
+    const t = map[i];
+    if (!t) continue;
+    const who = `${x.p.name}${look(x.p.name) ? `, ${look(x.p.name)}` : ''}. It replaces ${t}.`;
+    const bx = boxes[i];
+    /* com a caixa do revisor, a troca é SEMPRE no recorte e cola de volta: no quadro inteiro o Qwen mudava pouco o pequeno (gatinho tigrado)
+       ou trocava os DOIS (a gata branca também virou o frajola, s01 15/12) */
+    /* no ComfyUI a troca no quadro inteiro saiu limpa (s01 15/12: frajola e gata branca, o outro gato intacto) */
+    cur = bx && !viaComfy ? await cropSwap(c, o, cur, x.f!, bx, path.join(dir, `kf-${i + 1}.png`), who) : await qwenSwapFrame(c, o, cur, [x.f!], path.join(dir, `kf-${i + 1}.png`), who);
+    c.log(`storyboard do original: ${x.p.name} no lugar de ${t}`);
+  }
+  fs.copyFileSync(cur, out); fs.writeFileSync(meta, sig);
+  return out;
 }
 export function cloneSwapPairs(script: string): Array<{ sai: string; entra?: string }> {
   const sai = [...script.matchAll(/^SAI(?:\s*(\d+))?\s*:\s*(.+)$/gim)].map((m) => ({ n: Number(m[1] ?? 1), v: m[2]!.trim() }));
@@ -3277,9 +3415,43 @@ const builtinExec = (o: ExecutorOptions): Executor => async (c) => {
 /* ───────── remake de vídeo curto com o Viggle (Wan2GP) ───────── */
 
 /** Quadro editado no Wan2GP: imagem 2 = personagem novo (anexo do usuário ou Z-Image pela descrição do roteiro); Qwen Viggle Image Swap troca no quadro. */
+/** sigmas do agendador "Viggle Turbo" (Wan2GP viggle_v02) com o shift dinâmico do Qwen Image 2.1 (base 0.5 @256 → 0.9 @8192 tokens) */
+export function viggleSigmas(w: number, h: number, steps: 4 | 5 | 6 = 6): string {
+  const raw = { 4: [1, 0.75, 0.5, 0.25], 5: [1, 0.875, 0.75, 0.5, 0.25], 6: [1, 0.9375, 0.875, 0.75, 0.5, 0.25] }[steps];
+  const seq = (w / 16) * (h / 16), mu = 0.5 + (0.9 - 0.5) / (8192 - 256) * (seq - 256), e = Math.exp(mu);
+  return [...raw.map((s) => e / (e + (1 / s - 1))), 0].map((x) => x.toFixed(6)).join(', ');
+}
+
+/** Troca de personagem num quadro pelo ComfyUI (Qwen Image 2.1 + LoRA Viggle Image Swap, workflows/qwen-image-21-viggle-swap.json).
+ *  undefined = ComfyUI ou workflow indisponível (quem chama cai no Wan2GP). */
+async function comfyQwenSwap(c: ExecContext, o: ExecutorOptions, frame: string, sheet: string, prompt: string, dest: string): Promise<string | undefined> {
+  const prm = (c.step.params ?? {}) as Record<string, unknown>;
+  if (prm['frameSwapEngine'] === 'wan2gp') return undefined;
+  const wfName = String(prm['frameSwapWorkflow'] ?? 'qwen-image-21-viggle-swap.json');
+  const wfPath = resolveWorkflowPath(o.workflowsDir, c.settings, wfName);
+  const srv = c.settings.comfyServers.find((x) => x.id === 'local') ?? c.settings.comfyServers[0];
+  if (!srv || !fs.existsSync(wfPath)) return undefined;
+  const client = new ComfyClient(srv);
+  if (!(await client.ping()).ok) return undefined;
+  const side = fs.existsSync(wfPath.replace(/\.json$/, '.map.json')) ? JSON.parse(fs.readFileSync(wfPath.replace(/\.json$/, '.map.json'), 'utf8')) : {};
+  const res = Number(side.vars?.resolution ?? 1024) || 1024;
+  const vars: Record<string, string | number> = { ...(side.vars ?? {}), frame: await client.upload(frame), sheet: await client.upload(sheet), prompt, resolution: res, sigmas: viggleSigmas(res, res) };
+  c.log(`ComfyUI Qwen Image 2.1 Viggle Swap: trocando no quadro (${wfName})…`);
+  const pid = await client.submit(applyVariables(JSON.parse(fs.readFileSync(wfPath, 'utf8')), vars, side.mapping));
+  const outs = collectOutputs(await client.waitFor(pid, c.signal, () => {}), side.outputNode).filter((f) => f.kind === 'images');
+  if (!outs.length) throw new Error('ComfyUI (Qwen Image Swap) não devolveu imagem');
+  const tmp = dest + '.comfy.png';
+  fs.mkdirSync(path.dirname(dest), { recursive: true });
+  await client.download(outs[0]!, tmp);
+  await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-i', tmp, '-frames:v', '1', dest], c.signal);
+  fs.rmSync(tmp, { force: true });
+  c.log('quadro editado pronto (ComfyUI Qwen Image Swap)');
+  return dest;
+}
+
 async function qwenSwapFrame(c: ExecContext, o: ExecutorOptions, frame: string, refs: string[], destName = 'viggle-frame-edit.png', who?: string, noCaptions = false): Promise<string> {
   const cfg = c.settings.wan2gp!;
-  const client = Wan2gpClient.get(cfg, path.join(o.toolsDir ?? path.resolve(__dirname, '../../tools'), 'wan2gp_bridge.py'));
+  const wan = () => Wan2gpClient.get(cfg, path.join(o.toolsDir ?? path.resolve(__dirname, '../../tools'), 'wan2gp_bridge.py'));
   let script = '';
   try { script = fs.readFileSync(path.join(c.projectDir, 'script.md'), 'utf8'); } catch { /* sem roteiro */ }
   /* quem entra (descrição em inglês do roteiro: "<Subject 1> is …") e quem sai (o personagem substituído) */
@@ -3288,7 +3460,7 @@ async function qwenSwapFrame(c: ExecContext, o: ExecutorOptions, frame: string, 
   let sheet = refs[0];
   if (!sheet) {
     c.log('Wan2GP Z-Image: gerando o personagem novo (imagem de referência)…');
-    const r = await client.generate('z_image', {
+    const r = await wan().generate('z_image', {
       prompt: `Character reference: ${subject.replace(/\.?\s*(She|He|It) replaces?[^.]*\.?/i, '')} One single character, full body, front view, standing, neutral pose, plain light grey background, same art style as the source video, no text.`,
       resolution: '768x1344', num_inference_steps: 8, guidance_scale: 0, seed: 1916624739,
     }, c.signal, c.log);
@@ -3301,14 +3473,19 @@ async function qwenSwapFrame(c: ExecContext, o: ExecutorOptions, frame: string, 
   /* resolução do quadro (~1 MP, múltiplo de 16) */
   const dims = await ff.run(c.settings.ffprobe, ['-v', 'error', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', frame], c.signal).then((r) => r.stdout.trim().split(',').map(Number)).catch(() => [1080, 1920]);
   const sz = fitArea(dims[0] || 1080, dims[1] || 1920, 1, 16);
+  const swapPrompt = `Replace ${replaced} in image 1 with the character from image 2 (its exact fur or skin color, pattern, eyes and accessories come ONLY from image 2, even if the old one looks similar), with the same facial expression and gaze as ${replaced}. Keep everything else exactly as in image 1: the pose, framing, background, other characters, art style and lighting.${noCaptions ? ' Remove the caption/subtitle words written over image 1 and paint the image behind them; no text anywhere.' : ''}`;
+  const dest = path.isAbsolute(destName) ? destName : path.join(c.outDir, destName);
+  /* ComfyUI primeiro (Qwen Image 2.1 + LoRA Viggle, nativo): sem disputar RAM com o H3 no Wan2GP; Wan2GP fica de reserva */
+  try { const got = await comfyQwenSwap(c, o, frame, sheet, swapPrompt, dest); if (got) return got; }
+  catch (e) { if (c.signal.aborted) throw e; c.log(`ComfyUI Qwen Image Swap falhou (${(e as Error).message.slice(0, 160)}) — tentando o Wan2GP`); }
+  if (!cfg?.root) throw new Error('troca de personagem no quadro: ComfyUI sem o workflow qwen-image-21-viggle-swap.json e Wan2GP não configurado');
   c.log(`Wan2GP Qwen Image Swap: trocando ${replaced} no quadro (o modelo é baixado no 1º uso)…`);
-  const r = await client.generate('qwen_image_21_viggle_image_swap_7B', {
-    prompt: `Replace ${replaced} in image 1 with the character from image 2 (its exact fur or skin color, pattern, eyes and accessories come ONLY from image 2, even if the old one looks similar), with the same facial expression and gaze as ${replaced}. Keep everything else exactly as in image 1: the pose, framing, background, other characters, art style and lighting.${noCaptions ? ' Remove the caption/subtitle words written over image 1 and paint the image behind them; no text anywhere.' : ''}`,
+  const r = await wan().generate('qwen_image_21_viggle_image_swap_7B', {
+    prompt: swapPrompt,
     image_refs: [frame, sheet], video_prompt_type: 'KI', resolution: `${sz.width}x${sz.height}`, num_inference_steps: 6, guidance_scale: 1, seed: 1916624739,
   }, c.signal, c.log);
   const out = r.files.find((x) => /\.(png|jpe?g|webp)$/i.test(x) && fs.existsSync(x));
   if (!out) throw new Error('o Qwen Image Swap não gerou o quadro');
-  const dest = path.isAbsolute(destName) ? destName : path.join(c.outDir, destName);
   fs.mkdirSync(path.dirname(dest), { recursive: true });
   await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-i', out, '-frames:v', '1', dest], c.signal);
   c.log('quadro editado pronto (Wan2GP Qwen Image Swap)');

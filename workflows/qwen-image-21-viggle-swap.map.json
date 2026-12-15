@@ -1,0 +1,2 @@
+{ "outputNode": "14", "vars": { "resolution": 1024, "seed": 1916624739 },
+  "note": "Qwen Image 2.1 + LoRA Viggle Image Swap (fluxo oficial Comfy-Org image_qwen_image_2_1_image_edit adaptado): image_1 = quadro, image_2 = personagem; 6 passos com o agendador Viggle Turbo (sigmas com o shift dinâmico do Qwen 2.1)" }

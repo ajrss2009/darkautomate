@@ -430,6 +430,14 @@ export function panelCrop(s: Pick<Settings, 'ffmpeg'>, page: string, note?: stri
 }
 
 /** Painel de composição: arquivo anexado citado na cena (página da HQ / quadro do storyboard). */
+/** REMIX: o quadro NÍTIDO do plano do original desta cena (reference/targets/pNNN.jpg), para o storyboard do original. */
+export function originalShotFrame(p: Project, projectDir: string, scene: Pick<Scene, 'id'>): string | undefined {
+  if (!/remix/i.test(p.skillId ?? '') || !p.refVideo?.file) return undefined;
+  const i = p.scenes.findIndex((s) => s.id === scene.id);
+  if (i < 0) return undefined;
+  const f = path.join(path.resolve(projectDir, path.dirname(p.refVideo.file)), 'targets', `p${String(i + 1).padStart(3, '0')}.jpg`);
+  return fs.existsSync(f) ? f : undefined;
+}
 function panelFile(p: Project, projectDir: string, scene: Pick<Scene, 'panel' | 'userMedia'> & { id?: string }): string | undefined {
   const want = (scene.panel ?? scene.userMedia ?? '').trim();
   /* REMIX: o quadro do plano correspondente do vídeo original (reference/targets/pNNN.jpg) guia a composição da cena */

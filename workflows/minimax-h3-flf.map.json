@@ -1,0 +1,10 @@
+{
+  "_doc": "MiniMax H3 primeiro e último frame DISTINTOS (FLF): o frame inicial vem do keyframe da cena e o final vem do passo end_image. O comprimento é snapped para a grade 17k+5 a 24 fps; exactAspect preserva a proporção e o ImageScale corta o centro sem esticar.",
+  "megapixels": 0.6,
+  "multiple": 32,
+  "outputNode": "21",
+  "vars": {},
+  "label": "MiniMax H3 — primeiro/último frame (FLF)",
+  "capability": "video",
+  "exactAspect": true
+}
