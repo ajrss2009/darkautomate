@@ -151,14 +151,14 @@ export function ensureCutTimes(p: Pick<Project, 'refVideo'>): boolean {
   return true;
 }
 
-/** Mede o ritmo com o ffmpeg: scene detection (corte > 0,3) + blackdetect, numa passada. */
+/** Mede o ritmo com o ffmpeg: scene detection (corte > 0,1 — com 0,3 o filme escuro e chuvoso perdia 7 de 9 cortes nos primeiros 24 s) + blackdetect, numa passada. */
 export async function measureEditRhythm(ffmpeg: string, file: string, durationSec: number, dir: string, signal: AbortSignal): Promise<RefEditRhythm | undefined> {
   if (!(durationSec > 0)) return undefined;
   const meta = path.join(dir, 'cuts.txt');
   fs.rmSync(meta, { force: true });
   const metaArg = meta.replace(/\\/g, '/').replace(/:/g, '\\:');
   const { stderr } = await ff.run(ffmpeg, ['-hide_banner', '-nostats', '-i', file, '-an', '-vf',
-    `blackdetect=d=0.08:pix_th=0.10,select='gt(scene,0.3)',metadata=print:file='${metaArg}'`, '-f', 'null', '-'], signal);
+    `blackdetect=d=0.08:pix_th=0.10,select='gt(scene,0.1)',metadata=print:file='${metaArg}'`, '-f', 'null', '-'], signal);
   const txt = fs.existsSync(meta) ? fs.readFileSync(meta, 'utf8') : '';
   return editRhythm(parseCutTimes(txt), durationSec, countBlacks(stderr));
 }

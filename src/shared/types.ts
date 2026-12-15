@@ -170,6 +170,8 @@ export interface Scene {
   /** página/quadro de HQ ou storyboard que guia a composição (arquivo anexado) e qual painel */
   panel?: string;
   panelNote?: string;
+  /** remix: false = cena dirigida pelo usuário, sem o plano do original (nem guia, nem storyboard) */
+  useOriginal?: boolean;
   /** lugar, luz e paleta (inglês) — abre o [Shot 1] */
   setting?: string;
   /** som ambiente do clipe (inglês, sem fala) */

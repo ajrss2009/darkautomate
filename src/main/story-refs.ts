@@ -577,7 +577,8 @@ export function ref2vPictures(s: Settings, p: Project, projectDir: string, scene
     const f = projectEntityImage(p, projectDir, pr, 'prop') ?? libImage(s, pr, 'prop');
     if (f) { pictures.push({ role: 'prop', name: pr, retention: 'attribute_transfer' }); files.push(f); }
   }
-  let pf = panelFile(p, projectDir, scene);
+  /* cena DIRIGIDA pelo usuário (useOriginal: false): o plano do original não entra (nem guia, nem storyboard) — ex.: o mercador virou orc e os planos mudam a cada 1–1,5 s */
+  let pf = scene.useOriginal === false ? undefined : panelFile(p, projectDir, scene);
   /* quadro do ORIGINAL com pessoas + elenco de OUTRA espécie (gatos…): o H3 copiava mão/corpo humano e colava a cabeça do bicho — sem ele */
   /* …mas se o ORIGINAL já é de bichos (gatos → gatos), o quadro dele fica: é o que dá o MESMO enquadramento (gatos-sapecas, 14/12) */
   /* STORYBOARD (Qwen troca o personagem no quadro e o H3 começa nele): o quadro fica — o lobisomem vira o KAELOR no próprio quadro (moeda s002) */
