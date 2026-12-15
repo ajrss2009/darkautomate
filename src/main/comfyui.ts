@@ -15,6 +15,19 @@ export class ComfyClient {
   }
   private url(p: string) { return this.server.url.replace(/\/+$/, '') + p; }
 
+  /** o servidor tem o nó (custom node instalado)? E, com list, o valor existe na lista dele (ex.: arquivo de LoRA)? */
+  async hasNode(classType: string, input?: string, value?: string): Promise<boolean> {
+    try {
+      const r = await fetch(this.url('/object_info/' + encodeURIComponent(classType)), { headers: this.headers(), signal: AbortSignal.timeout(8000) });
+      if (!r.ok) return false;
+      const j = (await r.json()) as Record<string, { input?: { required?: Record<string, unknown[]> } }>;
+      const n = j[classType]; if (!n) return false;
+      if (!input) return true;
+      const opts = n.input?.required?.[input]?.[0];
+      return Array.isArray(opts) && opts.includes(value);
+    } catch { return false; }
+  }
+
   async ping(): Promise<{ ok: boolean; info?: Json; error?: string }> {
     try {
       const r = await fetch(this.url('/system_stats'), { headers: this.headers(), signal: AbortSignal.timeout(5000) });

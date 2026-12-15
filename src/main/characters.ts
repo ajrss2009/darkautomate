@@ -700,7 +700,7 @@ export function syncBibleToLibrary(s: Settings, p: Project, projectDir: string, 
       /* mesmo nome, outra pessoa (ex.: "Helena" arquiteta de 29 anos × "Helena" fazendeira de 65): não reaproveita
          o item de outro projeto — senão o retrato dele entrava como referência e a idade/rosto saíam errados */
       const lib = found && !(found.tags ?? []).includes(p.id) && lookConflict(found.look, item.look, entity) ? undefined : found;
-      if (found && !lib) log(`biblioteca: "${item.name}" já existe com outra aparência — criado um item novo para este projeto`);
+      if (found && !lib) { log(`biblioteca: "${item.name}" já existe com outra aparência — criado um item novo para este projeto`); ids.delete(found.id); if (p.characters) p.characters = p.characters.filter((x) => x.id !== found.id); }
       if (lib) {
         ids.add(lib.id);
         /* completa voz/desenho que faltavam, sem tocar no que já existe */
@@ -767,7 +767,7 @@ export function isDrawnLook(t: string): boolean {
   return /\b(2d|flat|cartoon|anime|manga|cel[- ]shad\w*|comic|hand[- ]drawn|animated|illustrat\w*|desenho|animação)\b/i.test(t) && !/\b3d\b|pixar|cgi/i.test(t);
 }
 
-function hairTone(t: string): string | undefined {
+export function hairTone(t: string): string | undefined {
   const m = /\b([a-z-]+(?:\s+[a-z-]+){0,3})\s+hair\b/i.exec(t) ?? /\bcabelos?\s+([a-zà-ú\s-]{3,40})/i.exec(t);
   if (!m) return undefined;
   const s = m[1]!.toLowerCase();

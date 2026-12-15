@@ -581,3 +581,11 @@ console.log('drama-extras tests: OK');
   assert.equal(m.get('LOIRA'), 'the red-haired fighter'); assert.equal(m.get('RUIVA'), 'the brunette aggressor'); assert.equal(m.has('FIGURANTE_HOMEM'), false);
   console.log('ok   storyboard: papéis do remix pelo roteiro');
 }
+
+/* cor do cabelo pela descrição (troca no quadro) */
+{
+  const { hairTone } = require('../main/characters') as typeof import('../main/characters');
+  assert.equal(hairTone('Strong redhead woman with long wavy copper hair in a ponytail'), 'red');
+  assert.equal(hairTone('blonde hair in a messy high bun'), 'blonde');
+  console.log('ok   troca: cor do cabelo da nova personagem');
+}

@@ -1,0 +1,13 @@
+{
+  "_doc": "MiniMax H3 FL2VA destilado pelo pi-H3 1.5 (Lakonik, nó ComfyUI-piFlow): adaptador DWD de 2 ou 4 passos, pi-Flow Scheduler (max_raw_t 1, final_step_size_scale 0.5), euler, sem CFG; o DWD prevê os pixels no último passo, sem o VAE de vídeo. Primeiro/último quadro como no FLF.",
+  "megapixels": 0.9,
+  "multiple": 32,
+  "outputNode": "21",
+  "vars": {
+    "steps": 4,
+    "adapter": "pi_h3_1_5_4step_dwd_adapter_int8_convrot.safetensors"
+  },
+  "label": "MiniMax H3 pi-H3 1.5 — primeiro/último frame (4 passos, DWD)",
+  "capability": "video",
+  "exactAspect": true
+}

@@ -1246,7 +1246,7 @@ const comfyExec = (o: ExecutorOptions): Executor => async (c) => {
          O guia desfocado era sugestão fraca e o H3 escolhia outro enquadramento (gatos-sapecas, 14/12). Desliga com storyboardKeyframes: false. */
       if (!v2v && c.sceneDir && /remix/i.test(c.project.skillId ?? '') && (c.step.params as Record<string, unknown> | undefined)?.['storyboardKeyframes'] !== false) {
         const oi = refs.pictures.findIndex((p) => p.role === 'panel' && p.note === 'original-frame');
-        const orig = oi >= 0 ? originalShotFrame(c.project, c.projectDir, c.scene) : undefined;
+        const orig = oi >= 0 ? (await originalOpeningFrame(c).catch(() => undefined)) ?? originalShotFrame(c.project, c.projectDir, c.scene) : undefined;
         if (orig) {
           try {
             const kf = await storyboardKeyframe(c, o, orig, refs);
@@ -1365,12 +1365,21 @@ const comfyExec = (o: ExecutorOptions): Executor => async (c) => {
   /* REMIX COM STORYBOARD: o ref2v trata o quadro de abertura só como referência (começava em close); o H3 image-to-video
      (minimax-h3-flf, só o 1º quadro) começa EXATAMENTE nele. LoRA turbo FL2V em 4 passos (~1 min/cena). storyboardI2v: false desliga. */
   if (sbKeyframe && c.scene && (c.step.params as Record<string, unknown> | undefined)?.['storyboardI2v'] !== false) {
-    const flf = resolveWorkflowPath(o.workflowsDir, c.settings, 'minimax-h3-flf.json');
+    const sp0 = (c.step.params ?? {}) as Record<string, unknown>;
+    /* pi-H3 1.5 (Lakonik, nó ComfyUI-piFlow): destilação do FL2VA em 2/4 passos treinada para MANTER o 1º quadro (menos deriva/piscadas);
+       o DWD prevê os pixels no último passo. Usado quando o nó e o adaptador existem no servidor; storyboardEngine: 'lightx2v' volta à LoRA turbo. */
+    const piSteps = Number(sp0['storyboardSteps']) === 2 ? 2 : 4;
+    const piAdapter = String(sp0['storyboardPiAdapter'] ?? `pi_h3_1_5_${piSteps}step_dwd_adapter_int8_convrot.safetensors`);
+    const piWf = resolveWorkflowPath(o.workflowsDir, c.settings, 'minimax-h3-pih3-fl2v.json');
+    const usePi = sp0['storyboardEngine'] !== 'lightx2v' && fs.existsSync(piWf) && await client.hasNode('Load LakonLab Adapter', 'adapter_name', piAdapter);
+    const flf = usePi ? piWf : resolveWorkflowPath(o.workflowsDir, c.settings, 'minimax-h3-flf.json');
     if (fs.existsSync(flf)) {
       const g2 = JSON.parse(fs.readFileSync(flf, 'utf8')) as Record<string, { class_type: string; inputs: Record<string, unknown> }>;
       delete g2['8']; delete g2['23']; delete g2['12']!.inputs['last_frame'];
       const w0 = Number(vars['width']) || 768, h0 = Number(vars['height']) || 1376;
-      const sc = Math.sqrt(0.6e6 / (w0 * h0)), r32 = (n: number) => Math.max(256, Math.round((n * sc) / 32) * 32);
+      /* ~0,9 MP (768p, a resolução da LoRA turbo): a 0,6 MP o vídeo saía borrado (lutadoras s01) */
+      const mp = Math.max(0.3, Math.min(1.6, Number(((c.step.params ?? {}) as Record<string, unknown>)['storyboardMegapixels']) || 0.9));
+      const sc = Math.sqrt(mp * 1e6 / (w0 * h0)), r32 = (n: number) => Math.max(256, Math.round((n * sc) / 32) * 32);
       const W = r32(w0), H = r32(h0);
       const sp = (c.step.params ?? {}) as Record<string, unknown>;
       const prompt0 = buildRef2vPrompt({ durationSec: Number(vars['seconds']) || c.scene.durationSec || 5, style: storyStyle(c.project, { video: true }),
@@ -1382,15 +1391,19 @@ const comfyExec = (o: ExecutorOptions): Executor => async (c) => {
       g2['10']!.inputs['value'] = Number(vars['seconds']) || c.scene.durationSec || 5;
       Object.assign(g2['12']!.inputs, { prompt, width: W, height: H }); Object.assign(g2['22']!.inputs, { width: W, height: H });
       g2['13']!.inputs['noise_seed'] = Number(vars['seed']) || 1;
-      g2['30'] = { class_type: 'LoraLoaderModelOnly', inputs: { lora_name: String(sp['storyboardLora'] ?? 'minimax_h3_lightx2v_fl2v_turbo_4step_alpha128_v1.0_768p_bf16.safetensors'), strength_model: 1, model: ['1', 0] } };
-      g2['2']!.inputs['model'] = ['30', 0];
-      g2['15']!.inputs['steps'] = Math.max(2, Math.min(20, Number(sp['storyboardSteps']) || 4)); g2['14']!.inputs['sampler_name'] = 'er_sde';
+      if (usePi) {
+        g2['30']!.inputs['adapter_name'] = piAdapter; g2['15']!.inputs['steps'] = piSteps;
+      } else {
+        g2['30'] = { class_type: 'LoraLoaderModelOnly', inputs: { lora_name: String(sp['storyboardLora'] ?? ((Number(sp['storyboardSteps']) || 8) >= 6 ? 'minimax_h3_lightx2v_fl2v_turbo_8step_alpha8_v1.0_bf16.safetensors' : 'minimax_h3_lightx2v_fl2v_turbo_4step_alpha128_v1.0_768p_bf16.safetensors')), strength_model: 1, model: ['1', 0] } };
+        g2['2']!.inputs['model'] = ['30', 0];
+        g2['15']!.inputs['steps'] = Math.max(2, Math.min(20, Number(sp['storyboardSteps']) || 8)); g2['14']!.inputs['sampler_name'] = 'er_sde';
+      }
       g2['21']!.inputs['filename_prefix'] = 'video/MiniMax_H3_storyboard';
       for (const k of Object.keys(graph as object)) delete (graph as Record<string, unknown>)[k];
       Object.assign(graph as object, g2);
       outputNode = '21';
       if (c.sceneDir) { fs.mkdirSync(path.join(c.sceneDir, 'clips'), { recursive: true }); fs.writeFileSync(path.join(c.sceneDir, 'clips', 'h3-prompt.txt'), prompt); }
-      c.log(`storyboard do original: H3 image-to-video a partir do quadro-chave (${W}x${H}, LoRA turbo, ${g2['15']!.inputs['steps']} passos)`);
+      c.log(`storyboard do original: H3 image-to-video a partir do quadro-chave (${W}x${H}, ${usePi ? 'pi-H3 1.5 DWD' : 'LoRA turbo'}, ${g2['15']!.inputs['steps']} passos)`);
     }
   }
   saveScenePrompt(c, graphPrompts(graph as Record<string, { class_type?: string; inputs?: Record<string, unknown> }>), `ComfyUI ${b.workflow ?? ''}`);
@@ -2172,6 +2185,25 @@ async function comfyQwenEdit(c: ExecContext, o: ExecutorOptions, frame: string, 
   await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-i', tmp, '-frames:v', '1', dest], c.signal);
   fs.rmSync(tmp, { force: true });
   return dest;
+}
+
+/** REMIX: o quadro do INÍCIO do plano original, em resolução cheia (reference/targets/pNNN.inicio.jpg). O pNNN.jpg é do
+ *  MEIO do plano e de 480 px: o vídeo começava com a ação já acontecida (ela já no chão) e o texto do plano 1 a repetia — "caiu do nada" */
+async function originalOpeningFrame(c: ExecContext): Promise<string | undefined> {
+  const p = c.project;
+  if (!/remix/i.test(p.skillId ?? '') || !p.refVideo?.file || !(Number(p.refVideo.durationSec) > 0)) return undefined;
+  const i = p.scenes.findIndex((s) => s.id === c.scene.id);
+  if (i < 0) return undefined;
+  ensureCutTimes(p);
+  const t = remixTargets(p.refVideo.edit, Number(p.refVideo.durationSec))[i];
+  if (!t) return undefined;
+  const ref = path.resolve(c.projectDir, p.refVideo.file);
+  const f = path.join(path.dirname(ref), 'targets', `p${String(i + 1).padStart(3, '0')}.inicio.jpg`);
+  if (!fs.existsSync(f)) {
+    fs.mkdirSync(path.dirname(f), { recursive: true });
+    await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-ss', (t.start + Math.min(0.25, t.dur / 4)).toFixed(2), '-i', ref, '-frames:v', '1', '-q:v', '2', f], c.signal);
+  }
+  return fs.existsSync(f) ? f : undefined;
 }
 
 /** papéis do remix pelo roteiro: "- NOME (replaces the X): …" → NOME → "the X" */
@@ -3605,7 +3637,10 @@ async function qwenSwapFrame(c: ExecContext, o: ExecutorOptions, frame: string, 
   const dims = await ff.run(c.settings.ffprobe, ['-v', 'error', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', frame], c.signal).then((r) => r.stdout.trim().split(',').map(Number)).catch(() => [1080, 1920]);
   const sz = fitArea(dims[0] || 1080, dims[1] || 1920, 1, 16);
   const newDesc = subject.replace(/\s*It replaces?[^.]*\.?\s*$/i, '').trim().slice(0, 400);
-  const swapPrompt = `${newDesc ? `New character (image 2): ${newDesc}${/[.!]$/.test(newDesc) ? '' : '.'} ` : ''}Replace ${replaced} in image 1 with the character from image 2 (its exact fur or skin color, pattern, markings and eyes come ONLY from image 2, even if the old one looks similar), with the same facial expression and gaze as ${replaced}. Keep the clothing and accessories ${replaced} wears in image 1 (headphones, glasses, hats, collars, clothes) on the new character, unless the new character description says it never wears them. Keep everything else exactly as in image 1: the pose, framing, background, other characters, art style and lighting.${noCaptions ? ' Remove the caption/subtitle words written over image 1 and paint the image behind them; no text anywhere.' : ''}`;
+  /* cor do cabelo dita em frase própria: só dentro da lista o Qwen mantinha o cabelo castanho da original (RUIVA, lutadoras s01) */
+  const hair = newDesc ? libChars.hairTone(newDesc) : undefined;
+  const hairLine = hair ? ` The new character has ${hair === 'red' ? 'vivid red (ginger)' : hair} hair, the same color and hairstyle as in image 2; none of the old hair color of ${replaced} remains.` : '';
+  const swapPrompt = `${newDesc ? `New character (image 2): ${newDesc}${/[.!]$/.test(newDesc) ? '' : '.'} ` : ''}Replace ${replaced} in image 1 with the character from image 2 (its exact fur or skin color, pattern, markings, eyes, hair color and hairstyle, face and body build come ONLY from image 2, even if the old one looks similar), with the same facial expression and gaze as ${replaced}.${hairLine} Keep the clothing and accessories ${replaced} wears in image 1 (headphones, glasses, hats, collars, clothes) on the new character, unless the new character description says it never wears them. Keep everything else exactly as in image 1: the pose, framing, background, other characters, art style and lighting.${noCaptions ? ' Remove the caption/subtitle words written over image 1 and paint the image behind them; no text anywhere.' : ''}`;
   const dest = path.isAbsolute(destName) ? destName : path.join(c.outDir, destName);
   /* ComfyUI primeiro (Qwen Image 2.1 + LoRA Viggle, nativo): sem disputar RAM com o H3 no Wan2GP; Wan2GP fica de reserva */
   try { const got = await comfyQwenSwap(c, o, frame, sheet, swapPrompt, dest); if (got) return got; }
