@@ -1298,9 +1298,9 @@ const comfyExec = (o: ExecutorOptions): Executor => async (c) => {
       if (v2vClip) {
         const gv = graph as Record<string, unknown>;
         /* trecho do original LEVE: 24 fps na resolução de saída levava o H3 local a mais de 40 min por cena (gatos-sapecas-clone, s01 interrompida 2x).
-           Câmera, cortes e movimento cabem em 12 fps e metade do tamanho; params refVideoFps / refVideoScale mudam isso. */
+           24 fps em METADE do tamanho: ~4 min (teste s01, 15/12); params refVideoFps / refVideoScale mudam isso. */
         const vp = (c.step.params ?? {}) as Record<string, unknown>;
-        const rfps = Math.max(6, Math.min(24, Number(vp['refVideoFps']) || 12)), rsc = Math.max(0.25, Math.min(1, Number(vp['refVideoScale']) || 0.5));
+        const rfps = Math.max(6, Math.min(24, Number(vp['refVideoFps']) || 24)), rsc = Math.max(0.25, Math.min(1, Number(vp['refVideoScale']) || 0.5));
         const r16 = (n: number) => Math.max(16, Math.round((n * rsc) / 16) * 16);
         gv['990'] = { class_type: 'VHS_LoadVideoPath', inputs: { video: v2vClip, force_rate: rfps, custom_width: Number(vars['width']) ? r16(Number(vars['width'])) : 0, custom_height: Number(vars['height']) ? r16(Number(vars['height'])) : 0, frame_load_cap: 0, skip_first_frames: 0, select_every_nth: 1 } };
         c.log(`vídeo-para-vídeo: <Video 1> leve (${rfps} fps, ${Math.round(rsc * 100)}% do tamanho)`);
