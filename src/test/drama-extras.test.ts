@@ -4,7 +4,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { dramaticSfxPlan } from '../main/sfx';
-import { nameCardPlan, viggleSigmas, storyboardCleanPrompt, parseRemakeSet, parseTextBoxes, delogoRect, scriptSpeechWords, isCreatureLook, continuousShots, featherFilter, stripWardrobe } from '../main/executors';
+import { nameCardPlan, viggleSigmas, storyboardCleanPrompt, parseRemakeSet, parseTextBoxes, delogoRect, scriptSpeechWords, isCreatureLook, continuousShots, featherFilter, stripWardrobe, crowdAsked } from '../main/executors';
 import { withDramaExtras, withMusicStep } from '../main/engine';
 import { nameCardFilters } from '../main/ffmpeg';
 import { BUILTIN_SKILLS as SKILLS } from '../main/skills-builtin';
@@ -650,4 +650,9 @@ console.log('drama-extras tests: OK');
   assert.equal(stripWardrobe('KAELOR sits on wet straw, wearing an iron muzzle-guard, tattered dark leather wraps, and Coleira gravada, head lowered, one creature in frame.'), 'KAELOR sits on wet straw, head lowered, one creature in frame.');
   assert.equal(stripWardrobe('LYRA walks in a hurry.'), 'LYRA walks in a hurry.');
   console.log('ok   storyboard: sem roupa/acessório no texto do vídeo');
+}
+{
+  assert.equal(crowdAsked({ shots: [{ action: 'From inside the cage, looking out at the crowd of hooded villagers.' }] }), true);
+  assert.equal(crowdAsked({ shots: [{ action: 'VARGAS pulls the chain.' }], visualIntent: 'O orc segura o monstro.' }), false);
+  console.log('ok   revisor: figurantes pedidos na cena não reprovam');
 }

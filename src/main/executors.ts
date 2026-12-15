@@ -1561,7 +1561,7 @@ const comfyExec = (o: ExecutorOptions): Executor => async (c) => {
       const ask = async (prompt: string, images: string[]) => (await runHarness(hq.cfg, { cwd: qaDir, prompt, model: hq.model, effort: (qaBind.effort ?? hq.cfg.effort) as never, signal: c.signal, timeoutSec: 600,
         env: hq.id === 'antigravity' ? agyEnvForProject(c.settings, c.project) : undefined, images, tools: isHttpHarness(hq.cfg) ? undefined : { roots: [qaDir], allowShell: false } })).stdout;
       c.log(`revisor: ${hq.id}${hq.model ? '/' + hq.model : ''} (harness do projeto)`);
-      return judgeClipWith(ask, sheet, frames, cast, c.log, `${hq.id}${hq.model ? '/' + hq.model : ''}`, { extrasOk: !!c.sceneDir && fs.existsSync(path.join(c.sceneDir, 'storyboard', 'keyframe.png')) });
+      return judgeClipWith(ask, sheet, frames, cast, c.log, `${hq.id}${hq.model ? '/' + hq.model : ''}`, { extrasOk: (!!c.sceneDir && fs.existsSync(path.join(c.sceneDir, 'storyboard', 'keyframe.png'))) || crowdAsked(c.scene) });
     };
     let qa = await review(finalDest, 't1');
     if (qa) c.log(`Revisão visual ${c.scene.id}: ${qa.why}${qa.people.length ? ` (pessoas por quadro: ${qa.people.join('/')})` : ''}`);
@@ -2194,6 +2194,10 @@ function remakeSetting(projectDir: string): string | undefined {
  */
 export function stripWardrobe(action: string): string {
   return action.replace(/,?\s*\b(wearing|dressed in|in an?|with an?)\b(?=[^.,]*\b(vest|shirt|tunic|cloak|coat|armor|armour|dress|robe|muzzle|mask|helmet|collar|wraps?|guard|trousers|boots|gown|hood|coleira|focinheira)\b)[^.]*?(?=,\s*(?:head|eyes|one|facing|three-quarter|looking|staring|gripping|holding|arms?|hands?|raises|shouting|leaning|sitting|standing)\b|\.|$)/gi, '').replace(/\s{2,}/g, ' ').trim();
+}
+/** A cena PEDE gente ao fundo (multidão, aldeões, figurantes)? Aí o revisor não reprova pelos figurantes (moeda s002/s003: 2 refações perdidas). Função pura. */
+export function crowdAsked(scene: { shots?: Array<{ action?: string }>; visualIntent?: string } | undefined): boolean {
+  return /\b(crowd|villagers|townsfolk|onlookers|bystanders|passers-by|people|extras|multid[aã]o|alde[oõ]es|figurantes|povo|plateia)\b/i.test([scene?.visualIntent ?? '', ...(scene?.shots ?? []).map((x) => x.action ?? '')].join(' '));
 }
 /** Aparência de criatura (não humana)? Função pura. */
 export function isCreatureLook(look: string): boolean {
