@@ -144,9 +144,10 @@ export const unfront = (a: string): string =>
 
 /** Para onde o plano manda olhar: "looking down at X", "staring at the X", "eyes fixed on X", "glances at X" → "X" (função pura). */
 export function gazeTarget(action: string, speaker?: string): string | undefined {
-  const m = /\b(?:look(?:s|ing)?|star(?:es|ing)|gaz(?:es|ing)|glanc(?:es|ing)|glar(?:es|ing)|peer(?:s|ing)|watch(?:es|ing)|eyes (?:fixed |locked |glued )?on)\s+(?:(?:down|up|over|back|straight|intently|coldly|angrily)\s+)*(?:at|on|toward|towards|into)?\s*((?:the |her |his |their |a |an )?[A-Za-zÀ-ÿ0-9_' -]{2,60}?)(?=[,.;:!?]| while | as | and | with |$)/i.exec(action);
+  const m = /\b(?:look(?:s|ing)?|star(?:es|ing)|gaz(?:es|ing)|glanc(?:es|ing)|glar(?:es|ing)|peer(?:s|ing)|watch(?:es|ing)|eyes (?:fixed |locked |glued )?on)\s+(?:(?:down|up|over|back|straight|intently|coldly|angrily)\s+)*(?:at|on|toward|towards|into)?\s*((?:the |her |his |their |a |an )?[A-Za-zÀ-ÿ0-9_' -]{2,140}?)(?=[,.;:!?]| while | as | and | with |$)/i.exec(action);
   if (!m) return undefined;
-  const x = m[1]!.trim().replace(/^(?:the )?(?:camera|lens|viewer|audience)$/i, '');
+  /* só o alvo: 'LOIRA in an oversized black hoodie crouching on the floor' → 'LOIRA' (o resto já está na ação) */
+  const x = m[1]!.trim().split(/\s+(?:in an?|in her|in his|wearing|who|that|crouching|sitting|standing|lying|kneeling|on the|at the|from the)\s+/i)[0]!.trim().replace(/^(?:the )?(?:camera|lens|viewer|audience)$/i, '');
   if (!x || /^(?:at|on|to|the|her|his|it|them|someone|something|around|away|down|up)$/i.test(x)) return undefined;
   if (speaker && x.toUpperCase() === speaker.trim().toUpperCase()) return undefined;
   return x;
@@ -160,7 +161,7 @@ export function gazeLine(speaker: string, castNames: string[], action: string): 
   const others = castNames.filter((n) => n !== me && new RegExp(`(?<![\\p{L}\\p{N}_])${n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}_])`, 'iu').test(action));
   /* PONTO DE INTERESSE: se o plano diz para onde ela olha ("looking down at LOIRA", "staring at the phone"), os olhos ficam LÁ */
   const poi = gazeTarget(action, speaker);
-  return `${speaker} never looks into the camera lens: ${speaker}'s eyes stay on ${poi ?? `the person ${speaker} is talking to`}${side ? `, looking ${side}` : ''} while speaking` +
+  return `${speaker} never looks into the camera lens: while speaking, ${speaker}'s head is turned toward ${poi ?? `the person ${speaker} is talking to`} and ${speaker}'s eyes stay on ${poi ?? 'them'}${side ? `, looking ${side}` : ''}, never at the viewer` +
     (others.length ? `, and ${others.join(' and ')} ${others.length > 1 ? 'look' : 'looks'} at ${speaker}, not at the camera.` : '.');
 }
 

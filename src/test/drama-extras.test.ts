@@ -593,7 +593,8 @@ console.log('drama-extras tests: OK');
 /* fala olhando para o ponto de interesse do plano */
 {
   const { gazeTarget, gazeLine } = require('../main/h3-ref2v') as typeof import('../main/h3-ref2v');
-  assert.equal(gazeTarget('RUIVA stands center-left looking down at LOIRA crouching on the floor, smirking'), 'LOIRA crouching on the floor');
+  assert.equal(gazeTarget('RUIVA stands center-left looking down at LOIRA crouching on the floor, smirking'), 'LOIRA');
+  assert.equal(gazeTarget('RUIVA in a maroon sports bra stands center-left looking down at LOIRA in an oversized black hoodie crouching on the floor at bottom-right, smirking'), 'LOIRA');
   assert.equal(gazeTarget('MAYA stares at the cracked phone screen, trembling'), 'the cracked phone screen');
   assert.equal(gazeTarget('he talks to camera'), undefined);
   assert.equal(gazeTarget('RUIVA grabs LOIRA by the collar'), undefined);
