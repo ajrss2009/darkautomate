@@ -105,6 +105,14 @@ export interface ExecutorOptions { workflowsDir: string; toolsDir?: string; rend
 
 const ensureDir = (f: string) => fs.mkdirSync(path.dirname(f), { recursive: true });
 
+/** Palavras faladas na seção FALAS do script.md do remix (sem o nome do falante nem o tempo). Função pura. */
+export function scriptSpeechWords(script: string): number {
+  const m = /^FALAS:\s*\n([\s\S]*?)(?=^[A-ZÇÃÉ ]{3,}:\s*$|$(?![\s\S]))/m.exec(script);
+  if (!m) return 0;
+  return m[1]!.split('\n').map((l) => l.trim()).filter((l) => /^[^:]{1,40}:\s/.test(l))
+    .map((l) => l.replace(/^[^:]{1,40}:\s*/, '').replace(/\(\s*[\d.,]+\s*s\s*\)\s*$/, '').trim())
+    .reduce((n, l) => n + (l ? l.split(/\s+/).length : 0), 0);
+}
 function validateText(kind: string, file: string) {
   if (kind === 'scene_plan') {
     const j = JSON.parse(fs.readFileSync(file, 'utf8'));
@@ -662,6 +670,20 @@ const harnessExec = (o: ExecutorOptions): Executor => async (c) => {
   }
   if (!fs.existsSync(file)) throw new Error(`o harness não gravou ${path.relative(cwd, file)}`);
   validateText(c.step.kind, file);
+  /* REMIX: as falas têm de caber no ritmo do original (±20% de palavras em cada trecho). O roteiro saiu com 1762
+     palavras para 335 do original (moeda 15/12) — as falas não cabiam nos planos. Fora da faixa → pede a correção (até 2×). */
+  if (c.step.kind === 'script' && /remix/i.test(c.project.skillId ?? '') && c.project.remixMode !== 'new-story') {
+    const orig = remixWords(c.project, c.projectDir).words.length;
+    for (let round = 1; orig >= 20 && round <= 2 && !c.signal.aborted; round++) {
+      const now = scriptSpeechWords(fs.readFileSync(file, 'utf8'));
+      const lo = Math.round(orig * 0.8), hi = Math.round(orig * 1.25);
+      if (now >= lo && now <= hi) { c.log(`remix: falas com ${now} palavras (original ${orig}) ✓`); break; }
+      c.log(`remix: as falas têm ${now} palavras e o original ${orig} — pedindo a correção (${round}/2)`);
+      await runHarness(cfg, { cwd, prompt: buildPromptMarked(c) + `\n\nCORREÇÃO OBRIGATÓRIA do ${path.basename(file)} já gravado: a seção FALAS tem ${now} palavras faladas, mas o original tem ${orig}. Reescreva SÓ as FALAS (mantenha o resto do arquivo) para somar entre ${lo} e ${hi} palavras: cada fala do remix fica no MESMO trecho de tempo da fala do original e com a mesma quantidade de palavras (±20%), sem falas extras onde o original fica em silêncio. Grave o arquivo de novo.`,
+        model, effort, signal: c.signal, onLine: c.log, timeoutSec: stepTimeoutSec(c.step, c.project.targetDurationSec) + 30, env,
+        tools: { roots: [c.projectDir], allowShell: true } });
+    }
+  }
   const repairArrows = () => {
     if (!/\.html?$/i.test(file)) return;
     const a = fixArrowBodies(fs.readFileSync(file, 'utf8'));

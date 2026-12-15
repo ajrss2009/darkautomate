@@ -4,7 +4,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { dramaticSfxPlan } from '../main/sfx';
-import { nameCardPlan, viggleSigmas, storyboardCleanPrompt, parseRemakeSet, parseTextBoxes, delogoRect } from '../main/executors';
+import { nameCardPlan, viggleSigmas, storyboardCleanPrompt, parseRemakeSet, parseTextBoxes, delogoRect, scriptSpeechWords } from '../main/executors';
 import { withDramaExtras, withMusicStep } from '../main/engine';
 import { nameCardFilters } from '../main/ffmpeg';
 import { BUILTIN_SKILLS as SKILLS } from '../main/skills-builtin';
@@ -618,4 +618,9 @@ console.log('drama-extras tests: OK');
   assert.deepEqual(delogoRect([820, 900, 1000, 1000], 1280, 720), { x: 1015, y: 637, w: 263, h: 81 });
   assert.equal(delogoRect([500, 500, 501, 501], 1280, 720), undefined);
   console.log('ok   delogo dentro da imagem');
+}
+{
+  const sc = 'DURACAO: 10 s\nFALAS:\n  VARGAS: Cinco moedas de prata! (21,3 s)\n  LYRA: Pare com isso. (58,0 s)\n\nELENCO:\n  - LYRA: young woman with many words here\n';
+  assert.equal(scriptSpeechWords(sc), 7);
+  console.log('ok   palavras das FALAS do remix');
 }
