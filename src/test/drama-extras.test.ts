@@ -4,7 +4,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { dramaticSfxPlan } from '../main/sfx';
-import { nameCardPlan, viggleSigmas, storyboardCleanPrompt, parseRemakeSet, parseTextBoxes, delogoRect, scriptSpeechWords, isCreatureLook, continuousShots } from '../main/executors';
+import { nameCardPlan, viggleSigmas, storyboardCleanPrompt, parseRemakeSet, parseTextBoxes, delogoRect, scriptSpeechWords, isCreatureLook, continuousShots, featherFilter } from '../main/executors';
 import { withDramaExtras, withMusicStep } from '../main/engine';
 import { nameCardFilters } from '../main/ffmpeg';
 import { BUILTIN_SKILLS as SKILLS } from '../main/skills-builtin';
@@ -633,4 +633,16 @@ console.log('drama-extras tests: OK');
   assert.match(one[0]!.action!, /^KAELOR sits in the cage\. One continuous shot/);
   assert.equal(continuousShots([{ action: 'a', speaker: 'A', line: 'x' }, { action: 'b', speaker: 'B', line: 'y' }]).length, 2);
   console.log('ok   criatura do elenco e plano contínuo');
+}
+{
+  /* colagem com borda suave: o filtro roda de verdade no ffmpeg (escape das vírgulas do geq) */
+  const cp = require('child_process') as typeof import('child_process');
+  const os = require('os') as typeof import('os'); const pth = require('path') as typeof import('path');
+  const d = fs.mkdtempSync(pth.join(os.tmpdir(), 'feather-'));
+  const a = pth.join(d, 'a.png'), b = pth.join(d, 'b.png'), out = pth.join(d, 'o.png');
+  cp.execFileSync('ffmpeg', ['-y', '-v', 'error', '-f', 'lavfi', '-i', 'color=red:s=320x180', '-frames:v', '1', a]);
+  cp.execFileSync('ffmpeg', ['-y', '-v', 'error', '-f', 'lavfi', '-i', 'color=blue:s=400x220', '-frames:v', '1', b]);
+  cp.execFileSync('ffmpeg', ['-y', '-v', 'error', '-i', a, '-i', b, '-filter_complex', featherFilter({ x: 100, y: 40, w: 120, h: 100 }, 320, 180, true), '-frames:v', '1', out]);
+  assert.ok(fs.statSync(out).size > 100);
+  console.log('ok   colagem com borda suave no ffmpeg');
 }

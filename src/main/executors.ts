@@ -1432,7 +1432,7 @@ const comfyExec = (o: ExecutorOptions): Executor => async (c) => {
         /* o quadro-chave JÁ é a sala: nenhuma sala em texto (a antiga fazia voltar ao original; a nova, com detalhes que o quadro não mostra, fazia o fundo trocar no meio) */
         setting: undefined, shots: scrubOldSet(originalContinuous(c) ? continuousShots(c.scene.shots ?? []) : c.scene.shots),
         soundscape: c.scene.soundscape, music: 'N/A', language: c.project.language, pictures: [] } as never);
-      const prompt = prompt0.replace('integrated_multimodal_description:', 'integrated_multimodal_description: The video starts exactly on the given first frame: the same framing, camera angle, distance, character positions and set; every character keeps exactly the look it has in that frame. The background, room, walls, window, furniture and decor stay exactly as in that frame for the whole video, unchanged (ignore any other set description). No captions, subtitles, watermarks, logos or written text anywhere.');
+      const prompt = prompt0.replace('integrated_multimodal_description:', 'integrated_multimodal_description: The video starts exactly on the given first frame: the same framing, camera angle, distance, character positions and set; every character keeps exactly the look it has in that frame. Nothing new appears on any character during the clip: no muzzle, mask, helmet, armor piece, jewelry or object that is not already visible in the first frame (ignore such items in the descriptions below if the frame does not show them). The background, room, walls, window, furniture and decor stay exactly as in that frame for the whole video, unchanged (ignore any other set description). No captions, subtitles, watermarks, logos or written text anywhere.');
       g2['7']!.inputs['image'] = await client.upload(sbKeyframe);
       g2['10']!.inputs['value'] = Number(vars['seconds']) || c.scene.durationSec || 5;
       Object.assign(g2['12']!.inputs, { prompt, width: W, height: H }); Object.assign(g2['22']!.inputs, { width: W, height: H });
@@ -2132,6 +2132,18 @@ export function cropRect(box: [number, number, number, number], W: number, H: nu
   const e = (v: number) => Math.floor(v / 2) * 2;
   return { x: e(x0), y: e(y0), w: Math.max(32, e(x1 - x0)), h: Math.max(32, e(y1 - y0)) };
 }
+/** Filtro da colagem com borda suave (alfa em rampa de `feather` px) e um leve desfoque que tira a nitidez exagerada do Qwen. Função pura. */
+export function featherFilter(r: { x: number; y: number; w: number; h: number }, W: number, H: number, fromFull: boolean, feather = 24): string {
+  const src = fromFull ? `[1]scale=${W}:${H},crop=${r.w}:${r.h}:${r.x}:${r.y}` : `[1]scale=${r.w}:${r.h}`;
+  const F = Math.max(4, Math.min(feather, Math.floor(Math.min(r.w, r.h) / 6)));
+  return `${src},gblur=sigma=0.6,format=rgba,geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a='255*min(1\\,min(min(X\\,W-1-X)\\,min(Y\\,H-1-Y))/${F})'[p];[0][p]overlay=${r.x}:${r.y}`;
+}
+/** Cola `patch` (o recorte trocado, ou o quadro inteiro trocado com fromFull) só no retângulo r de `base`, com borda suave. */
+async function featherPaste(c: ExecContext, base: string, patch: string, r: { x: number; y: number; w: number; h: number }, dest: string, fromFull: boolean): Promise<string> {
+  const dims = await ff.run(c.settings.ffprobe, ['-v', 'error', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', base], c.signal).then((x) => x.stdout.trim().split(',').map(Number));
+  await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-i', base, '-i', patch, '-filter_complex', featherFilter(r, dims[0] || 1280, dims[1] || 720, fromFull), '-frames:v', '1', dest], c.signal);
+  return dest;
+}
 /** Qwen Image Swap num recorte ampliado do quadro, colado de volta no mesmo lugar. */
 async function cropSwap(c: ExecContext, o: ExecutorOptions, frame: string, ref: string, box: [number, number, number, number], dest: string, who: string): Promise<string> {
   const dims = await ff.run(c.settings.ffprobe, ['-v', 'error', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', frame], c.signal).then((r) => r.stdout.trim().split(',').map(Number));
@@ -2140,7 +2152,7 @@ async function cropSwap(c: ExecContext, o: ExecutorOptions, frame: string, ref: 
   const crop = dest.replace(/\.png$/, '-recorte.png');
   await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-i', frame, '-vf', `crop=${r.w}:${r.h}:${r.x}:${r.y}`, crop], c.signal);
   const swapped = await qwenSwapFrame(c, o, crop, [ref], dest.replace(/\.png$/, '-recorte-troca.png'), who);
-  await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-i', frame, '-i', swapped, '-filter_complex', `[1]scale=${r.w}:${r.h}[s];[0][s]overlay=${r.x}:${r.y}`, '-frames:v', '1', dest], c.signal);
+  await featherPaste(c, frame, swapped, r, dest, false);
   c.log(`storyboard do original: troca no recorte ${r.w}x${r.h} em (${r.x},${r.y})`);
   return dest;
 }
@@ -2318,7 +2330,7 @@ async function storyboardKeyframe(c: ExecContext, o: ExecutorOptions, orig: stri
   const out = path.join(dir, 'keyframe.png'), meta = path.join(dir, 'keyframe.json');
   const sp = (c.step.params ?? {}) as Record<string, unknown>;
   const sheetSig = refs.pictures.map((p, i) => ({ p, f: refs.files[i] })).filter((x) => (x.p.role === 'location' || x.p.role === 'prop') && x.f && fs.existsSync(x.f)).map((x) => [x.p.name, fs.statSync(x.f!).mtimeMs]);
-  const sig = JSON.stringify({ v: sp['storyboardClean'] !== false ? 5 : 1, sheets: sheetSig, idea: sp['storyboardClean'] !== false ? c.project.idea : undefined, orig: path.basename(orig), cast: cast.map((x) => [x.p.name, path.basename(x.f!), fs.statSync(x.f!).mtimeMs]) });
+  const sig = JSON.stringify({ v: sp['storyboardClean'] !== false ? 6 : 1, sheets: sheetSig, idea: sp['storyboardClean'] !== false ? c.project.idea : undefined, orig: path.basename(orig), cast: cast.map((x) => [x.p.name, path.basename(x.f!), fs.statSync(x.f!).mtimeMs]) });
   try { if (fs.existsSync(out) && fs.readFileSync(meta, 'utf8') === sig) { c.log('storyboard do original: quadro-chave reaproveitado'); return out; } } catch { /* refaz */ }
   const look = (n: string) => refs.identities.find((x) => x.name.trim().toUpperCase() === n.trim().toUpperCase())?.look ?? String((c.project.characters ?? []).find((x) => upper(x.name) === upper(n))?.look ?? '');
   /* quem substitui quem vem do ROTEIRO ("- LOIRA (replaces the red-haired fighter): …"): o revisor casava pela aparência e trocava os papéis (lutadoras s01) */
@@ -2344,6 +2356,7 @@ async function storyboardKeyframe(c: ExecContext, o: ExecutorOptions, orig: stri
     const srv = c.settings.comfyServers.find((x) => x.id === 'local') ?? c.settings.comfyServers[0];
     if (srv) { const cc = new ComfyClient(srv); const q = await cc.queue(); if (!q.running.length && !q.pending.length) { await cc.freeMemory(); c.log('storyboard do original: memória do ComfyUI liberada para a troca'); } }
   } catch { /* ComfyUI fora: segue */ }
+  const realisticKf = !c.project.visualStyle || /realis|live|foto|photo|cinem/i.test(String(c.project.visualStyle));
   let cur = local;
   for (const [i, x] of cast.entries()) {
     const t = map[i];
@@ -2353,7 +2366,19 @@ async function storyboardKeyframe(c: ExecContext, o: ExecutorOptions, orig: stri
     /* com a caixa do revisor, a troca é SEMPRE no recorte e cola de volta: no quadro inteiro o Qwen mudava pouco o pequeno (gatinho tigrado)
        ou trocava os DOIS (a gata branca também virou o frajola, s01 15/12) */
     /* no ComfyUI a troca no quadro inteiro saiu limpa (s01 15/12: frajola e gata branca, o outro gato intacto) */
-    cur = bx && !viaComfy ? await cropSwap(c, o, cur, x.f!, bx, path.join(dir, `kf-${i + 1}.png`), who) : await qwenSwapFrame(c, o, cur, [x.f!], path.join(dir, `kf-${i + 1}.png`), who);
+    /* LIVE-ACTION: o Qwen redesenha o quadro INTEIRO com textura e nitidez exageradas (cara de desenho: madeira, colete,
+       multidão — moeda s003). Só a região do personagem trocado volta para o quadro, com borda suave; o resto fica o
+       original. Alvo pequeno (fera atrás das grades) → troca no recorte ampliado, para o Qwen ver o corpo inteiro. */
+    const kf = path.join(dir, `kf-${i + 1}.png`);
+    if (bx && realisticKf) {
+      const small = (bx[2] - bx[0]) * (bx[3] - bx[1]) < 0.25 * 1e6;
+      if (small) cur = await cropSwap(c, o, cur, x.f!, bx, kf, who);
+      else {
+        const full = await qwenSwapFrame(c, o, cur, [x.f!], kf.replace(/\.png$/, '-inteiro.png'), who);
+        const dims = await ff.run(c.settings.ffprobe, ['-v', 'error', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', cur], c.signal).then((r) => r.stdout.trim().split(',').map(Number));
+        cur = await featherPaste(c, cur, full, cropRect(bx, dims[0] || 1280, dims[1] || 720, 0.12), kf, true);
+      }
+    } else cur = bx && !viaComfy ? await cropSwap(c, o, cur, x.f!, bx, kf, who) : await qwenSwapFrame(c, o, cur, [x.f!], kf, who);
     c.log(`storyboard do original: ${x.p.name} no lugar de ${t}`);
   }
   /* anti-plágio: sem legendas/marcas d'água e com o ambiente redesenhado (o MESMO para todas as cenas), personagens e enquadramento intactos */
