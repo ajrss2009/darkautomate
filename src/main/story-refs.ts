@@ -513,7 +513,7 @@ export function cloneCharacterRef(s: Settings, p: Project, projectDir: string): 
 export interface Ref2vRefs { pictures: RefPicture[]; files: string[]; wardrobe: string; ages: Array<{ name: string; age: string }>; identities: Array<{ name: string; look: string }> }
 
 /** Referências de UMA cena, na ordem: personagens em quadro, cenário, objetos e o painel de composição (máx. 9). */
-export function ref2vPictures(s: Settings, p: Project, projectDir: string, scene: Scene, opts: { direct?: boolean } = {}): Ref2vRefs {
+export function ref2vPictures(s: Settings, p: Project, projectDir: string, scene: Scene, opts: { direct?: boolean; noSet?: boolean } = {}): Ref2vRefs {
   const pictures: RefPicture[] = []; const files: string[] = [];
   const cast = castInShots(projectDir, scene).slice(0, 4);
   for (const ch of cast) {
@@ -560,11 +560,11 @@ export function ref2vPictures(s: Settings, p: Project, projectDir: string, scene
   }
   /* direto: cenário e objetos só pelo texto + quadro do storyboard (nenhuma imagem gerada entra) */
   /* cenário cuja imagem gerou partículas no H3 (revisão visual): só por texto */
-  if (scene.location && !opts.direct && !(p.h3NoImageLocations ?? []).some((x) => norm(x) === norm(scene.location!))) {
+  if (scene.location && !opts.direct && !opts.noSet && !(p.h3NoImageLocations ?? []).some((x) => norm(x) === norm(scene.location!))) {
     const f = projectEntityImage(p, projectDir, scene.location, 'location') ?? libImage(s, scene.location, 'location');
     if (f) { pictures.push({ role: 'location', name: scene.location, retention: 'attribute_transfer' }); files.push(f); }
   }
-  for (const pr of opts.direct ? [] : (scene.props ?? []).slice(0, 2)) {
+  for (const pr of opts.direct || opts.noSet ? [] : (scene.props ?? []).slice(0, 2)) {
     const f = projectEntityImage(p, projectDir, pr, 'prop') ?? libImage(s, pr, 'prop');
     if (f) { pictures.push({ role: 'prop', name: pr, retention: 'attribute_transfer' }); files.push(f); }
   }
