@@ -187,6 +187,15 @@ async function main() {
     const again = syncBibleToLibrary(s, p, dir);
     assert.equal(again.created, 0, 'idempotente: não duplica na biblioteca');
     assert.equal(listCharacters(s, 'character').filter((c) => ['Ana', 'Beto'].includes(c.name)).length, 2);
+    /* outro projeto com uma Ana diferente (60 anos, grisalha): item novo, sem herdar o retrato antigo guardado no projeto */
+    const p2 = { ...p, id: 'outro-proj', characters: [], cast: [], attachments: [{ id: 'x', name: 'ana.png', file: 'characters/ana.png', use: 'character', character: 'Ana' }] } as never as Project;
+    fs.mkdirSync(path.join(dir, 'assets', 'characters'), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'assets', 'characters', 'ana.png'), 'retrato-antigo');
+    fs.writeFileSync(path.join(dir, 'assets', 'assets.md'), '# Bíblia\n## Personagens fixos\n- **Ana**: 60-year-old woman, short grey hair, blue eyes, green cardigan\n');
+    syncBibleToLibrary(s, p2, dir);
+    assert.equal(fs.existsSync(path.join(dir, 'assets', 'characters', 'ana.png')), false, 'o retrato da outra Ana sai do projeto');
+    assert.equal((p2.attachments ?? []).some((x) => x.character === 'Ana' && x.file === 'characters/ana.png'), false, 'a foto da outra Ana deixa de ser anexo');
+    assert.equal(listCharacters(s, 'character').filter((c) => c.name === 'Ana').length, 2, 'a outra Ana vira um item novo');
   }
 
 

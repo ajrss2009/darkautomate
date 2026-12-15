@@ -700,7 +700,14 @@ export function syncBibleToLibrary(s: Settings, p: Project, projectDir: string, 
       /* mesmo nome, outra pessoa (ex.: "Helena" arquiteta de 29 anos × "Helena" fazendeira de 65): não reaproveita
          o item de outro projeto — senão o retrato dele entrava como referência e a idade/rosto saíam errados */
       const lib = found && !(found.tags ?? []).includes(p.id) && lookConflict(found.look, item.look, entity) ? undefined : found;
-      if (found && !lib) { log(`biblioteca: "${item.name}" já existe com outra aparência — criado um item novo para este projeto`); ids.delete(found.id); if (p.characters) p.characters = p.characters.filter((x) => x.id !== found.id); }
+      if (found && !lib) { log(`biblioteca: "${item.name}" já existe com outra aparência — criado um item novo para este projeto`); ids.delete(found.id); if (p.characters) p.characters = p.characters.filter((x) => x.id !== found.id);
+        /* o retrato e as fotos do outro item que já estavam no projeto saem junto — senão o item novo herdava o rosto antigo */
+        if (entity === 'character') {
+          const old = portraitOf(projectDir, item.name);
+          try { if (fs.existsSync(old)) fs.renameSync(old, old.replace(/\.png$/i, `.${found.id}-outro.png`)); } catch { /* opcional */ }
+          if (p.attachments) p.attachments = p.attachments.filter((x) => !(x.use === 'character' && x.character && normName(x.character) === normName(item.name)));
+        }
+      }
       if (lib) {
         ids.add(lib.id);
         /* completa voz/desenho que faltavam, sem tocar no que já existe */
