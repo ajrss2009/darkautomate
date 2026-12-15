@@ -189,8 +189,9 @@ export function storyboardImageHtml(b: Storyboard, aspect: string, projectDir: s
     const pick = x.firstFrame ?? x.sketch ?? x.candidates?.frame?.[0] ?? x.candidates?.sketch?.[0] ?? x.image;
     const opts = (x.candidates?.frame?.length ?? 0) + (x.candidates?.sketch?.length ?? 0);
     const img = pick ? `<img src="${rel(pick)}" alt="">` : `<div class="ph">${esc(x.kind)}</div>`;
+    const last = x.lastFrame && x.frameMode === 'first_last' ? `<span class="last"><img src="${rel(x.lastFrame)}" alt=""><i>fim</i></span>` : '';
     const badge = x.firstFrame || x.sketch ? '<span class="ok">✓ escolhido</span>' : opts > 1 ? `<span class="op">${opts} opções</span>` : '';
-    return `<article><div class="frame">${img}<span class="n">${x.index}</span><span class="t">${mmss(x.from)}–${mmss(x.to)}</span>${badge}</div>
+    return `<article><div class="frame">${img}<span class="n">${x.index}</span><span class="t">${mmss(x.from)}–${mmss(x.to)}</span>${badge}${last}</div>
 <h3>${esc(x.title)}</h3><p class="nar">${x.speaker ? `<b>${esc(x.speaker)}:</b> ` : ''}“${esc(x.narration)}”</p>
 <p class="meta">${[x.emotion && `🎭 ${esc(x.emotion)}`, x.act && esc(x.act), x.camera && `🎥 ${esc(x.camera)}`].filter(Boolean).join(' · ')}</p></article>`;
   }).join('\n');
@@ -203,6 +204,7 @@ article{height:${ih + textH}px;overflow:hidden}
 .frame img{width:100%;height:100%;object-fit:cover}.ph{color:#666;text-transform:uppercase;letter-spacing:2px}
 .n{position:absolute;left:8px;top:8px;background:#7c5cff;color:#fff;border-radius:8px;padding:2px 10px;font-weight:700;font-size:20px}
 .t{position:absolute;right:8px;bottom:8px;background:#000b;color:#fff;border-radius:6px;padding:2px 8px;font-size:14px}
+.last{position:absolute;right:8px;top:8px;width:36%;aspect-ratio:${aw || 16}/${ah || 9};border:2px solid #fff;border-radius:6px;overflow:hidden;box-shadow:0 2px 8px #000a}.last img{width:100%;height:100%;object-fit:cover}.last i{position:absolute;left:4px;bottom:2px;font-size:12px;color:#fff;background:#000b;border-radius:4px;padding:0 5px;font-style:normal}
 .ok,.op{position:absolute;left:8px;bottom:8px;border-radius:6px;padding:2px 8px;font-size:13px;color:#fff}.ok{background:#16a34a}.op{background:#000b}
 h3{margin:10px 0 4px;font-size:18px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .nar{margin:0;font-size:16px;max-height:4.1em;overflow:hidden}.meta{margin:6px 0 0;color:#9a9aa6;font-size:14px;max-height:2.8em;overflow:hidden}

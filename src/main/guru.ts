@@ -91,6 +91,44 @@ const sleep = (ms: number, signal?: AbortSignal) => new Promise<void>((res, rej)
 interface Sol { id: number; status: string; prompt?: string; resultado_url?: string; erro_mensagem?: string; created_at?: string }
 const LIST = `fetch('/api/solicitacoes?limit=30', { cache: 'no-store' }).then((r) => r.json()).then((j) => (j.solicitacoes || []).map((s) => ({ id: s.id, status: s.status, prompt: String(s.prompt || '').slice(0, 200), resultado_url: s.resultado_url, erro_mensagem: s.erro_mensagem, created_at: s.created_at })))`;
 
+export interface GuruPageModel { id: string; name: string; media: string; audio: boolean }
+
+const IMAGE_MODEL = /image|imagem|nano|banana|flux|imagen|seedream|gpt-?image|ideogram|recraft|midjourney|upscal/i;
+const VIDEO_MODEL = /video|vídeo|seedance|veo|kling|sora|wan|hailuo|minimax|pixverse|vidu|runway|luma|ltx|hunyuan/i;
+const AUDIO_MODEL = /audio|áudio|veo[ -]?3|seedance[ -]?2|kling[ -]?(?:2\.6|3)|sora[ -]?2|wan[ -]?2\.[56]|ltx[ -]?2|hailuo|minimax[ -]?h3/i;
+
+/**
+ * Ordem de tentativa no Guru Studio: o modelo pedido primeiro, depois os OUTROS modelos de vídeo da página que geram
+ * áudio/fala (a cena tem falas: um modelo mudo não serve). Sem lista da página, só o pedido. Função pura.
+ */
+export function guruVideoCandidates(page: GuruPageModel[], preferred: string): string[] {
+  const video = page.filter((m) => !IMAGE_MODEL.test(`${m.id} ${m.name}`) && (/video/i.test(m.media) || (!m.media && VIDEO_MODEL.test(`${m.id} ${m.name}`))));
+  const talk = video.filter((m) => m.audio || AUDIO_MODEL.test(`${m.id} ${m.name}`));
+  return [...new Set([preferred, ...talk.map((m) => m.id)])];
+}
+
+/** Lê da página do Guru Studio os modelos que ela oferece (pelo registro usado por getModelById); [] se não achar. */
+export async function guruPageModels(port: number): Promise<GuruPageModel[]> {
+  const cdp = await Cdp.connect(port);
+  try {
+    const { targetInfos } = await cdp.send('Target.getTargets', {}) as { targetInfos: Array<{ targetId: string; type: string; url: string }> };
+    const open = targetInfos.find((x) => x.type === 'page' && /hubguru\.ferramentasguru\.com\/guru-studio/.test(x.url));
+    if (!open) return [];
+    const session = (await cdp.send('Target.attachToTarget', { targetId: open.targetId, flatten: true }) as { sessionId: string }).sessionId;
+    const list = await evalIn<GuruPageModel[]>(cdp, session, `(() => {
+      const seen = new Map();
+      const isModel = (m) => m && typeof m === 'object' && typeof m.id === 'string' && (m.name || m.nome || m.label);
+      const scan = (v, d) => { if (!v || d > 3 || typeof v !== 'object') return; for (const x of Array.isArray(v) ? v : Object.values(v)) { if (isModel(x)) seen.set(x.id, x); else scan(x, d + 1); } };
+      const names = typeof getModelById === 'function' ? String(getModelById).match(/[A-Za-z_$][\\w$]*/g) || [] : [];
+      for (const n of new Set(names)) { try { scan(eval(n), 0); } catch (e) { /* não é variável */ } }
+      for (const k of Object.getOwnPropertyNames(window)) { if (/model/i.test(k)) { try { scan(window[k], 0); } catch (e) { /* ignora */ } } }
+      return [...seen.values()].map((m) => ({ id: m.id, name: String(m.name || m.nome || m.label), media: String(m.media_type || m.mediaType || m.type || m.category || m.categoria || ''),
+        audio: !!(m.audio || m.has_audio || m.hasAudio || m.supportsAudio || m.supports_audio || m.motion_has_audio || (m.features && (m.features.audio || m.features.has_audio))) }));
+    })()`, 30_000);
+    return Array.isArray(list) ? list : [];
+  } catch { return []; } finally { cdp.close(); }
+}
+
 /** Gera um vídeo no Guru Studio e grava em job.dest. */
 export async function guruGenerate(job: GuruJob): Promise<string> {
   const image = job.media === 'image';

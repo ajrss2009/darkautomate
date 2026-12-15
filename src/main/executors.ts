@@ -21,7 +21,7 @@ import { runShowrunner, showrunnerKind } from './showrunner';
 import * as prov from './providers';
 import * as ff from './ffmpeg';
 import { clipDefectScore, judgeClipWith } from './vision';
-import { guruGenerate, guruPrompt, GURU_IMAGE_DEFAULT, GURU_MAX_PROMPT, GURU_MAX_REFS, GURU_MODELS } from './guru';
+import { guruGenerate, guruPageModels, guruPrompt, guruVideoCandidates, GURU_IMAGE_DEFAULT, GURU_MAX_PROMPT, GURU_MAX_REFS, GURU_MODELS } from './guru';
 import { graphFamily, injectModelLora, projectPeriod } from '../shared/period-style';
 import { spawn } from 'node:child_process';
 import { decodeMono, hexColor, isAppVisualizer, visualizerBox, writeVisualizer } from './visualizer';
@@ -1289,7 +1289,12 @@ const comfyExec = (o: ExecutorOptions): Executor => async (c) => {
       if (!v2v && c.sceneDir && /remix/i.test(c.project.skillId ?? '') && (c.step.params as Record<string, unknown> | undefined)?.['storyboardKeyframes'] !== false) {
         const oi = refs.pictures.findIndex((p) => p.role === 'panel' && p.note === 'original-frame');
         const orig = oi >= 0 ? (await originalOpeningFrame(c).catch(() => undefined)) ?? originalShotFrame(c.project, c.projectDir, c.scene) : undefined;
-        if (orig) {
+        /* STORYBOARD DO REMIX: o 1º quadro da cena no storyboard (gerado ou trocado por você) é a abertura — não refaz */
+        const own = c.scene.firstFrame ? (path.isAbsolute(c.scene.firstFrame) ? c.scene.firstFrame : path.join(c.projectDir, c.scene.firstFrame)) : '';
+        if (oi >= 0 && own && fs.existsSync(own)) {
+          refs.pictures.splice(oi, 1); refs.files.splice(oi, 1); refs.pictures.unshift({ role: 'first_frame', name: 'opening frame', retention: 'fully_preserved' }); refs.files.unshift(own); sbKeyframe = own;
+          c.log('storyboard: o vídeo começa no 1º quadro da cena no storyboard');
+        } else if (orig) {
           try {
             const kf = await storyboardKeyframe(c, o, orig, refs);
             if (kf) { refs.pictures.splice(oi, 1); refs.files.splice(oi, 1); refs.pictures.unshift({ role: 'first_frame', name: 'opening frame', retention: 'fully_preserved' }); refs.files.unshift(kf); sbKeyframe = kf; }
@@ -1417,7 +1422,10 @@ const comfyExec = (o: ExecutorOptions): Executor => async (c) => {
     const flf = usePi ? piWf : resolveWorkflowPath(o.workflowsDir, c.settings, 'minimax-h3-flf.json');
     if (fs.existsSync(flf)) {
       const g2 = JSON.parse(fs.readFileSync(flf, 'utf8')) as Record<string, { class_type: string; inputs: Record<string, unknown> }>;
-      delete g2['8']; delete g2['23']; delete g2['12']!.inputs['last_frame'];
+      /* ÚLTIMO QUADRO do storyboard: o pi-H3 FL2V termina nele (o plano chega onde o original chega); sem ele, só o 1º */
+      const lastOwn = c.scene.lastFrame ? (path.isAbsolute(c.scene.lastFrame) ? c.scene.lastFrame : path.join(c.projectDir, c.scene.lastFrame)) : '';
+      const useLast = !!lastOwn && fs.existsSync(lastOwn) && !!g2['8'] && !!g2['23'] && sp0['storyboardLastFrame'] !== false;
+      if (!useLast) { delete g2['8']; delete g2['23']; delete g2['12']!.inputs['last_frame']; }
       const w0 = Number(vars['width']) || 768, h0 = Number(vars['height']) || 1376;
       /* ~0,9 MP (768p, a resolução da LoRA turbo): a 0,6 MP o vídeo saía borrado (lutadoras s01) */
       const mp = Math.max(0.3, Math.min(1.6, Number(((c.step.params ?? {}) as Record<string, unknown>)['storyboardMegapixels']) || 0.9));
@@ -1434,6 +1442,7 @@ const comfyExec = (o: ExecutorOptions): Executor => async (c) => {
         soundscape: c.scene.soundscape, music: 'N/A', language: c.project.language, pictures: [] } as never);
       const prompt = prompt0.replace('integrated_multimodal_description:', 'integrated_multimodal_description: The video starts exactly on the given first frame: the same framing, camera angle, distance, character positions and set; every character keeps exactly the look it has in that frame. Nothing new appears on any character during the clip: no muzzle, mask, helmet, armor piece, jewelry or object that is not already visible in the first frame (ignore such items in the descriptions below if the frame does not show them). The background, room, walls, window, furniture and decor stay exactly as in that frame for the whole video, unchanged (ignore any other set description). No captions, subtitles, watermarks, logos or written text anywhere.');
       g2['7']!.inputs['image'] = await client.upload(sbKeyframe);
+      if (useLast) { g2['8']!.inputs['image'] = await client.upload(lastOwn); Object.assign(g2['23']!.inputs, { width: W, height: H }); }
       g2['10']!.inputs['value'] = Number(vars['seconds']) || c.scene.durationSec || 5;
       Object.assign(g2['12']!.inputs, { prompt, width: W, height: H }); Object.assign(g2['22']!.inputs, { width: W, height: H });
       g2['13']!.inputs['noise_seed'] = Number(vars['seed']) || 1;
@@ -1449,7 +1458,7 @@ const comfyExec = (o: ExecutorOptions): Executor => async (c) => {
       Object.assign(graph as object, g2);
       outputNode = '21';
       if (c.sceneDir) { fs.mkdirSync(path.join(c.sceneDir, 'clips'), { recursive: true }); fs.writeFileSync(path.join(c.sceneDir, 'clips', 'h3-prompt.txt'), prompt); }
-      c.log(`storyboard do original: H3 image-to-video a partir do quadro-chave (${W}x${H}, ${usePi ? 'pi-H3 1.5 DWD' : 'LoRA turbo'}, ${g2['15']!.inputs['steps']} passos)`);
+      c.log(`storyboard do original: H3 image-to-video a partir do quadro-chave${useLast ? ' até o último quadro do storyboard' : ''} (${W}x${H}, ${usePi ? 'pi-H3 1.5 DWD' : 'LoRA turbo'}, ${g2['15']!.inputs['steps']} passos)`);
     }
   }
   saveScenePrompt(c, graphPrompts(graph as Record<string, { class_type?: string; inputs?: Record<string, unknown> }>), `ComfyUI ${b.workflow ?? ''}`);
@@ -2303,7 +2312,8 @@ function originalContinuous(c: ExecContext): boolean {
   const t = remixTargets(p.refVideo.edit, Number(p.refVideo.durationSec))[i];
   return !!t && !(p.refVideo.edit?.times ?? []).some((x) => x > t.start + 0.3 && x < t.start + t.dur - 0.3);
 }
-async function originalOpeningFrame(c: ExecContext): Promise<string | undefined> {
+/** quadro do plano do original que esta cena refaz: o 1º (padrão) ou o ÚLTIMO (end) */
+async function originalOpeningFrame(c: ExecContext, end = false): Promise<string | undefined> {
   const p = c.project;
   if (!/remix/i.test(p.skillId ?? '') || !p.refVideo?.file || !(Number(p.refVideo.durationSec) > 0)) return undefined;
   const i = c.scene ? p.scenes.findIndex((s) => s.id === c.scene!.id) : -1;
@@ -2312,13 +2322,85 @@ async function originalOpeningFrame(c: ExecContext): Promise<string | undefined>
   const t = remixTargets(p.refVideo.edit, Number(p.refVideo.durationSec))[i];
   if (!t) return undefined;
   const ref = path.resolve(c.projectDir, p.refVideo.file);
-  const f = path.join(path.dirname(ref), 'targets', `p${String(i + 1).padStart(3, '0')}.inicio.jpg`);
+  const f = path.join(path.dirname(ref), 'targets', `p${String(i + 1).padStart(3, '0')}.${end ? 'fim' : 'inicio'}.jpg`);
   if (!fs.existsSync(f)) {
     fs.mkdirSync(path.dirname(f), { recursive: true });
-    await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-ss', (t.start + Math.min(0.25, t.dur / 4)).toFixed(2), '-i', ref, '-frames:v', '1', '-q:v', '2', f], c.signal);
+    await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-ss', (end ? Math.max(t.start, t.start + t.dur - Math.min(0.25, t.dur / 4)) : t.start + Math.min(0.25, t.dur / 4)).toFixed(2), '-i', ref, '-frames:v', '1', '-q:v', '2', f], c.signal);
   }
   return fs.existsSync(f) ? f : undefined;
 }
+
+/**
+ * STORYBOARD DO REMIX (etapa antes do vídeo): o 1º e o último quadro de cada cena = o 1º e o último quadro do plano do
+ * original com o elenco novo (troca só da região do personagem; legendas e logos apagados). Ficam em
+ * scenes/<id>/storyboard/first.png e last.png e na cena (firstFrame/lastFrame, frameMode first_last): o storyboard mostra,
+ * você troca ou edita, e o vídeo (pi-H3 FL2V) começa e termina neles. Quadro que você escolheu (outro arquivo) fica.
+ */
+async function remixStoryboardFrames(c: ExecContext, o: ExecutorOptions): Promise<ExecResult> {
+  if (!c.scene || !c.sceneDir) return { files: [] };
+  const sc = c.scene;
+  const abs = (f?: string) => (f ? (path.isAbsolute(f) ? f : path.join(c.projectDir, f)) : '');
+  const dir = path.join(c.sceneDir, 'storyboard'); fs.mkdirSync(dir, { recursive: true });
+  /* as imagens do storyboard ficam juntas na pasta do projeto: storyboard/s001-inicio.png, storyboard/s001-fim.png */
+  const board = path.join(c.projectDir, 'storyboard'); fs.mkdirSync(board, { recursive: true });
+  const rel = (f: string) => path.relative(c.projectDir, f).split(path.sep).join('/');
+  const refs = ref2vPictures(c.settings, c.project, c.projectDir, sc, { storyboard: true });
+  const files: string[] = [];
+  for (const end of [false, true]) {
+    const key = end ? 'lastFrame' : 'firstFrame';
+    const label = end ? 'último quadro' : '1º quadro';
+    const auto = path.join(board, `${sc.id}-${end ? 'fim' : 'inicio'}.png`);
+    const cur = abs(sc[key]);
+    if (cur && fs.existsSync(cur) && path.resolve(cur) !== path.resolve(auto)) { files.push(cur); c.log(`storyboard: ${label} escolhido por você — mantido`); continue; }
+    const orig = await originalOpeningFrame(c, end);
+    if (!orig) { c.log(`storyboard: sem o plano do original para o ${label}`); continue; }
+    let kf: string | undefined;
+    try { kf = await storyboardKeyframe(c, o, orig, refs, end ? 'last' : ''); }
+    catch (e) { if (c.signal.aborted) throw e; c.log(`storyboard: troca do elenco no ${label} falhou (${(e as Error).message.slice(0, 140)})`); }
+    /* plano sem ninguém do elenco (fachada, objeto): o quadro do original só sem legendas/logo */
+    if (!kf) kf = await cleanTextFrame(c, orig, path.join(dir, end ? 'last-limpo.png' : 'first-limpo.png'));
+    fs.copyFileSync(kf, auto);
+    sc[key] = rel(auto);
+    files.push(auto);
+    c.log(`storyboard: ${label} pronto (${rel(auto)})`);
+  }
+  if (sc.firstFrame) sc.frameMode = 'first_last';
+  return { files };
+}
+
+/** quadro do original sem legendas, marcas d'água e logos (o revisor do projeto aponta as caixas; o ffmpeg apaga só nelas) */
+async function cleanTextFrame(c: ExecContext, orig: string, out: string): Promise<string> {
+  try {
+    const dir = path.dirname(out);
+    const local = path.join(dir, 'original-limpar' + path.extname(orig)); fs.copyFileSync(orig, local);
+    const ans = await askProjectHarness(c, 'List the box of EVERY caption, subtitle, watermark, channel logo or written text visible in the image, on a 0-1000 scale as [x0,y0,x1,y1]. Answer ONLY JSON: {"text":[[x0,y0,x1,y1]]} ([] if none).', [local], dir);
+    const boxes = parseTextBoxes(ans);
+    if (!boxes.length) { fs.copyFileSync(orig, out); return out; }
+    const dims = await ff.run(c.settings.ffprobe, ['-v', 'error', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', orig], c.signal).then((r) => r.stdout.trim().split(',').map(Number));
+    const vf = boxes.map((bx) => delogoRect(bx, dims[0] || 1280, dims[1] || 720)).filter(Boolean).map((r) => `delogo=x=${r!.x}:y=${r!.y}:w=${r!.w}:h=${r!.h}`).join(',');
+    await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-i', orig, ...(vf ? ['-vf', vf] : []), '-frames:v', '1', out], c.signal);
+    c.log(`storyboard: ${boxes.length} texto(s)/logo(s) apagado(s) do quadro do original`);
+    return out;
+  } catch (e) { if (c.signal.aborted) throw e; c.log(`storyboard: limpeza do texto falhou (${(e as Error).message.slice(0, 140)}) — segue o quadro do original`); fs.copyFileSync(orig, out); return out; }
+}
+
+/** semente extra da troca Qwen por execução (nova tentativa depois do rosto reprovado) */
+const swapSeed = new WeakMap<ExecContext, number>();
+
+/** o revisor do projeto confere se a pessoa trocada no quadro é a do retrato; sem resposta clara conta como ok */
+async function sameFace(c: ExecContext, frame: string, portrait: string, name: string, dir: string): Promise<{ ok: boolean; why: string }> {
+  try {
+    const a = path.join(dir, 'conferir-quadro.png'), b = path.join(dir, 'conferir-retrato' + path.extname(portrait));
+    fs.copyFileSync(frame, a); fs.copyFileSync(portrait, b);
+    const ans = await askProjectHarness(c, `Image 1 is a film frame. Image 2 is the reference photo of ${name}. Find ${name} in image 1 (the person who matches image 2 by role, clothes and position). Is it clearly the SAME person as image 2: same face shape, features, apparent age, hair color and hairstyle? If the face of ${name} cannot be seen in image 1 (seen from behind, too small, out of focus or out of frame), answer same:true. Answer ONLY JSON: {"same":true|false,"why":"short reason"}`, [a, b], dir);
+    const m = /\{[\s\S]*\}/.exec(ans);
+    const j = m ? JSON.parse(m[0]) as { same?: unknown; why?: unknown } : {};
+    return { ok: j.same !== false, why: String(j.why ?? '') };
+  } catch (e) { if (c.signal.aborted) throw e; return { ok: true, why: '' }; }
+}
+
+/** troca dos objetos no quadro-chave do storyboard (storyboardObjects: false desliga) */
+const sp0Objects = (c: ExecContext) => ((c.step.params ?? {}) as Record<string, unknown>)['storyboardObjects'] !== false;
 
 /** papéis do remix pelo roteiro: "- NOME (replaces the X): …" → NOME → "the X" */
 export function castRoles(script: string): Map<string, string> {
@@ -2327,7 +2409,7 @@ export function castRoles(script: string): Map<string, string> {
   return m;
 }
 
-async function storyboardKeyframe(c: ExecContext, o: ExecutorOptions, orig: string, refs: { pictures: Array<{ role: string; name: string }>; files: string[]; identities: Array<{ name: string; look: string }> }): Promise<string | undefined> {
+async function storyboardKeyframe(c: ExecContext, o: ExecutorOptions, orig: string, refs: { pictures: Array<{ role: string; name: string }>; files: string[]; identities: Array<{ name: string; look: string }> }, sub = ''): Promise<string | undefined> {
   const cast0 = refs.pictures.map((p, i) => ({ p, f: refs.files[i] })).filter((x) => x.p.role === 'character' && x.f && fs.existsSync(x.f)).slice(0, 3);
   /* CRIATURA do elenco fora desta cena: o original mostra a fera ao fundo (jaula) e ela ficava como no original — o
      lobisomem seguia na s003 da moeda. Só criaturas: um humano extra seria trocado por qualquer figurante */
@@ -2335,19 +2417,22 @@ async function storyboardKeyframe(c: ExecContext, o: ExecutorOptions, orig: stri
   const creatures = (c.project.characters ?? []).filter((ch) => !(ch as { entity?: string }).entity && isCreatureLook(String(ch.look ?? ''))
     && !cast0.some((x) => upper(x.p.name) === upper(ch.name))).map((ch) => ({ p: { role: 'character', name: ch.name }, f: characterPhoto(c.project, c.projectDir, ch.name) }))
     .filter((x): x is { p: { role: string; name: string }; f: string } => !!x.f && fs.existsSync(x.f)).slice(0, Math.max(0, 4 - cast0.length));
-  const cast = [...cast0, ...creatures];
-  if (!cast0.length && !creatures.length) return undefined;
-  const dir = path.join(c.sceneDir!, 'storyboard'); fs.mkdirSync(dir, { recursive: true });
+  /* OBJETOS da história nova (live-action): o objeto do original no mesmo papel vira o da folha (pingente → relógio de bolso, natal s004) */
+  const realistic0 = !c.project.visualStyle || /realis|live|foto|photo|cinem/i.test(String(c.project.visualStyle));
+  const objects = realistic0 && sp0Objects(c) ? refs.pictures.map((p, i) => ({ p, f: refs.files[i] })).filter((x) => x.p.role === 'prop' && x.f && fs.existsSync(x.f)).slice(0, 2) : [];
+  const cast = [...cast0, ...creatures, ...objects];
+  if (!cast.length) return undefined;
+  const dir = path.join(c.sceneDir!, 'storyboard', sub); fs.mkdirSync(dir, { recursive: true });
   const out = path.join(dir, 'keyframe.png'), meta = path.join(dir, 'keyframe.json');
   const sp = (c.step.params ?? {}) as Record<string, unknown>;
   const sheetSig = refs.pictures.map((p, i) => ({ p, f: refs.files[i] })).filter((x) => (x.p.role === 'location' || x.p.role === 'prop') && x.f && fs.existsSync(x.f)).map((x) => [x.p.name, fs.statSync(x.f!).mtimeMs]);
-  const sig = JSON.stringify({ v: sp['storyboardClean'] !== false ? 6 : 1, sheets: sheetSig, idea: sp['storyboardClean'] !== false ? c.project.idea : undefined, orig: path.basename(orig), cast: cast.map((x) => [x.p.name, path.basename(x.f!), fs.statSync(x.f!).mtimeMs]) });
+  const sig = JSON.stringify({ v: sp['storyboardClean'] !== false ? 7 : 1, sheets: sheetSig, idea: sp['storyboardClean'] !== false ? c.project.idea : undefined, orig: path.basename(orig), cast: cast.map((x) => [x.p.name, path.basename(x.f!), fs.statSync(x.f!).mtimeMs]) });
   try { if (fs.existsSync(out) && fs.readFileSync(meta, 'utf8') === sig) { c.log('storyboard do original: quadro-chave reaproveitado'); return out; } } catch { /* refaz */ }
   const look = (n: string) => refs.identities.find((x) => x.name.trim().toUpperCase() === n.trim().toUpperCase())?.look ?? String((c.project.characters ?? []).find((x) => upper(x.name) === upper(n))?.look ?? '');
   /* quem substitui quem vem do ROTEIRO ("- LOIRA (replaces the red-haired fighter): …"): o revisor casava pela aparência e trocava os papéis (lutadoras s01) */
   let scriptTxt = ''; try { scriptTxt = fs.readFileSync(path.join(c.projectDir, 'script.md'), 'utf8'); } catch { /* sem roteiro */ }
   const roles = castRoles(scriptTxt);
-  const prompt = `Image 1 is a frame of the ORIGINAL video. The NEW cast:\n${cast.map((x, i) => `${i + 1}. ${x.p.name}${roles.get(x.p.name.trim().toUpperCase()) ? ` — REPLACES ${roles.get(x.p.name.trim().toUpperCase())} (this role mapping is mandatory; find that original character in image 1 even if the new look is different)` : ''}: ${look(x.p.name).slice(0, 220)}${creatures.includes(x as never) ? ' (not in this scene\'s script: replace ONLY a creature/beast of the same role visible in image 1, never a human; null if there is none)' : ''}`).join('\n')}\n`
+  const prompt = `Image 1 is a frame of the ORIGINAL video. The NEW cast:\n${cast.map((x, i) => `${i + 1}. ${x.p.name}${roles.get(x.p.name.trim().toUpperCase()) ? ` — REPLACES ${roles.get(x.p.name.trim().toUpperCase())} (this role mapping is mandatory; find that original character in image 1 even if the new look is different)` : ''}: ${look(x.p.name).slice(0, 220)}${creatures.includes(x as never) ? ' (not in this scene\'s script: replace ONLY a creature/beast of the same role visible in image 1, never a human; null if there is none)' : ''}${objects.includes(x as never) ? ' (an OBJECT, not a person: the object visible in image 1 that plays the same role in the story, e.g. the jewel or keepsake in a hand; null if no such object is visible)' : ''}`).join('\n')}\n`
     + 'For each new cast member, say which character VISIBLE in image 1 they replace, as a short phrase with species/kind, color and position (e.g. "the orange tabby cat on the left"), or null if none fits. Match by role and look; each visible character at most once.\n'
     + 'Also give each target\'s bounding box in image 1 as [x0,y0,x1,y1] on a 0-1000 scale.\n'
     + 'Also list in "text" the box of EVERY caption, subtitle, watermark, channel logo or written text visible in image 1 (same 0-1000 scale; [] if none).\n'
@@ -2372,7 +2457,7 @@ async function storyboardKeyframe(c: ExecContext, o: ExecutorOptions, orig: stri
   for (const [i, x] of cast.entries()) {
     const t = map[i];
     if (!t) continue;
-    const who = `${x.p.name}${look(x.p.name) ? `, ${look(x.p.name)}` : ''}. It replaces ${t}.`;
+    const who = objects.includes(x as never) ? `the object ${x.p.name}${look(x.p.name) ? `, ${look(x.p.name)}` : ''}. It replaces ${t}; hands and fingers stay exactly as they are.` : `${x.p.name}${look(x.p.name) ? `, ${look(x.p.name)}` : ''}. It replaces ${t}.`;
     const bx = boxes[i];
     /* com a caixa do revisor, a troca é SEMPRE no recorte e cola de volta: no quadro inteiro o Qwen mudava pouco o pequeno (gatinho tigrado)
        ou trocava os DOIS (a gata branca também virou o frajola, s01 15/12) */
@@ -2381,15 +2466,29 @@ async function storyboardKeyframe(c: ExecContext, o: ExecutorOptions, orig: stri
        multidão — moeda s003). Só a região do personagem trocado volta para o quadro, com borda suave; o resto fica o
        original. Alvo pequeno (fera atrás das grades) → troca no recorte ampliado, para o Qwen ver o corpo inteiro. */
     const kf = path.join(dir, `kf-${i + 1}.png`);
-    if (bx && realisticKf) {
-      const small = (bx[2] - bx[0]) * (bx[3] - bx[1]) < 0.25 * 1e6;
-      if (small) cur = await cropSwap(c, o, cur, x.f!, bx, kf, who);
-      else {
-        const full = await qwenSwapFrame(c, o, cur, [x.f!], kf.replace(/\.png$/, '-inteiro.png'), who);
-        const dims = await ff.run(c.settings.ffprobe, ['-v', 'error', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', cur], c.signal).then((r) => r.stdout.trim().split(',').map(Number));
-        cur = await featherPaste(c, cur, full, cropRect(bx, dims[0] || 1280, dims[1] || 720, 0.12), kf, true);
-      }
-    } else cur = bx && !viaComfy ? await cropSwap(c, o, cur, x.f!, bx, kf, who) : await qwenSwapFrame(c, o, cur, [x.f!], kf, who);
+    const base = cur;
+    /* ROSTO CONFERIDO: o Qwen às vezes mantém o rosto do ator original (CLARA com a cara da mulher do original, natal s006) e o
+       pi-H3 ia de um rosto ao outro. O revisor compara com o retrato; outra pessoa → refaz com outra semente (até 3 vezes) */
+    const tries = objects.includes(x as never) || sp['storyboardFaceCheck'] === false ? 1 : 3;
+    for (let k = 0; k < tries; k++) {
+      swapSeed.set(c, k * 7919);
+      try {
+        if (bx && realisticKf) {
+          const small = (bx[2] - bx[0]) * (bx[3] - bx[1]) < 0.25 * 1e6;
+          /* 2ª tentativa: troca no RECORTE ampliado mesmo com o personagem grande (o Qwen vê o rosto maior) */
+          if (small || k === 1) cur = await cropSwap(c, o, base, x.f!, bx, kf, who);
+          else {
+            const full = await qwenSwapFrame(c, o, base, [x.f!], kf.replace(/\.png$/, '-inteiro.png'), who);
+            const dims = await ff.run(c.settings.ffprobe, ['-v', 'error', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', base], c.signal).then((r) => r.stdout.trim().split(',').map(Number));
+            cur = await featherPaste(c, base, full, cropRect(bx, dims[0] || 1280, dims[1] || 720, 0.12), kf, true);
+          }
+        } else cur = bx && !viaComfy ? await cropSwap(c, o, base, x.f!, bx, kf, who) : await qwenSwapFrame(c, o, base, [x.f!], kf, who);
+      } finally { swapSeed.delete(c); }
+      if (k === tries - 1) break;
+      const same = await sameFace(c, cur, x.f!, x.p.name, dir);
+      if (same.ok) break;
+      c.log(`storyboard do original: o rosto de ${x.p.name} não bateu com o retrato (${same.why.slice(0, 140)}) — refazendo a troca com outra semente (${k + 2}/${tries})`);
+    }
     c.log(`storyboard do original: ${x.p.name} no lugar de ${t}`);
   }
   /* anti-plágio: sem legendas/marcas d'água e com o ambiente redesenhado (o MESMO para todas as cenas), personagens e enquadramento intactos */
@@ -2478,8 +2577,28 @@ async function guruExec(c: ExecContext): Promise<ExecResult> {
     saveScenePrompt(c, sent, `Guru Studio ${GURU_MODELS[b.model ?? 'seedance-2-5']?.name ?? 'Seedance 2.5'}`);
     const port = await ensureFlowBrowser(c.settings, acc.id, c.log);
     const dest = primaryFile('video', c);
-    await guruGenerate({ port, prompt: sent, images, aspect: c.project.aspect ?? '16:9', seconds, model: b.model, dest, log: c.log, signal: c.signal });
-    return { files: [dest] };
+    /* o modelo pedido falhou → os OUTROS modelos de vídeo com áudio/fala que a página oferece; todos falharam → o erro sobe
+       e a etapa segue para a reserva (MiniMax H3 Taomate no ComfyUI) só nesta cena */
+    const preferred = GURU_MODELS[b.model ?? 'seedance-2-5']?.id ?? String(b.model);
+    let ids = [preferred];
+    let lastErr: Error | undefined;
+    for (let i = 0; i < ids.length; i++) {
+      const id = ids[i]!;
+      try {
+        await guruGenerate({ port, prompt: sent, images, aspect: c.project.aspect ?? '16:9', seconds, model: b.model, modelId: id === preferred ? undefined : id, dest, log: c.log, signal: c.signal });
+        if (id !== preferred) c.log(`Guru Studio: cena gerada com ${id} (o modelo pedido falhou)`);
+        return { files: [dest] };
+      } catch (e) {
+        if (c.signal.aborted) throw e;
+        lastErr = e as Error;
+        /* login ou limite diário valem para todos os modelos: não adianta tentar outro */
+        if (/não está logada|limite diário/i.test(lastErr.message)) break;
+        if (i === 0) ids = guruVideoCandidates(await guruPageModels(port).catch(() => []), preferred);
+        const next = ids[i + 1];
+        c.log(`Guru Studio: ${id} falhou (${lastErr.message.slice(0, 160)})${next ? ` — tentando ${next} (vídeo com áudio)` : ' — nenhum outro modelo com áudio disponível'}`);
+      }
+    }
+    throw lastErr ?? new Error('Guru Studio: nenhum modelo gerou a cena');
   } finally { release(); }
 }
 const flowExecFor = (_o: ExecutorOptions) => async (c: ExecContext, accountId?: string): Promise<ExecResult> => {
@@ -3653,6 +3772,7 @@ const builtinExec = (o: ExecutorOptions): Executor => async (c) => {
   if (tool === 'folder-join') return folderJoin(c);
   /* referências únicas (personagem/cenário/objeto) da bíblia → biblioteca (capa do item) e projeto */
   if (tool === 'library-refs') return libraryRefsTool(c, createExecutors(o));
+  if (tool === 'remix-storyboard-frames') return remixStoryboardFrames(c, o);
   if (tool === 'media-folder') return mediaFolder(c);
   if (tool === 'beat-montage') return beatMontage(c);
   if (tool === 'lyric-words') return lyricWords(c);
@@ -3754,6 +3874,7 @@ async function comfyQwenSwap(c: ExecContext, o: ExecutorOptions, frame: string, 
   const side = fs.existsSync(wfPath.replace(/\.json$/, '.map.json')) ? JSON.parse(fs.readFileSync(wfPath.replace(/\.json$/, '.map.json'), 'utf8')) : {};
   const res = Number(side.vars?.resolution ?? 1024) || 1024;
   const vars: Record<string, string | number> = { ...(side.vars ?? {}), frame: await client.upload(frame), sheet: await client.upload(sheet), prompt, resolution: res, sigmas: viggleSigmas(res, res) };
+  if (swapSeed.get(c)) vars['seed'] = (Number(side.vars?.seed ?? 1) || 1) + swapSeed.get(c)!;
   c.log(`ComfyUI Qwen Image 2.1 Viggle Swap: trocando no quadro (${wfName})…`);
   const pid = await client.submit(applyVariables(JSON.parse(fs.readFileSync(wfPath, 'utf8')), vars, side.mapping));
   const outs = collectOutputs(await client.waitFor(pid, c.signal, () => {}), side.outputNode).filter((f) => f.kind === 'images');
@@ -3795,7 +3916,7 @@ async function qwenSwapFrame(c: ExecContext, o: ExecutorOptions, frame: string, 
   /* cor do cabelo dita em frase própria: só dentro da lista o Qwen mantinha o cabelo castanho da original (RUIVA, lutadoras s01) */
   const hair = newDesc ? libChars.hairTone(newDesc) : undefined;
   const hairLine = hair ? ` The new character has ${hair === 'red' ? 'vivid red (ginger)' : hair} hair, the same color and hairstyle as in image 2; none of the old hair color of ${replaced} remains.` : '';
-  const swapPrompt = `${newDesc ? `New character (image 2): ${newDesc}${/[.!]$/.test(newDesc) ? '' : '.'} ` : ''}Replace ${replaced} in image 1 with the character from image 2 (its exact fur or skin color, pattern, markings, eyes, hair color and hairstyle, face and body build come ONLY from image 2, even if the old one looks similar), with the same facial expression and gaze as ${replaced}.${hairLine} Keep the clothing and accessories ${replaced} wears in image 1 (headphones, glasses, hats, collars, clothes) on the new character, unless the new character description says it never wears them. Keep everything else exactly as in image 1: the pose, framing, background, other characters, art style and lighting.${noCaptions ? ' Remove the caption/subtitle words written over image 1 and paint the image behind them; no text anywhere.' : ''}`;
+  const swapPrompt = `${newDesc ? `New character (image 2): ${newDesc}${/[.!]$/.test(newDesc) ? '' : '.'} ` : ''}Replace ${replaced} in image 1 with the character from image 2 (its exact fur or skin color, pattern, markings, eyes, hair color and hairstyle, face and body build come ONLY from image 2, even if the old one looks similar), with the same facial expression and gaze as ${replaced}.${hairLine} Keep the clothing and accessories that ${replaced} visibly wears in image 1 on the new character, unless the new character description says it never wears them; add no accessory that is not visible in image 1 or image 2. Keep everything else exactly as in image 1: the pose, framing, background, other characters, art style and lighting.${noCaptions ? ' Remove the caption/subtitle words written over image 1 and paint the image behind them; no text anywhere.' : ''}`;
   const dest = path.isAbsolute(destName) ? destName : path.join(c.outDir, destName);
   /* ComfyUI primeiro (Qwen Image 2.1 + LoRA Viggle, nativo): sem disputar RAM com o H3 no Wan2GP; Wan2GP fica de reserva */
   try { const got = await comfyQwenSwap(c, o, frame, sheet, swapPrompt, dest); if (got) return got; }

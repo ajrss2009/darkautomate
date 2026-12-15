@@ -323,9 +323,23 @@ export const NS_ROUTES = [
         ]
       },
       {
+        "dependsOn": ["scene_plan", "refs"],
+        "enabled": true,
+        "params": {},
+        "retry": { "max": 1, "backoffMs": 3000 },
+        "timeoutSec": 1800,
+        "id": "storyboard_frames",
+        "kind": "image",
+        "label": "Storyboard: 1º e último quadro de cada cena (plano do original com o elenco novo) — você troca ou edita antes do vídeo",
+        "scope": "scene",
+        "onlySceneKinds": ["video"],
+        "bindings": [{ "type": "builtin", "tool": "remix-storyboard-frames" }]
+      },
+      {
         "dependsOn": [
           "scene_plan",
-          "refs"
+          "refs",
+          "storyboard_frames"
         ],
         "enabled": true,
         "params": {

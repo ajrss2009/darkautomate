@@ -42,6 +42,19 @@ export interface ExecContext {
   log: (line: string) => void;
 }
 export interface ExecResult { files: string[]; data?: unknown }
+
+/**
+ * Vídeo pelo Guru Studio: se todos os modelos com áudio/fala da página falharem NAQUELA cena, ela sai pelo MiniMax H3
+ * Taomate (ComfyUI local) — a reserva entra logo depois do Guru na cadeia quando a rota não a tem. Função pura.
+ */
+export function withTaomateAfterGuru(step: Pick<RouteStep, 'kind'>, bindings: Binding[]): Binding[] {
+  if (step.kind !== 'video') return bindings;
+  const isGuru = (b: Binding) => b.type === 'flow' && (b as { site?: string }).site === 'guru';
+  const last = bindings.map(isGuru).lastIndexOf(true);
+  if (last < 0 || bindings.some((b) => b.type === 'comfyui' && /taomate/i.test(String((b as { workflow?: string }).workflow ?? '')))) return bindings;
+  const tao = { type: 'comfyui', server: 'local', workflow: 'minimax-h3-taomate-ref2v.json' } as Binding;
+  return [...bindings.slice(0, last + 1), tao, ...bindings.slice(last + 1)];
+}
 export type Executor = (ctx: ExecContext) => Promise<ExecResult>;
 
 export interface EngineDeps {
@@ -918,6 +931,7 @@ export async function runRoute(opts: RunOptions): Promise<{ ok: boolean; error?:
       bindings = [{ type: 'builtin', tool: 'music-code' }, ...bindings.filter((b) => !isCode(b))];
     }
     bindings = preferComfyMusic(step, bindings);
+    bindings = withTaomateAfterGuru(step, bindings);
     const sceneDir = scene ? sceneDirOf(projectDir, scene) : undefined;
     if (sceneDir) fs.mkdirSync(sceneDir, { recursive: true });
     if (scene) scene.status[step.id] = 'running';
@@ -1126,7 +1140,9 @@ export async function runRoute(opts: RunOptions): Promise<{ ok: boolean; error?:
       }
       const next = chain[bi + 1];
       /* sem reserva: este provedor foi de fato tentado e falhou — a falha aparece como está */
-      if (noFallback) {
+      /* pedido seu: cena do Guru Studio que falhou em todos os modelos com áudio vai ao MiniMax H3 Taomate mesmo sem reserva */
+      const guruToTaomate = step.kind === 'video' && binding.type === 'flow' && (binding as { site?: string }).site === 'guru' && !!next && next.type === 'comfyui' && /taomate/i.test(String((next as { workflow?: string }).workflow ?? ''));
+      if (noFallback && !guruToTaomate) {
         if (next) emit({ t: 'log', stepId: step.id, sceneId, line: `🚫 sem reserva: ${label} falhou — ${bindingLabel(next)} e os demais não são tentados` });
         break;
       }

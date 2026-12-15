@@ -687,3 +687,23 @@ console.log('drama-extras tests: OK');
   assert.equal(lookConflict('42-year-old woman, fair skin, hazel eyes, wavy chestnut-brown hair', '40-year-old woman with fair skin, warm hazel eyes and chestnut brown hair, beige coat'), false);
   console.log('ok   biblioteca: idade, olhos e pele separam pessoas diferentes');
 }
+/* Guru Studio: o modelo pedido falha → outros modelos de VÍDEO COM ÁUDIO da página; todos falham → MiniMax H3 Taomate na cena */
+{
+  const { guruVideoCandidates } = require('../main/guru') as typeof import('../main/guru');
+  const page = [
+    { id: 'byte-seedance-2-5', name: 'Seedance 2.5', media: 'video', audio: true },
+    { id: 'google-veo-3-1', name: 'Veo 3.1', media: '', audio: false },
+    { id: 'kling-2-1', name: 'Kling 2.1', media: 'video', audio: false },
+    { id: 'pv-gemini-nano-banana-2.1', name: 'Nano Banana 2.1', media: 'image', audio: false },
+    { id: 'sora-2', name: 'Sora 2', media: 'video', audio: false },
+  ];
+  assert.deepEqual(guruVideoCandidates(page, 'byte-seedance-2-5'), ['byte-seedance-2-5', 'google-veo-3-1', 'sora-2']);
+  assert.deepEqual(guruVideoCandidates([], 'byte-seedance-2-5'), ['byte-seedance-2-5']);
+  const { withTaomateAfterGuru } = require('../main/engine') as typeof import('../main/engine');
+  const guru = { type: 'flow', site: 'guru' } as never;
+  const out = withTaomateAfterGuru({ kind: 'video' }, [guru, { type: 'api', provider: 'x' } as never]);
+  assert.equal((out[1] as { workflow?: string }).workflow, 'minimax-h3-taomate-ref2v.json');
+  assert.equal(withTaomateAfterGuru({ kind: 'video' }, [guru, out[1]!]).length, 2, 'já tem o Taomate: não duplica');
+  assert.equal(withTaomateAfterGuru({ kind: 'image' }, [guru]).length, 1);
+  console.log('ok   Guru Studio: outros modelos com áudio e depois MiniMax H3 Taomate na cena');
+}

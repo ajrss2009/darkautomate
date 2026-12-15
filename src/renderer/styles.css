@@ -1028,6 +1028,10 @@ main.ed .tl-tools { flex: none; }
 .sb-grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(220px, 1fr)); gap:10px; max-height:60vh; overflow:auto; }
 .sb-card { border:1px solid var(--line); border-radius:10px; padding:8px; background:var(--panel2); font-size:12px; }
 .sb-card img { width:100%; border-radius:6px; aspect-ratio:16/9; object-fit:cover; }
+.sb-card .sb-pair { position:relative; }
+.sb-card .sb-last { position:absolute; right:6px; top:6px; width:36%; border:2px solid #fff; border-radius:6px; overflow:hidden; box-shadow:0 2px 8px #000a; }
+.sb-card .sb-last img { display:block; border-radius:0; }
+.sb-card .sb-last i { position:absolute; left:3px; bottom:2px; font-size:10px; font-style:normal; color:#fff; background:#000b; border-radius:4px; padding:0 4px; }
 .sb-card .sb-head { display:flex; gap:6px; align-items:center; margin-bottom:4px; }
 .sb-card .sb-n { background:var(--acc); color:#fff; border-radius:6px; padding:0 6px; font-weight:700; }
 .sb-card .sb-act { color:var(--acc); border:1px solid var(--acc); border-radius:999px; padding:0 6px; font-size:10px; }

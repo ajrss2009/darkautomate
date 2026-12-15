@@ -972,7 +972,7 @@ async function openStoryboardModal(projectId: string, waiting = false) {
     return row;
   };
   const grid = h('div', { class: 'sb-grid' }, ...r.board.panels.map((p) => { const mainImg = p.image ? h('img', { src: abs(p.image), alt: '' }) as HTMLImageElement : null; return h('div', { class: 'sb-card' },
-    mainImg,
+    p.lastFrame && p.frameMode === 'first_last' ? h('div', { class: 'sb-pair' }, mainImg, h('span', { class: 'sb-last' }, h('img', { src: abs(p.lastFrame), alt: '', title: 'Último quadro: o vídeo termina nele' }), h('i', {}, 'fim'))) : mainImg,
     options(p, 'sketch', mainImg), options(p, 'frame', mainImg),
     h('div', { class: 'sb-head' }, h('span', { class: 'sb-n' }, String(p.index)), h('strong', {}, p.title), h('span', { class: 'sp' }), h('span', { class: 'muted' }, `${mmss(p.from)}–${mmss(p.to)}`)),
     p.act ? h('span', { class: 'sb-act' }, p.act) : null,
