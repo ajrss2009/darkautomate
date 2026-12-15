@@ -779,6 +779,14 @@ function hairTone(t: string): string | undefined {
   return undefined;
 }
 
+/** físico pela descrição: 'slim' (magra, esguia) × 'muscular' (musculosa, forte, corpulenta); undefined = não diz */
+export function lookBuild(t: string): 'slim' | 'muscular' | undefined {
+  const s = t.toLowerCase();
+  if (/\b(very |extremely |highly )?(muscular|muscled|bodybuilder|ripped|brawny|burly|heavily built|heavy[- ]set|powerfully built|massive (arms|shoulders)|musculos[oa]|marombad[oa]|bombad[oa])\b/.test(s)) return 'muscular';
+  if (/\b(slender|slim|skinny|thin|petite|willowy|delicate build|magr[oa]|esgui[oa]|franzin[oa])\b/.test(s)) return 'slim';
+  return undefined;
+}
+
 export function lookConflict(a: string | undefined, b: string | undefined, entity: LibraryEntity = 'character'): boolean {
   if (!a?.trim() || !b?.trim()) return false;
   /* espécie diferente (mulher × gata; gato antropomórfico × gato de verdade) = outro personagem */
@@ -796,6 +804,9 @@ export function lookConflict(a: string | undefined, b: string | undefined, entit
     /* época da roupa: o LUCAS de terno de um drama de hoje não pode virar o LUCAS de colete e chapéu do faroeste */
     const ea = lookEra(a), eb = lookEra(b);
     if (ea && eb && ea !== eb) return true;
+    /* físico oposto: a LOIRA magra de moletom de outro projeto não pode virar a LOIRA "bem musculosa" lutadora */
+    const ba = lookBuild(a), bb = lookBuild(b);
+    if (ba && bb && ba !== bb) return true;
   }
   const words = (t: string) => new Set(t.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').split(/[^a-z0-9]+/).filter((w) => w.length > 3));
   const A = words(a), B = words(b);

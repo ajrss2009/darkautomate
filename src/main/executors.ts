@@ -2074,10 +2074,16 @@ export type SetStrength = 'strong' | 'light' | 'none';
 export interface RemakeSet { strength: SetStrength; set: string }
 
 /** instrução de edição do quadro-chave: tira textos/marcas e aplica o ambiente novo na força pedida, sem mexer nos personagens nem na câmera */
-export function storyboardCleanPrompt(s: RemakeSet | string): string {
+export function storyboardCleanPrompt(s: RemakeSet | string, sheets: { location?: string; props?: string[] } = {}): string {
   const r: RemakeSet = typeof s === 'string' ? { strength: s.trim() ? 'light' : 'none', set: s } : s;
   const set = r.set.trim().replace(/\s+/g, ' ');
   const head = 'Edit <image1>: remove every caption, subtitle, watermark, logo and written text and paint the image behind them; no text anywhere. ';
+  /* folhas do projeto: <image2> = local (a sala vira ESSE lugar, igual em todas as cenas), <image3..> = objetos */
+  const props = (sheets.props ?? []).map((n, i) => `the ${n} looks exactly like <image${(sheets.location && r.strength !== 'none' ? 3 : 2) + i}> (shape, material, color)`);
+  const propTxt = props.length ? ` In the scene, ${props.join('; ')}.` : '';
+  if (sheets.location && r.strength !== 'none') return head + `The setting becomes the place shown in <image2> (${sheets.location}): its walls, floor, window, furniture, colors, materials, decor and light, as if this shot was filmed there; nothing of the old room stays (furniture may only keep its rough position so the action still works).${propTxt} `
+    + 'Keep every character exactly as they are (same look, pose, expression and position) and keep what they hold; keep the camera angle, framing and composition.';
+  if (propTxt) return head + propTxt.trim() + ' ' + storyboardCleanPrompt(r).slice(head.length);
   const keepCast = 'Keep every character exactly as they are (same look, pose, expression and position) and keep what they hold; keep the camera angle, framing and composition.';
   if (r.strength === 'none' || !set) return head + keepCast + ' Keep the room as it is.';
   if (r.strength === 'strong') return head + `Completely redesign the setting into a clearly different place: ${set} `
@@ -2141,7 +2147,7 @@ async function remakeSetChange(c: ExecContext, frame: string): Promise<RemakeSet
 
 
 /** edição por instrução no ComfyUI (Qwen Image 2.1, workflows/qwen-image-21-edit.json); undefined = ComfyUI/workflow indisponível */
-async function comfyQwenEdit(c: ExecContext, o: ExecutorOptions, frame: string, prompt: string, dest: string): Promise<string | undefined> {
+async function comfyQwenEdit(c: ExecContext, o: ExecutorOptions, frame: string, prompt: string, dest: string, extra: string[] = []): Promise<string | undefined> {
   const wfPath = resolveWorkflowPath(o.workflowsDir, c.settings, String((c.step.params as Record<string, unknown> | undefined)?.['frameEditWorkflow'] ?? 'qwen-image-21-edit.json'));
   const srv = c.settings.comfyServers.find((x) => x.id === 'local') ?? c.settings.comfyServers[0];
   if (!srv || !fs.existsSync(wfPath)) return undefined;
@@ -2150,7 +2156,15 @@ async function comfyQwenEdit(c: ExecContext, o: ExecutorOptions, frame: string, 
   const side = fs.existsSync(wfPath.replace(/\.json$/, '.map.json')) ? JSON.parse(fs.readFileSync(wfPath.replace(/\.json$/, '.map.json'), 'utf8')) : {};
   const vars: Record<string, string | number> = { resolution: 1024, steps: 25, seed: 1916624739, ...(side.vars ?? {}), frame: await client.upload(frame), prompt };
   c.log('ComfyUI Qwen Image 2.1: editando o quadro…');
-  const pid = await client.submit(applyVariables(JSON.parse(fs.readFileSync(wfPath, 'utf8')), vars, side.mapping));
+  const graph = applyVariables(JSON.parse(fs.readFileSync(wfPath, 'utf8')), vars, side.mapping) as Record<string, { class_type: string; inputs: Record<string, unknown> }>;
+  /* folhas de local/objetos: image_2.. do Text Encode Qwen Image 2.1 */
+  const enc = Object.entries(graph).find(([, n]) => n.class_type === 'TextEncodeQwenImage21')?.[0];
+  for (const [i, f] of extra.slice(0, 8).entries()) {
+    if (!enc || !fs.existsSync(f)) continue;
+    graph[`x${i + 2}`] = { class_type: 'LoadImage', inputs: { image: await client.upload(f) } };
+    graph[enc]!.inputs[`images.image_${i + 2}`] = [`x${i + 2}`, 0];
+  }
+  const pid = await client.submit(graph);
   const outs = collectOutputs(await client.waitFor(pid, c.signal, () => {}), side.outputNode).filter((f) => f.kind === 'images');
   if (!outs.length) throw new Error('ComfyUI (Qwen Image edit) não devolveu imagem');
   const tmp = dest + '.comfy.png';
@@ -2160,16 +2174,27 @@ async function comfyQwenEdit(c: ExecContext, o: ExecutorOptions, frame: string, 
   return dest;
 }
 
+/** papéis do remix pelo roteiro: "- NOME (replaces the X): …" → NOME → "the X" */
+export function castRoles(script: string): Map<string, string> {
+  const m = new Map<string, string>();
+  for (const x of script.matchAll(/^\s*[-*]\s*\**([A-ZÀ-Ý0-9_ ]{2,40}?)\**\s*\((?:replaces|substitui)\s+([^)]{3,120})\)/gim)) m.set(x[1]!.trim().toUpperCase(), x[2]!.trim());
+  return m;
+}
+
 async function storyboardKeyframe(c: ExecContext, o: ExecutorOptions, orig: string, refs: { pictures: Array<{ role: string; name: string }>; files: string[]; identities: Array<{ name: string; look: string }> }): Promise<string | undefined> {
   const cast = refs.pictures.map((p, i) => ({ p, f: refs.files[i] })).filter((x) => x.p.role === 'character' && x.f && fs.existsSync(x.f)).slice(0, 3);
   if (!cast.length) return undefined;
   const dir = path.join(c.sceneDir!, 'storyboard'); fs.mkdirSync(dir, { recursive: true });
   const out = path.join(dir, 'keyframe.png'), meta = path.join(dir, 'keyframe.json');
   const sp = (c.step.params ?? {}) as Record<string, unknown>;
-  const sig = JSON.stringify({ v: sp['storyboardClean'] !== false ? 3 : 1, idea: sp['storyboardClean'] !== false ? c.project.idea : undefined, orig: path.basename(orig), cast: cast.map((x) => [x.p.name, path.basename(x.f!), fs.statSync(x.f!).mtimeMs]) });
+  const sheetSig = refs.pictures.map((p, i) => ({ p, f: refs.files[i] })).filter((x) => (x.p.role === 'location' || x.p.role === 'prop') && x.f && fs.existsSync(x.f)).map((x) => [x.p.name, fs.statSync(x.f!).mtimeMs]);
+  const sig = JSON.stringify({ v: sp['storyboardClean'] !== false ? 4 : 1, sheets: sheetSig, idea: sp['storyboardClean'] !== false ? c.project.idea : undefined, orig: path.basename(orig), cast: cast.map((x) => [x.p.name, path.basename(x.f!), fs.statSync(x.f!).mtimeMs]) });
   try { if (fs.existsSync(out) && fs.readFileSync(meta, 'utf8') === sig) { c.log('storyboard do original: quadro-chave reaproveitado'); return out; } } catch { /* refaz */ }
   const look = (n: string) => refs.identities.find((x) => x.name.trim().toUpperCase() === n.trim().toUpperCase())?.look ?? '';
-  const prompt = `Image 1 is a frame of the ORIGINAL video. The NEW cast:\n${cast.map((x, i) => `${i + 1}. ${x.p.name}: ${look(x.p.name).slice(0, 220)}`).join('\n')}\n`
+  /* quem substitui quem vem do ROTEIRO ("- LOIRA (replaces the red-haired fighter): …"): o revisor casava pela aparência e trocava os papéis (lutadoras s01) */
+  let scriptTxt = ''; try { scriptTxt = fs.readFileSync(path.join(c.projectDir, 'script.md'), 'utf8'); } catch { /* sem roteiro */ }
+  const roles = castRoles(scriptTxt);
+  const prompt = `Image 1 is a frame of the ORIGINAL video. The NEW cast:\n${cast.map((x, i) => `${i + 1}. ${x.p.name}${roles.get(x.p.name.trim().toUpperCase()) ? ` — REPLACES ${roles.get(x.p.name.trim().toUpperCase())} (this role mapping is mandatory; find that original character in image 1 even if the new look is different)` : ''}: ${look(x.p.name).slice(0, 220)}`).join('\n')}\n`
     + 'For each new cast member, say which character VISIBLE in image 1 they replace, as a short phrase with species/kind, color and position (e.g. "the orange tabby cat on the left"), or null if none fits. Match by role and look; each visible character at most once.\n'
     + 'Also give each target\'s bounding box in image 1 as [x0,y0,x1,y1] on a 0-1000 scale.\n'
     + 'Answer ONLY JSON: {"map":[{"n":1,"target":"...","box":[x0,y0,x1,y1]}]}';
@@ -2203,7 +2228,12 @@ async function storyboardKeyframe(c: ExecContext, o: ExecutorOptions, orig: stri
   if (sp['storyboardClean'] !== false) {
     try {
       const set = await remakeSetChange(c, local);
-      const ed = await comfyQwenEdit(c, o, cur, storyboardCleanPrompt(set), path.join(dir, 'kf-limpo.png'));
+      const pick = (role: string) => refs.pictures.map((p, i) => ({ p, f: refs.files[i] })).filter((x) => x.p.role === role && x.f && fs.existsSync(x.f));
+      const loc = set.strength !== 'none' && sp['storyboardLocationSheet'] !== false ? pick('location')[0] : undefined;
+      const props = sp['storyboardPropSheets'] !== false ? pick('prop').slice(0, 3) : [];
+      if (loc || props.length) c.log(`storyboard do original: folhas no quadro-chave — ${[loc ? `local "${loc.p.name}"` : '', ...props.map((x) => `objeto "${x.p.name}"`)].filter(Boolean).join(', ')}`);
+      const ed = await comfyQwenEdit(c, o, cur, storyboardCleanPrompt(set, { location: loc?.p.name, props: props.map((x) => x.p.name) }), path.join(dir, 'kf-limpo.png'),
+        [...(loc ? [loc.f!] : []), ...props.map((x) => x.f!)]);
       if (ed) { cur = ed; c.log(`storyboard do original: legendas/marcas removidas, ambiente ${set.strength === 'strong' ? 'redesenhado (forte, pelo pedido do projeto)' : set.strength === 'none' ? 'mantido (pedido do projeto)' : 'mudado (leve)'}: ${set.set.slice(0, 90)}…`); }
     } catch (e) { if (c.signal.aborted) throw e; c.log(`storyboard do original: limpeza/ambiente falhou (${(e as Error).message.slice(0, 160)}) — segue com o quadro trocado`); }
   }

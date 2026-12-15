@@ -552,3 +552,32 @@ console.log('drama-extras tests: OK');
   assert.equal(remakeSettingFrom({ strength: 'none', set: 'x'.repeat(30) }), undefined);
   console.log('ok   storyboard: vídeo segue a sala nova');
 }
+
+/* folhas de local e objetos no quadro-chave: <image2> = local, <image3..> = objetos */
+{
+  const p = storyboardCleanPrompt({ strength: 'strong', set: 'qualquer coisa longa o bastante aqui' }, { location: 'Academia', props: ['halter', 'saco de pancada'] });
+  assert.match(p, /becomes the place shown in <image2> \(Academia\)/); assert.match(p, /halter looks exactly like <image3>/); assert.match(p, /saco de pancada looks exactly like <image4>/);
+  assert.match(p, /watermark/); assert.match(p, /Keep every character exactly/);
+  const so = storyboardCleanPrompt({ strength: 'none', set: '' }, { location: 'Academia', props: ['halter'] });
+  assert.doesNotMatch(so, /place shown/); assert.match(so, /halter looks exactly like <image2>/); assert.match(so, /Keep the room as it is/);
+  console.log('ok   storyboard: folhas de local e objetos no quadro-chave');
+}
+
+/* mesmo nome, físico oposto = outro personagem (LOIRA magra de outro projeto × LOIRA bem musculosa) */
+{
+  const { lookConflict, lookBuild } = require('../main/characters') as typeof import('../main/characters');
+  const magra = 'Young woman, 21 years old, slender athletic build, golden-blonde hair in a neat high bun, round glasses, oversized black hoodie, black pants';
+  const forte = 'Very muscular blonde woman, mid-20s, broad defined shoulders and arms, blonde hair in a messy high bun, black top, black pants';
+  assert.equal(lookBuild(magra), 'slim'); assert.equal(lookBuild(forte), 'muscular'); assert.equal(lookBuild('a woman with blonde hair'), undefined);
+  assert.equal(lookConflict(magra, forte), true);
+  assert.equal(lookConflict(forte, forte.replace('mid-20s', '25 years old')), false);
+  console.log('ok   biblioteca: físico oposto não reaproveita o personagem');
+}
+
+/* remix: quem substitui quem vem do roteiro, não da aparência */
+{
+  const { castRoles } = require('../main/executors') as typeof import('../main/executors');
+  const m = castRoles('PERSONAGENS:\n- LOIRA (replaces the red-haired fighter): Very muscular blonde\n- RUIVA (replaces the brunette aggressor): Strong redhead\n- FIGURANTE_HOMEM: Lean man');
+  assert.equal(m.get('LOIRA'), 'the red-haired fighter'); assert.equal(m.get('RUIVA'), 'the brunette aggressor'); assert.equal(m.has('FIGURANTE_HOMEM'), false);
+  console.log('ok   storyboard: papéis do remix pelo roteiro');
+}
