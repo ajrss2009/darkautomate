@@ -522,7 +522,7 @@ export function cloneCharacterRef(s: Settings, p: Project, projectDir: string): 
 export interface Ref2vRefs { pictures: RefPicture[]; files: string[]; wardrobe: string; ages: Array<{ name: string; age: string }>; identities: Array<{ name: string; look: string }> }
 
 /** Referências de UMA cena, na ordem: personagens em quadro, cenário, objetos e o painel de composição (máx. 9). */
-export function ref2vPictures(s: Settings, p: Project, projectDir: string, scene: Scene, opts: { direct?: boolean; noSet?: boolean } = {}): Ref2vRefs {
+export function ref2vPictures(s: Settings, p: Project, projectDir: string, scene: Scene, opts: { direct?: boolean; noSet?: boolean; storyboard?: boolean } = {}): Ref2vRefs {
   const pictures: RefPicture[] = []; const files: string[] = [];
   const cast = castInShots(projectDir, scene).slice(0, 4);
   for (const ch of cast) {
@@ -580,7 +580,8 @@ export function ref2vPictures(s: Settings, p: Project, projectDir: string, scene
   let pf = panelFile(p, projectDir, scene);
   /* quadro do ORIGINAL com pessoas + elenco de OUTRA espécie (gatos…): o H3 copiava mão/corpo humano e colava a cabeça do bicho — sem ele */
   /* …mas se o ORIGINAL já é de bichos (gatos → gatos), o quadro dele fica: é o que dá o MESMO enquadramento (gatos-sapecas, 14/12) */
-  if (pf && /[\\/]targets[\\/]p\d+\.jpg$/i.test(pf) && cast.some((ch) => isRealAnimal(ch.look) || lookSpecies(ch.look) !== 'human') && originalHasPeople(projectDir)) pf = undefined;
+  /* STORYBOARD (Qwen troca o personagem no quadro e o H3 começa nele): o quadro fica — o lobisomem vira o KAELOR no próprio quadro (moeda s002) */
+  if (pf && !opts.storyboard && /[\\/]targets[\\/]p\d+\.jpg$/i.test(pf) && cast.some((ch) => isRealAnimal(ch.look) || lookSpecies(ch.look) !== 'human') && originalHasPeople(projectDir)) pf = undefined;
   /* página inteira da HQ (várias vinhetas, balões): só guia o roteiro/plano — no vídeo virava clones, flocos e balões */
   /* página da HQ como guia de composição VOLTA: no The Boss (05/12) ela ia junto e o resultado ficou bom */
   /* quadro do ORIGINAL nítido: com 3 pessoas o H3 copiou os ROSTOS das atrizes do original em vez das folhas do elenco

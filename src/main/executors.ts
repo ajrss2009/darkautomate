@@ -1160,7 +1160,7 @@ const comfyExec = (o: ExecutorOptions): Executor => async (c) => {
     const rnode = Object.entries(graph as Record<string, { class_type?: string; inputs?: Record<string, unknown> }>).find(([, n]) => n?.class_type === 'MiniMaxH3ReferenceToVideo');
     if (rnode) {
       /* clone (refVideo): cenário e objetos vêm do <Video 1> — a foto do cenário puxava a cena para outro lugar/enquadramento (gatos-sapecas-clone s01) */
-      const refs = ref2vPictures(c.settings, c.project, c.projectDir, c.scene, { direct: !!(c.step.params as Record<string, unknown> | undefined)?.['refsDirect'], noSet: !!(c.step.params as Record<string, unknown> | undefined)?.['refVideo'] });
+      const refs = ref2vPictures(c.settings, c.project, c.projectDir, c.scene, { storyboard: (c.step.params as Record<string, unknown> | undefined)?.['storyboardI2v'] !== false && (c.step.params as Record<string, unknown> | undefined)?.['storyboard'] !== false, direct: !!(c.step.params as Record<string, unknown> | undefined)?.['refsDirect'], noSet: !!(c.step.params as Record<string, unknown> | undefined)?.['refVideo'] });
       /* CHARACTER SWAP (LoRA h3_character_swap): só o retrato do personagem novo entra, como <Picture 1> */
       /* Character Swap (LoRA) troca UMA pessoa: pedido com dois ou mais trocados (SAI 1/SAI 2) vai pelo vídeo-para-vídeo com as trocas em sequência */
       const swapPairs = (() => { try { return cloneSwapPairs(fs.readFileSync(path.join(c.projectDir, 'script.md'), 'utf8')).length; } catch { return 0; } })();
