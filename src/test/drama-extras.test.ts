@@ -589,3 +589,15 @@ console.log('drama-extras tests: OK');
   assert.equal(hairTone('blonde hair in a messy high bun'), 'blonde');
   console.log('ok   troca: cor do cabelo da nova personagem');
 }
+
+/* fala olhando para o ponto de interesse do plano */
+{
+  const { gazeTarget, gazeLine } = require('../main/h3-ref2v') as typeof import('../main/h3-ref2v');
+  assert.equal(gazeTarget('RUIVA stands center-left looking down at LOIRA crouching on the floor, smirking'), 'LOIRA crouching on the floor');
+  assert.equal(gazeTarget('MAYA stares at the cracked phone screen, trembling'), 'the cracked phone screen');
+  assert.equal(gazeTarget('he talks to camera'), undefined);
+  assert.equal(gazeTarget('RUIVA grabs LOIRA by the collar'), undefined);
+  assert.match(gazeLine('MAYA', ['MAYA', 'LEO'], 'MAYA stares at the cracked phone screen'), /eyes stay on the cracked phone screen/);
+  assert.match(gazeLine('MAYA', ['MAYA', 'LEO'], 'MAYA argues with LEO'), /the person MAYA is talking to/);
+  console.log('ok   olhar: quem fala olha para o ponto de interesse do plano');
+}

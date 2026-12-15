@@ -1382,7 +1382,11 @@ const comfyExec = (o: ExecutorOptions): Executor => async (c) => {
       const sc = Math.sqrt(mp * 1e6 / (w0 * h0)), r32 = (n: number) => Math.max(256, Math.round((n * sc) / 32) * 32);
       const W = r32(w0), H = r32(h0);
       const sp = (c.step.params ?? {}) as Record<string, unknown>;
-      const prompt0 = buildRef2vPrompt({ durationSec: Number(vars['seconds']) || c.scene.durationSec || 5, style: storyStyle(c.project, { video: true }),
+      /* ILUMINAÇÃO DO ORIGINAL: "rich color grading" do estilo padrão deixava a luz artificial (HDR, contraste alto); com o quadro-chave
+         a luz, a cor e a exposição são as do 1º quadro — salvo pedido de outro estilo visual no projeto */
+      const keepLight = !c.project.visualStyle || /realis|live|foto|photo|cinem/i.test(String(c.project.visualStyle));
+      const style0 = keepLight ? 'Live-action, photorealistic, natural light: the lighting, light direction, color temperature, contrast and exposure stay exactly as in the first frame for the whole video, like the original footage; no added color grading, no HDR look, no glow, no oversharpening' : storyStyle(c.project, { video: true });
+      const prompt0 = buildRef2vPrompt({ durationSec: Number(vars['seconds']) || c.scene.durationSec || 5, style: style0,
         /* o quadro-chave JÁ é a sala: nenhuma sala em texto (a antiga fazia voltar ao original; a nova, com detalhes que o quadro não mostra, fazia o fundo trocar no meio) */
         setting: undefined, shots: scrubOldSet(c.scene.shots),
         soundscape: c.scene.soundscape, music: 'N/A', language: c.project.language, pictures: [] } as never);
@@ -1515,7 +1519,7 @@ const comfyExec = (o: ExecutorOptions): Executor => async (c) => {
       const ask = async (prompt: string, images: string[]) => (await runHarness(hq.cfg, { cwd: qaDir, prompt, model: hq.model, effort: (qaBind.effort ?? hq.cfg.effort) as never, signal: c.signal, timeoutSec: 600,
         env: hq.id === 'antigravity' ? agyEnvForProject(c.settings, c.project) : undefined, images, tools: isHttpHarness(hq.cfg) ? undefined : { roots: [qaDir], allowShell: false } })).stdout;
       c.log(`revisor: ${hq.id}${hq.model ? '/' + hq.model : ''} (harness do projeto)`);
-      return judgeClipWith(ask, sheet, frames, cast, c.log, `${hq.id}${hq.model ? '/' + hq.model : ''}`);
+      return judgeClipWith(ask, sheet, frames, cast, c.log, `${hq.id}${hq.model ? '/' + hq.model : ''}`, { extrasOk: fs.existsSync(path.join(c.sceneDir, 'storyboard', 'keyframe.png')) });
     };
     let qa = await review(finalDest, 't1');
     if (qa) c.log(`Revisão visual ${c.scene.id}: ${qa.why}${qa.people.length ? ` (pessoas por quadro: ${qa.people.join('/')})` : ''}`);
@@ -2094,10 +2098,10 @@ export function storyboardCleanPrompt(s: RemakeSet | string, sheets: { location?
   /* folhas do projeto: <image2> = local (a sala vira ESSE lugar, igual em todas as cenas), <image3..> = objetos */
   const props = (sheets.props ?? []).map((n, i) => `the ${n} looks exactly like <image${(sheets.location && r.strength !== 'none' ? 3 : 2) + i}> (shape, material, color)`);
   const propTxt = props.length ? ` In the scene, ${props.join('; ')}.` : '';
-  if (sheets.location && r.strength !== 'none') return head + `The setting becomes the place shown in <image2> (${sheets.location}): its walls, floor, window, furniture, colors, materials, decor and light, as if this shot was filmed there; nothing of the old room stays (furniture may only keep its rough position so the action still works).${propTxt} `
-    + 'Keep every character exactly as they are (same look, pose, expression and position) and keep what they hold; keep the camera angle, framing and composition.';
+  if (sheets.location && r.strength !== 'none') return head + `The setting becomes the place shown in <image2> (${sheets.location}): its walls, floor, window, furniture, colors, materials, decor, as if this shot was filmed there; nothing of the old room stays (furniture may only keep its rough position so the action still works).${propTxt} `
+    + 'Keep every character exactly as they are (same look, pose, expression and position) and keep what they hold; keep the camera angle, framing and composition; keep the natural lighting, light direction, exposure and color temperature of <image1> (no added color grading or HDR look).';
   if (propTxt) return head + propTxt.trim() + ' ' + storyboardCleanPrompt(r).slice(head.length);
-  const keepCast = 'Keep every character exactly as they are (same look, pose, expression and position) and keep what they hold; keep the camera angle, framing and composition.';
+  const keepCast = 'Keep every character exactly as they are (same look, pose, expression and position) and keep what they hold; keep the camera angle, framing and composition; keep the natural lighting, light direction, exposure and color temperature of <image1> (no added color grading or HDR look).';
   if (r.strength === 'none' || !set) return head + keepCast + ' Keep the room as it is.';
   if (r.strength === 'strong') return head + `Completely redesign the setting into a clearly different place: ${set} `
     + 'Every wall, piece of furniture, object, floor and window changes color, material and style to match this new setting; nothing of the old room stays (furniture may only keep its rough position so the action still works). ' + keepCast;

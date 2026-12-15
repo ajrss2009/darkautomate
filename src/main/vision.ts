@@ -136,13 +136,13 @@ export async function judgeClip(sheet: string, frames: string[], cast: string[],
  * devolve o texto da resposta. Uma chamada só: folha de 6 quadros + 3 quadros grandes. O corpo de um morto conta como pessoa;
  * o mesmo personagem deitado E em pé no mesmo quadro é clone.
  */
-export async function judgeClipWith(ask: (prompt: string, images: string[]) => Promise<string | undefined>, sheet: string, frames: string[], cast: string[], log?: (l: string) => void, model = 'harness'): Promise<ClipDefects | undefined> {
+export async function judgeClipWith(ask: (prompt: string, images: string[]) => Promise<string | undefined>, sheet: string, frames: string[], cast: string[], log?: (l: string) => void, model = 'harness', opts: { extrasOk?: boolean } = {}): Promise<ClipDefects | undefined> {
   const names = (f: string) => f.split(/[\\/]/).pop()!;
   const prompt = `Você é o REVISOR de vídeo deste projeto. Abra estas imagens de UM clipe live-action gerado por IA: ${names(sheet)} (6 quadros do clipe em 3 colunas x 2 linhas) e ${frames.map(names).join(', ')} (3 quadros grandes). ` +
     `Elenco da cena: ${cast.length ? cast.join(', ') : '(não informado)'}. Procure defeitos de geração:\n` +
     '- floating_particles: flocos, neve, confete, pedaços de papel, pontos ou orbes de luz espalhados ou flutuando (luminárias e janelas normais não contam);\n' +
     '- text_or_balloons: letras ou palavras legíveis, placas com letras, rótulos ou balões de HQ;\n' +
-    '- clones: a MESMA pessoa duas vezes no mesmo quadro (mesmo rosto, cabelo E roupa) — inclusive alguém deitado/morto E a mesma pessoa em pé ao lado; ou mais pessoas no quadro do que o elenco.\n' +
+    '- clones: a MESMA pessoa duas vezes no mesmo quadro (mesmo rosto, cabelo E roupa) — inclusive alguém deitado/morto E a mesma pessoa em pé ao lado; ' + (opts.extrasOk ? 'Figurantes ao fundo (gente desfocada ou pequena que não é do elenco) são NORMAIS neste clipe e não contam como defeito.\n' : 'ou mais pessoas no quadro do que o elenco.\n') +
     'Para cada quadro grande conte as pessoas visíveis (um corpo deitado conta como pessoa). Responda SOMENTE com este JSON, sem texto antes ou depois: ' +
     '{"floating_particles":false,"text_or_balloons":false,"people":[0,0,0],"same_look_pairs":0,"why":"motivo curto em português"}';
   try {
@@ -152,7 +152,8 @@ export async function judgeClipWith(ask: (prompt: string, images: string[]) => P
     const j = JSON.parse(m[0]) as Record<string, unknown>;
     const people = Array.isArray(j['people']) ? (j['people'] as unknown[]).map((n) => Number(n) || 0) : [];
     const pairs = Number(j['same_look_pairs']) || 0;
-    const crowd = cast.length > 0 && people.some((n) => n > cast.length);
+    /* storyboard do original: os figurantes do vídeo original estão no quadro-chave — contar gente a mais reprovava toda tomada (lutadoras s01) */
+    const crowd = !opts.extrasOk && cast.length > 0 && people.some((n) => n > cast.length);
     const duplicates = pairs > 0 || crowd;
     const particles = j['floating_particles'] === true;
     const text = j['text_or_balloons'] === true;
