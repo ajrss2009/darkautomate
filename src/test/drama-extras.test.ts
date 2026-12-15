@@ -602,3 +602,10 @@ console.log('drama-extras tests: OK');
   assert.match(gazeLine('MAYA', ['MAYA', 'LEO'], 'MAYA argues with LEO'), /the person MAYA is talking to/);
   console.log('ok   olhar: quem fala olha para o ponto de interesse do plano');
 }
+
+/* o olhar vai DENTRO da fala ("RUIVA looking at LOIRA, not at the camera, says") */
+{
+  const src = require('fs').readFileSync(require('path').join(__dirname, '..', '..', 'src', 'main', 'h3-ref2v.ts'), 'utf8') as string;
+  assert.match(src, /looking at \$\{poi\}, not at the camera,/);
+  console.log('ok   olhar: dentro da fala');
+}
