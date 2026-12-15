@@ -1375,7 +1375,7 @@ const comfyExec = (o: ExecutorOptions): Executor => async (c) => {
       const sp = (c.step.params ?? {}) as Record<string, unknown>;
       const prompt0 = buildRef2vPrompt({ durationSec: Number(vars['seconds']) || c.scene.durationSec || 5, shots: c.scene.shots, style: storyStyle(c.project, { video: true }),
         setting: c.scene.setting, soundscape: c.scene.soundscape, music: 'N/A', language: c.project.language, pictures: [] } as never);
-      const prompt = prompt0.replace('integrated_multimodal_description:', 'integrated_multimodal_description: The video starts exactly on the given first frame: the same framing, camera angle, distance, character positions and set; every character keeps exactly the look it has in that frame.');
+      const prompt = prompt0.replace('integrated_multimodal_description:', 'integrated_multimodal_description: The video starts exactly on the given first frame: the same framing, camera angle, distance, character positions and set; every character keeps exactly the look it has in that frame. The room, furniture and decor stay exactly as in that frame for the whole video (ignore any other set description). No captions, subtitles, watermarks, logos or written text anywhere.');
       g2['7']!.inputs['image'] = await client.upload(sbKeyframe);
       g2['10']!.inputs['value'] = Number(vars['seconds']) || c.scene.durationSec || 5;
       Object.assign(g2['12']!.inputs, { prompt, width: W, height: H }); Object.assign(g2['22']!.inputs, { width: W, height: H });
@@ -2068,12 +2068,54 @@ async function cropSwap(c: ExecContext, o: ExecutorOptions, frame: string, ref: 
 }
 /** Quadro-chave do STORYBOARD DO ORIGINAL: o quadro do plano original com cada personagem novo no lugar do correspondente
  *  (o revisor diz quem é quem; Qwen Image Swap em sequência). Fica em storyboard/keyframe.png (reaproveitado se nada mudou). */
+/** instrução de edição do quadro-chave: tira textos/marcas e aplica o ambiente novo, sem mexer nos personagens nem na câmera */
+export function storyboardCleanPrompt(setChange: string): string {
+  return 'Edit <image1>: remove every caption, subtitle, watermark, logo and written text and paint the image behind them; no text anywhere. '
+    + (setChange.trim() ? `Change the setting to a different room: ${setChange.trim().replace(/\s+/g, ' ')} ` : '')
+    + 'Keep every character exactly as they are (same look, pose, expression and position), keep what they hold, keep the main furniture in the same place, keep the camera angle, framing and composition.';
+}
+
+/** ambiente novo do remake (o mesmo em todas as cenas): params.storyboardSetChange, ou escrito UMA vez pelo harness do projeto e guardado em reference/set-change.txt */
+async function remakeSetChange(c: ExecContext, frame: string): Promise<string> {
+  const given = String((c.step.params as Record<string, unknown> | undefined)?.['storyboardSetChange'] ?? '').trim();
+  if (given) return given;
+  const file = path.join(c.projectDir, 'reference', 'set-change.txt');
+  try { const s = fs.readFileSync(file, 'utf8').trim(); if (s) return s; } catch { /* escreve */ }
+  const ans = await askProjectHarness(c, 'Image 1 is a frame from the ORIGINAL video. To avoid copying it, the remake must happen in a clearly different setting of the same kind of place, with the same layout so the action still works. '
+    + 'Describe that new setting as concrete visual changes (wall color and decor, furniture colors and styles, decor objects, floor, window), in ONE English paragraph of at most 70 words, no people or animals. Answer ONLY the paragraph.', [frame], path.dirname(frame));
+  const s = ans.replace(/^[\s"\'`]+|[\s"\'`]+$/g, '').replace(/\s+/g, ' ').slice(0, 600);
+  if (s.length < 20) throw new Error('o harness não descreveu o ambiente novo');
+  fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, s);
+  return s;
+}
+
+/** edição por instrução no ComfyUI (Qwen Image 2.1, workflows/qwen-image-21-edit.json); undefined = ComfyUI/workflow indisponível */
+async function comfyQwenEdit(c: ExecContext, o: ExecutorOptions, frame: string, prompt: string, dest: string): Promise<string | undefined> {
+  const wfPath = resolveWorkflowPath(o.workflowsDir, c.settings, String((c.step.params as Record<string, unknown> | undefined)?.['frameEditWorkflow'] ?? 'qwen-image-21-edit.json'));
+  const srv = c.settings.comfyServers.find((x) => x.id === 'local') ?? c.settings.comfyServers[0];
+  if (!srv || !fs.existsSync(wfPath)) return undefined;
+  const client = new ComfyClient(srv);
+  if (!(await client.ping()).ok) return undefined;
+  const side = fs.existsSync(wfPath.replace(/\.json$/, '.map.json')) ? JSON.parse(fs.readFileSync(wfPath.replace(/\.json$/, '.map.json'), 'utf8')) : {};
+  const vars: Record<string, string | number> = { resolution: 1024, steps: 25, seed: 1916624739, ...(side.vars ?? {}), frame: await client.upload(frame), prompt };
+  c.log('ComfyUI Qwen Image 2.1: editando o quadro…');
+  const pid = await client.submit(applyVariables(JSON.parse(fs.readFileSync(wfPath, 'utf8')), vars, side.mapping));
+  const outs = collectOutputs(await client.waitFor(pid, c.signal, () => {}), side.outputNode).filter((f) => f.kind === 'images');
+  if (!outs.length) throw new Error('ComfyUI (Qwen Image edit) não devolveu imagem');
+  const tmp = dest + '.comfy.png';
+  await client.download(outs[0]!, tmp);
+  await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-i', tmp, '-frames:v', '1', dest], c.signal);
+  fs.rmSync(tmp, { force: true });
+  return dest;
+}
+
 async function storyboardKeyframe(c: ExecContext, o: ExecutorOptions, orig: string, refs: { pictures: Array<{ role: string; name: string }>; files: string[]; identities: Array<{ name: string; look: string }> }): Promise<string | undefined> {
   const cast = refs.pictures.map((p, i) => ({ p, f: refs.files[i] })).filter((x) => x.p.role === 'character' && x.f && fs.existsSync(x.f)).slice(0, 3);
   if (!cast.length) return undefined;
   const dir = path.join(c.sceneDir!, 'storyboard'); fs.mkdirSync(dir, { recursive: true });
   const out = path.join(dir, 'keyframe.png'), meta = path.join(dir, 'keyframe.json');
-  const sig = JSON.stringify({ orig: path.basename(orig), cast: cast.map((x) => [x.p.name, path.basename(x.f!), fs.statSync(x.f!).mtimeMs]) });
+  const sp = (c.step.params ?? {}) as Record<string, unknown>;
+  const sig = JSON.stringify({ v: sp['storyboardClean'] !== false ? 2 : 1, orig: path.basename(orig), cast: cast.map((x) => [x.p.name, path.basename(x.f!), fs.statSync(x.f!).mtimeMs]) });
   try { if (fs.existsSync(out) && fs.readFileSync(meta, 'utf8') === sig) { c.log('storyboard do original: quadro-chave reaproveitado'); return out; } } catch { /* refaz */ }
   const look = (n: string) => refs.identities.find((x) => x.name.trim().toUpperCase() === n.trim().toUpperCase())?.look ?? '';
   const prompt = `Image 1 is a frame of the ORIGINAL video. The NEW cast:\n${cast.map((x, i) => `${i + 1}. ${x.p.name}: ${look(x.p.name).slice(0, 220)}`).join('\n')}\n`
@@ -2105,6 +2147,14 @@ async function storyboardKeyframe(c: ExecContext, o: ExecutorOptions, orig: stri
     /* no ComfyUI a troca no quadro inteiro saiu limpa (s01 15/12: frajola e gata branca, o outro gato intacto) */
     cur = bx && !viaComfy ? await cropSwap(c, o, cur, x.f!, bx, path.join(dir, `kf-${i + 1}.png`), who) : await qwenSwapFrame(c, o, cur, [x.f!], path.join(dir, `kf-${i + 1}.png`), who);
     c.log(`storyboard do original: ${x.p.name} no lugar de ${t}`);
+  }
+  /* anti-plágio: sem legendas/marcas d'água e com o ambiente redesenhado (o MESMO para todas as cenas), personagens e enquadramento intactos */
+  if (sp['storyboardClean'] !== false) {
+    try {
+      const set = await remakeSetChange(c, local);
+      const ed = await comfyQwenEdit(c, o, cur, storyboardCleanPrompt(set), path.join(dir, 'kf-limpo.png'));
+      if (ed) { cur = ed; c.log(`storyboard do original: legendas/marcas removidas e ambiente mudado (${set.slice(0, 90)}…)`); }
+    } catch (e) { if (c.signal.aborted) throw e; c.log(`storyboard do original: limpeza/ambiente falhou (${(e as Error).message.slice(0, 160)}) — segue com o quadro trocado`); }
   }
   fs.copyFileSync(cur, out); fs.writeFileSync(meta, sig);
   return out;

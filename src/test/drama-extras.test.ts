@@ -4,7 +4,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { dramaticSfxPlan } from '../main/sfx';
-import { nameCardPlan, viggleSigmas } from '../main/executors';
+import { nameCardPlan, viggleSigmas, storyboardCleanPrompt } from '../main/executors';
 import { withDramaExtras, withMusicStep } from '../main/engine';
 import { nameCardFilters } from '../main/ffmpeg';
 import { BUILTIN_SKILLS as SKILLS } from '../main/skills-builtin';
@@ -518,4 +518,13 @@ console.log('drama-extras tests: OK');
   assert.ok(Math.abs(s[1]! - 0.9678) < 1e-3 && Math.abs(s[5]! - 0.4001) < 1e-3, String(s));
   for (let i = 1; i < s.length; i++) assert.ok(s[i]! < s[i - 1]!);
   console.log('ok   troca no quadro: sigmas do Viggle Turbo no ComfyUI');
+}
+
+/* anti-plágio no quadro-chave: tira textos/marcas, aplica o ambiente novo, mantém personagens e câmera */
+{
+  const p = storyboardCleanPrompt('soft teal wall,   white oak desk.');
+  assert.match(p, /watermark/); assert.match(p, /no text anywhere/); assert.match(p, /different room: soft teal wall, white oak desk\./);
+  assert.match(p, /Keep every character exactly/); assert.match(p, /camera angle, framing/);
+  assert.doesNotMatch(storyboardCleanPrompt(''), /different room/);
+  console.log('ok   storyboard: limpeza de textos e ambiente novo');
 }
