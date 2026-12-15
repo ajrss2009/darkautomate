@@ -674,3 +674,16 @@ console.log('drama-extras tests: OK');
   assert.ok(Math.abs(remixPace({ remixDurationSec: 720, refVideo: { durationSec: 855 } }) - 0.842) < 0.001);
   console.log('ok   remix com duração escolhida: planos na mesma proporção');
 }
+/* biblioteca: idade (32 × 40), olhos e pele diferentes = outra pessoa (RAFAEL e SOFIA do Natal Inesperado) */
+{
+  const { lookConflict, eyeTone, skinTone } = require('../main/characters') as typeof import('../main/characters');
+  assert.equal(lookConflict('Brazilian man, 32 years old, short dark curly hair', 'Caucasian man, 40 years old, short wavy dark hair'), true);
+  assert.equal(eyeTone('bright hazel eyes'), 'hazel');
+  assert.equal(eyeTone('bright innocent dark eyes'), 'brown');
+  assert.equal(skinTone('warm light-tan skin'), 'medium');
+  assert.equal(skinTone('Caucasian girl, fair skin'), 'light');
+  assert.equal(lookConflict('10-year-old Brazilian girl, warm light-tan skin, bright innocent dark eyes, long straight dark brown hair',
+    '9-year-old Caucasian girl, fair skin, long light-brown hair, bright hazel eyes'), true);
+  assert.equal(lookConflict('42-year-old woman, fair skin, hazel eyes, wavy chestnut-brown hair', '40-year-old woman with fair skin, warm hazel eyes and chestnut brown hair, beige coat'), false);
+  console.log('ok   biblioteca: idade, olhos e pele separam pessoas diferentes');
+}

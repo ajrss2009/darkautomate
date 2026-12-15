@@ -779,6 +779,22 @@ export function hairTone(t: string): string | undefined {
   return undefined;
 }
 
+/** cor dos olhos pela descrição (azul, verde, mel, cinza, castanho); undefined = não diz. Função pura. */
+export function eyeTone(t: string): string | undefined {
+  const m = /\b([a-z-]+(?:\s+[a-z-]+){0,3})\s+eyes\b/i.exec(t) ?? /\bolhos\s+([a-zà-ú\s-]{3,30})/i.exec(t);
+  if (!m) return undefined;
+  const w = m[1]!.toLowerCase();
+  const tones: Array<[string, RegExp]> = [['blue', /blue|azu/], ['green', /green|emerald|verde/], ['hazel', /hazel|amber|honey|\bmel\b/], ['gray', /gr[ae]y|steel|cinz/], ['brown', /brown|dark|black|castanh|escur|pret/]];
+  for (const [k, re] of tones) if (re.test(w)) return k;
+  return undefined;
+}
+/** tom de pele pela descrição: 'light' (clara), 'medium' (morena, oliva, bronzeada), 'dark' (negra); undefined = não diz. Função pura. */
+export function skinTone(t: string): string | undefined {
+  if (/\b(fair|pale|porcelain|light)(?:[- ]skinned|\s+(?:\w+\s+)?skin)|\bcaucasian\b|pele (?:clara|branca)/i.test(t)) return 'light';
+  if (/\b(dark|deep|ebony|black)(?:[- ]skinned|\s+(?:\w+\s+)?skin)|\bpele (?:negra|escura)/i.test(t)) return 'dark';
+  if (/\b(olive|tan|tanned|light-tan|bronze|brown|caramel)(?:[- ]skinned|\s+(?:\w+\s+)?skin)|\bpele (?:morena|bronzeada|parda)/i.test(t)) return 'medium';
+  return undefined;
+}
 /** físico pela descrição: 'slim' (magra, esguia) × 'muscular' (musculosa, forte, corpulenta); undefined = não diz */
 export function lookBuild(t: string): 'slim' | 'muscular' | undefined {
   const s = t.toLowerCase();
@@ -793,11 +809,17 @@ export function lookConflict(a: string | undefined, b: string | undefined, entit
   if (entity === 'character' && lookSpecies(a) !== lookSpecies(b)) return true;
   const age = (t: string) => { const m = /\b(\d{1,3})[- ]year[- ]old\b|\b(\d{1,3}) (?:anos|years old)\b/i.exec(t); return m ? Number(m[1] ?? m[2]) : undefined; };
   const x = age(a), y = age(b);
-  if (x !== undefined && y !== undefined && Math.abs(x - y) > 8) return true;
+  /* 32 × 40 anos passava como a mesma pessoa (o RAFAEL pai de 40 herdou o Rafael de 32 de outro projeto, com retrato de adolescente) */
+  if (x !== undefined && y !== undefined && Math.abs(x - y) > 5) return true;
   if (entity === 'character') {
     /* cabelo de outra cor (preto × loiro…) = outro personagem: a "Clara" loira de outro projeto não pode virar a CLARA de cabelo preto */
     const x1 = hairTone(a), y1 = hairTone(b);
     if (x1 && y1 && x1 !== y1) return true;
+    /* olhos e pele de outra cor = outra pessoa (a SOFIA de olhos cor de mel e pele clara virou a Sofia morena de olhos escuros de outro projeto) */
+    const e1 = eyeTone(a), e2 = eyeTone(b);
+    if (e1 && e2 && e1 !== e2) return true;
+    const s1 = skinTone(a), s2 = skinTone(b);
+    if (s1 && s2 && s1 !== s2) return true;
     /* estilo de arte: personagem desenhado (2D, cartoon, anime, HQ) × personagem fotográfico */
     const drawn = isDrawnLook;
     if (drawn(a) !== drawn(b)) return true;
