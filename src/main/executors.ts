@@ -2358,6 +2358,13 @@ async function remixStoryboardFrames(c: ExecContext, o: ExecutorOptions): Promis
     try { kf = await storyboardKeyframe(c, o, orig, refs, end ? 'last' : ''); }
     catch (e) { if (c.signal.aborted) throw e; c.log(`storyboard: troca do elenco no ${label} falhou (${(e as Error).message.slice(0, 140)})`); }
     /* plano sem ninguém do elenco (fachada, objeto): o quadro do original só sem legendas/logo */
+    /* rosto grande na abertura: sem quadros (o 1º quadro do original traria o ator original) */
+    if (!kf && bigFaceScenes.has(`${c.project.id}/${sc.id}`)) {
+      delete sc.firstFrame; delete sc.lastFrame; delete sc.frameMode;
+      /* só ilustra o storyboard (plano original limpo); não é quadro do vídeo */
+      const guide = await cleanTextFrame(c, orig, path.join(board, `${sc.id}-guia.png`));
+      return { files: [guide] };
+    }
     if (!kf) kf = await cleanTextFrame(c, orig, path.join(dir, end ? 'last-limpo.png' : 'first-limpo.png'));
     fs.copyFileSync(kf, auto);
     sc[key] = rel(auto);
@@ -2386,12 +2393,22 @@ async function cleanTextFrame(c: ExecContext, orig: string, out: string): Promis
 
 /** semente extra da troca Qwen por execução (nova tentativa depois do rosto reprovado) */
 const swapSeed = new WeakMap<ExecContext, number>();
+/** cenas com rosto grande na abertura (projeto/cena): sem quadros de storyboard, vídeo pelo H3 Taomate com o retrato */
+const bigFaceScenes = new Set<string>();
 
 /** o revisor do projeto confere se a pessoa trocada no quadro é a do retrato; sem resposta clara conta como ok */
-async function sameFace(c: ExecContext, frame: string, portrait: string, name: string, dir: string): Promise<{ ok: boolean; why: string }> {
+async function sameFace(c: ExecContext, frame: string, portrait: string, name: string, dir: string, original?: string): Promise<{ ok: boolean; why: string }> {
   try {
     const a = path.join(dir, 'conferir-quadro.png'), b = path.join(dir, 'conferir-retrato' + path.extname(portrait));
     fs.copyFileSync(frame, a); fs.copyFileSync(portrait, b);
+    /* com o quadro do ORIGINAL: pergunta comparativa (parece mais com o retrato novo ou com o ator original?) — o sim/não aprovava o rosto do ator (natal s006) */
+    if (original && fs.existsSync(original)) {
+      const o3 = path.join(dir, 'conferir-original' + path.extname(original)); fs.copyFileSync(original, o3);
+      const ans3 = await askProjectHarness(c, `Image 1 is an edited film frame. Image 2 is the reference photo of ${name}. Image 3 is the ORIGINAL frame before the edit, with another actor in that role. Look at the face of the person in ${name}\'s role in image 1 (same position as in image 3). Is that face the face of image 2 (${name}) or still the face of the actor in image 3? Compare face shape, eyes, nose, mouth, apparent age, hair color and hairstyle. If the face cannot be seen in image 1 (from behind, too small, out of focus), answer "2". Answer ONLY JSON: {"face":"2"|"3","why":"short reason"}`, [a, b, o3], dir);
+      const m3 = /\{[\s\S]*\}/.exec(ans3);
+      const j3 = m3 ? JSON.parse(m3[0]) as { face?: unknown; why?: unknown } : {};
+      return { ok: String(j3.face ?? '2') !== '3', why: String(j3.why ?? '') };
+    }
     const ans = await askProjectHarness(c, `Image 1 is a film frame. Image 2 is the reference photo of ${name}. Find ${name} in image 1 (the person who matches image 2 by role, clothes and position). Is it clearly the SAME person as image 2: same face shape, features, apparent age, hair color and hairstyle? If the face of ${name} cannot be seen in image 1 (seen from behind, too small, out of focus or out of frame), answer same:true. Answer ONLY JSON: {"same":true|false,"why":"short reason"}`, [a, b], dir);
     const m = /\{[\s\S]*\}/.exec(ans);
     const j = m ? JSON.parse(m[0]) as { same?: unknown; why?: unknown } : {};
@@ -2426,7 +2443,7 @@ async function storyboardKeyframe(c: ExecContext, o: ExecutorOptions, orig: stri
   const out = path.join(dir, 'keyframe.png'), meta = path.join(dir, 'keyframe.json');
   const sp = (c.step.params ?? {}) as Record<string, unknown>;
   const sheetSig = refs.pictures.map((p, i) => ({ p, f: refs.files[i] })).filter((x) => (x.p.role === 'location' || x.p.role === 'prop') && x.f && fs.existsSync(x.f)).map((x) => [x.p.name, fs.statSync(x.f!).mtimeMs]);
-  const sig = JSON.stringify({ v: sp['storyboardClean'] !== false ? 7 : 1, sheets: sheetSig, idea: sp['storyboardClean'] !== false ? c.project.idea : undefined, orig: path.basename(orig), cast: cast.map((x) => [x.p.name, path.basename(x.f!), fs.statSync(x.f!).mtimeMs]) });
+  const sig = JSON.stringify({ v: sp['storyboardClean'] !== false ? 9 : 1, sheets: sheetSig, idea: sp['storyboardClean'] !== false ? c.project.idea : undefined, orig: path.basename(orig), cast: cast.map((x) => [x.p.name, path.basename(x.f!), fs.statSync(x.f!).mtimeMs]) });
   try { if (fs.existsSync(out) && fs.readFileSync(meta, 'utf8') === sig) { c.log('storyboard do original: quadro-chave reaproveitado'); return out; } } catch { /* refaz */ }
   const look = (n: string) => refs.identities.find((x) => x.name.trim().toUpperCase() === n.trim().toUpperCase())?.look ?? String((c.project.characters ?? []).find((x) => upper(x.name) === upper(n))?.look ?? '');
   /* quem substitui quem vem do ROTEIRO ("- LOIRA (replaces the red-haired fighter): …"): o revisor casava pela aparência e trocava os papéis (lutadoras s01) */
@@ -2444,6 +2461,13 @@ async function storyboardKeyframe(c: ExecContext, o: ExecutorOptions, orig: stri
   const boxes = parseCastBoxes(ans, cast.length);
   const textBoxes = parseTextBoxes(ans);
   if (!map || !map.some(Boolean)) { c.log(`storyboard do original: o revisor não achou quem trocar no quadro (${ans.replace(/\s+/g, ' ').slice(0, 200)}) — segue com o guia desfocado`); return undefined; }
+  /* ROSTO GRANDE NA ABERTURA (close/plano médio, >25% do quadro): a troca no quadro mantinha o rosto do ator original
+     (natal s006, 5 tentativas). A cena fica SEM quadros de storyboard e o vídeo sai pelo MiniMax H3 Taomate com o retrato
+     do personagem como identidade e o plano original só como guia (aprovado pelo usuário). storyboardBigFaceRef2v: false desliga */
+  if (!sub && sp['storyboardBigFaceRef2v'] !== false && (!c.project.visualStyle || /realis|live|foto|photo|cinem/i.test(String(c.project.visualStyle)))) {
+    const big = cast.findIndex((x, i) => !objects.includes(x as never) && !creatures.includes(x as never) && map[i] && boxes[i] && (boxes[i]![2] - boxes[i]![0]) * (boxes[i]![3] - boxes[i]![1]) >= 0.25 * 1e6);
+    if (big >= 0) { bigFaceScenes.add(`${c.project.id}/${c.scene?.id}`); c.log(`storyboard do original: ${cast[big]!.p.name} aparece grande na abertura — cena sem quadros; o vídeo sai pelo H3 Taomate com o retrato`); return undefined; }
+  }
   /* troca pelo ComfyUI (Qwen Image 2.1 + Viggle) quando o workflow existe; senão Wan2GP */
   const viaComfy = (c.step.params as Record<string, unknown> | undefined)?.['frameSwapEngine'] !== 'wan2gp'
     && fs.existsSync(resolveWorkflowPath(o.workflowsDir, c.settings, String((c.step.params as Record<string, unknown> | undefined)?.['frameSwapWorkflow'] ?? 'qwen-image-21-viggle-swap.json')));
@@ -2467,27 +2491,44 @@ async function storyboardKeyframe(c: ExecContext, o: ExecutorOptions, orig: stri
        original. Alvo pequeno (fera atrás das grades) → troca no recorte ampliado, para o Qwen ver o corpo inteiro. */
     const kf = path.join(dir, `kf-${i + 1}.png`);
     const base = cur;
-    /* ROSTO CONFERIDO: o Qwen às vezes mantém o rosto do ator original (CLARA com a cara da mulher do original, natal s006) e o
-       pi-H3 ia de um rosto ao outro. O revisor compara com o retrato; outra pessoa → refaz com outra semente (até 3 vezes) */
-    const tries = objects.includes(x as never) || sp['storyboardFaceCheck'] === false ? 1 : 3;
+    const isObj = objects.includes(x as never);
+    const dims = await ff.run(c.settings.ffprobe, ['-v', 'error', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', base], c.signal).then((r) => r.stdout.trim().split(',').map(Number));
+    /* PELO RETRATO: edição do Qwen Image 2.1 em que o RETRATO manda no rosto, cabelo e idade e o quadro manda no enquadramento,
+       pose, luz e roupa; só a região do personagem volta ao quadro */
+    const fromPortrait = async (): Promise<string | undefined> => {
+      const got = await comfyQwenEdit(c, o, base, `Image 2 is the reference photo of ${x.p.name}${look(x.p.name) ? ` (${look(x.p.name).slice(0, 220)})` : ''}. Recreate image 1 exactly: the same framing, camera angle, distance, pose, gaze, background, lighting, colors and the same other people. Only ${t} changes: that person becomes ${x.p.name} from image 2, with exactly the face, facial features, apparent age, skin tone, hair color and hairstyle of image 2; nothing of the old person's face or hair remains. Keep the clothing of image 1. Photorealistic film frame, no text.`, kf.replace(/\.png$/, '-retrato.png'), [x.f!]);
+      if (!got) return undefined;
+      return bx && realisticKf ? featherPaste(c, base, got, cropRect(bx, dims[0] || 1280, dims[1] || 720, 0.12), kf, true) : got;
+    };
+    /* ROSTO GRANDE (close/plano médio, >25% do quadro): a troca Viggle mantinha o rosto do ator original e o revisor nem
+       sempre via (natal s006) — o app já começa PELO RETRATO; pequeno → troca no recorte. Depois o revisor compara com o
+       retrato e o original; outro rosto → outra estratégia (recorte, quadro inteiro, retrato), até 3 vezes */
+    const big = !isObj && !!bx && realisticKf && (bx[2] - bx[0]) * (bx[3] - bx[1]) >= 0.25 * 1e6 && sp['storyboardPortraitFirst'] === true; /* desligado por padrão: pelo retrato a CLARA virou outra pessoa e destoou das outras cenas (natal s006, 15/12) */
+    const tries = isObj || sp['storyboardFaceCheck'] === false ? 1 : 3;
+    let usedPortrait = false;
     for (let k = 0; k < tries; k++) {
       swapSeed.set(c, k * 7919);
       try {
-        if (bx && realisticKf) {
+        let done: string | undefined;
+        if (big && k === 0) { done = await fromPortrait().catch((e) => { if (c.signal.aborted) throw e; c.log(`storyboard do original: pelo retrato falhou (${(e as Error).message.slice(0, 120)})`); return undefined; }); if (done) { usedPortrait = true; c.log(`storyboard do original: ${x.p.name} feito a partir do retrato (personagem grande no quadro)`); } }
+        if (!done && bx && realisticKf) {
           const small = (bx[2] - bx[0]) * (bx[3] - bx[1]) < 0.25 * 1e6;
-          /* 2ª tentativa: troca no RECORTE ampliado mesmo com o personagem grande (o Qwen vê o rosto maior) */
-          if (small || k === 1) cur = await cropSwap(c, o, base, x.f!, bx, kf, who);
+          if (small || k === 1) done = await cropSwap(c, o, base, x.f!, bx, kf, who);
           else {
             const full = await qwenSwapFrame(c, o, base, [x.f!], kf.replace(/\.png$/, '-inteiro.png'), who);
-            const dims = await ff.run(c.settings.ffprobe, ['-v', 'error', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', base], c.signal).then((r) => r.stdout.trim().split(',').map(Number));
-            cur = await featherPaste(c, base, full, cropRect(bx, dims[0] || 1280, dims[1] || 720, 0.12), kf, true);
+            done = await featherPaste(c, base, full, cropRect(bx, dims[0] || 1280, dims[1] || 720, 0.12), kf, true);
           }
-        } else cur = bx && !viaComfy ? await cropSwap(c, o, base, x.f!, bx, kf, who) : await qwenSwapFrame(c, o, base, [x.f!], kf, who);
+        } else if (!done) done = bx && !viaComfy ? await cropSwap(c, o, base, x.f!, bx, kf, who) : await qwenSwapFrame(c, o, base, [x.f!], kf, who);
+        cur = done;
       } finally { swapSeed.delete(c); }
-      if (k === tries - 1) break;
-      const same = await sameFace(c, cur, x.f!, x.p.name, dir);
+      if (tries === 1) break;
+      const same = await sameFace(c, cur, x.f!, x.p.name, dir, local);
       if (same.ok) break;
-      c.log(`storyboard do original: o rosto de ${x.p.name} não bateu com o retrato (${same.why.slice(0, 140)}) — refazendo a troca com outra semente (${k + 2}/${tries})`);
+      if (k < tries - 1) { c.log(`storyboard do original: o rosto de ${x.p.name} não bateu com o retrato (${same.why.slice(0, 140)}) — tentando outra vez (${k + 2}/${tries})`); continue; }
+      if (usedPortrait) break;
+      c.log(`storyboard do original: o rosto de ${x.p.name} ainda não bateu (${same.why.slice(0, 140)}) — refazendo o personagem a partir do retrato`);
+      try { const got = await fromPortrait(); if (got) { cur = got; c.log(`storyboard do original: ${x.p.name} refeito a partir do retrato`); } }
+      catch (e) { if (c.signal.aborted) throw e; c.log(`storyboard do original: refazer pelo retrato falhou (${(e as Error).message.slice(0, 140)}) — fica a última troca`); }
     }
     c.log(`storyboard do original: ${x.p.name} no lugar de ${t}`);
   }
