@@ -56,7 +56,7 @@ import { forceCartoon3dImports, framingFixPrompt, framingIssues, storyboardFor, 
 import { freeLibImport, pluginContract, pluginPrompt, pluginsRoot, stageCartoon3d, stageThree, THREE_VERSION } from './plugins';
 import { contractProblem, smallModelBudget } from './contract';
 import { voiceAccepted } from '../shared/voices';
-import { attachmentPath, characterPhoto, musicAttachment, sceneUserMedia, writeMusicLyrics } from './attachments';
+import { attachmentPath, attachmentTranscript, characterPhoto, ensureAttachmentTranscripts, musicAttachment, sceneUserMedia, writeMusicLyrics } from './attachments';
 import { ceilSeconds, fillStarts, lipsyncPrompt, minSpanStarts, productLabel, productRefFiles, productSubjectLines, sceneStartSec } from './ugc-lipsync';
 import { castApiVoice, charactersInScene, injectCastRefs, portraitFile, portraitPrompt, spokenText } from './cast';
 import { addH3Speech, deliveryEnglish, dropRefAudio, h3AudioRef, h3DubRef, h3Language, h3Mode, h3SpokenText, refPadSec, h3SpeechScene, isH3Video, sceneSpeech, speechWindow } from './speech-emotion';
@@ -470,6 +470,25 @@ async function ensureRemixAnalysis(c: ExecContext, h: { cfg: Parameters<typeof r
   c.log(fs.existsSync(md) ? `remix: análise do original gravada em ${rel(md)}` : '⚠ remix: sem análise escrita — seguindo com as medições por janela');
 }
 
+/**
+ * Remix: antes do roteiro, (1) o original TEM de estar transcrito — sem as falas com tempo o roteiro sai quase mudo
+ * (só algumas falas inventadas) e o remix vira outro vídeo; (2) a duração alvo é a do original (o plano segue os
+ * planos medidos do original, então um alvo menor fazia o roteiro ser escrito para outro tamanho).
+ */
+async function ensureRemixSpeechAndLength(c: ExecContext, o: ExecutorOptions): Promise<void> {
+  const ref = (c.project.attachments ?? []).find((a) => a.kind === 'video' && a.use === 'reference' && fs.existsSync(attachmentPath(c.projectDir, a)));
+  if (ref && !attachmentTranscript(c.projectDir, ref)) {
+    c.log('remix: transcrevendo as falas do original (o roteiro precisa delas com os tempos)…');
+    await ensureAttachmentTranscripts({ settings: c.settings, project: c.project, projectDir: c.projectDir, toolsDir: o.toolsDir ?? path.resolve(__dirname, '../../tools'), signal: c.signal, log: c.log });
+    if (!attachmentTranscript(c.projectDir, ref)) throw new Error('remix: não foi possível transcrever as falas do vídeo original — sem elas o roteiro sairia sem diálogos. Verifique o Whisper nas configurações e rode de novo.');
+  }
+  const refDur = Number(c.project.refVideo?.durationSec);
+  if (refDur > 0 && Math.abs((c.project.targetDurationSec || 0) - refDur) > Math.max(1, refDur * 0.03)) {
+    c.log(`remix: duração alvo ${c.project.targetDurationSec || 0}s → ${Math.round(refDur)}s (a do original)`);
+    c.project.targetDurationSec = Math.round(refDur);
+  }
+}
+
 const harnessExec = (o: ExecutorOptions): Executor => async (c) => {
   const stepT0 = Date.now();   // orçamento de tempo das rodadas de revisão (não podem estourar o prazo da etapa)
   /* remix sem o vídeo original medido: para aqui (antes o modelo escrevia "medição ausente" e inventava uma história) */
@@ -488,6 +507,7 @@ const harnessExec = (o: ExecutorOptions): Executor => async (c) => {
   ensureDir(file);
   /* REMIX: análise do original em janelas de 15 s (quadros, luz, movimento, áudio) antes do roteiro/plano de cenas */
   if ((c.step.kind === 'script' || c.step.kind === 'scene_plan') && /remix/i.test(c.project.skillId ?? '') && c.project.refVideo?.file && Number(c.project.refVideo.durationSec) > 0) {
+    await ensureRemixSpeechAndLength(c, o);
     await ensureRemixAnalysis(c, { cfg, model, effort, env: id === 'antigravity' ? agyEnvForProject(c.settings, c.project) : undefined });
   }
   if (c.step.kind === 'free' && isHttpHarness(cfg) && o.renderHtml) {
@@ -2196,7 +2216,7 @@ async function comfyQwenEdit(c: ExecContext, o: ExecutorOptions, frame: string, 
 async function originalOpeningFrame(c: ExecContext): Promise<string | undefined> {
   const p = c.project;
   if (!/remix/i.test(p.skillId ?? '') || !p.refVideo?.file || !(Number(p.refVideo.durationSec) > 0)) return undefined;
-  const i = p.scenes.findIndex((s) => s.id === c.scene.id);
+  const i = c.scene ? p.scenes.findIndex((s) => s.id === c.scene!.id) : -1;
   if (i < 0) return undefined;
   ensureCutTimes(p);
   const t = remixTargets(p.refVideo.edit, Number(p.refVideo.durationSec))[i];
