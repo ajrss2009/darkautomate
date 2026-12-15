@@ -4,7 +4,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { dramaticSfxPlan } from '../main/sfx';
-import { nameCardPlan, viggleSigmas, storyboardCleanPrompt } from '../main/executors';
+import { nameCardPlan, viggleSigmas, storyboardCleanPrompt, parseRemakeSet } from '../main/executors';
 import { withDramaExtras, withMusicStep } from '../main/engine';
 import { nameCardFilters } from '../main/ffmpeg';
 import { BUILTIN_SKILLS as SKILLS } from '../main/skills-builtin';
@@ -527,4 +527,28 @@ console.log('drama-extras tests: OK');
   assert.match(p, /Keep every character exactly/); assert.match(p, /camera angle, framing/);
   assert.doesNotMatch(storyboardCleanPrompt(''), /different room/);
   console.log('ok   storyboard: limpeza de textos e ambiente novo');
+}
+
+/* força da mudança de ambiente vem do pedido do projeto */
+{
+  const forte = storyboardCleanPrompt({ strength: 'strong', set: 'a Japanese tatami room with paper screens.' });
+  assert.match(forte, /Completely redesign/); assert.match(forte, /tatami/); assert.match(forte, /Every wall, piece of furniture, object, floor and window changes color, material and style/); assert.match(forte, /nothing of the old room stays/);
+  assert.doesNotMatch(forte, /Keep the main furniture in the same place/);
+  const nada = storyboardCleanPrompt({ strength: 'none', set: '' });
+  assert.match(nada, /watermark/); assert.match(nada, /Keep the room as it is/); assert.doesNotMatch(nada, /redesign|different room/);
+  assert.deepEqual(parseRemakeSet('ok: {"strength":"strong","set":"sage green walls, white desk with steel legs"}'), { strength: 'strong', set: 'sage green walls, white desk with steel legs' });
+  assert.equal(parseRemakeSet('{"strength":"none","set":""}')?.strength, 'none');
+  assert.equal(parseRemakeSet('{"strength":"weird","set":"a cozy attic room with brick walls"}')?.strength, 'light');
+  assert.equal(parseRemakeSet('curto'), undefined);
+  console.log('ok   storyboard: força do ambiente pelo pedido do projeto');
+}
+
+/* vídeo do remake segue a sala nova: cenário antigo fora das ações e "becomes" vira descrição */
+{
+  const { scrubOldSet, remakeSettingFrom } = require('../main/executors') as typeof import('../main/executors');
+  const s = scrubOldSet([{ action: 'GATO FRAJOLA sits behind the warm brown wooden desk (#6c533a) near warm taupe-greige walls' }]);
+  assert.equal(s[0]!.action, 'GATO FRAJOLA sits behind the desk near walls');
+  assert.equal(remakeSettingFrom({ strength: 'strong', set: 'the walls become slate-blue brick, the desk becomes white lacquer' }), 'The room: the walls are slate-blue brick, the desk is white lacquer');
+  assert.equal(remakeSettingFrom({ strength: 'none', set: 'x'.repeat(30) }), undefined);
+  console.log('ok   storyboard: vídeo segue a sala nova');
 }

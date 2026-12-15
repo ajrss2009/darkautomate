@@ -1373,8 +1373,9 @@ const comfyExec = (o: ExecutorOptions): Executor => async (c) => {
       const sc = Math.sqrt(0.6e6 / (w0 * h0)), r32 = (n: number) => Math.max(256, Math.round((n * sc) / 32) * 32);
       const W = r32(w0), H = r32(h0);
       const sp = (c.step.params ?? {}) as Record<string, unknown>;
-      const prompt0 = buildRef2vPrompt({ durationSec: Number(vars['seconds']) || c.scene.durationSec || 5, shots: c.scene.shots, style: storyStyle(c.project, { video: true }),
-        setting: c.scene.setting, soundscape: c.scene.soundscape, music: 'N/A', language: c.project.language, pictures: [] } as never);
+      const prompt0 = buildRef2vPrompt({ durationSec: Number(vars['seconds']) || c.scene.durationSec || 5, style: storyStyle(c.project, { video: true }),
+        setting: remakeSetting(c.projectDir) ?? c.scene.setting, shots: remakeSetting(c.projectDir) ? scrubOldSet(c.scene.shots) : c.scene.shots,
+        soundscape: c.scene.soundscape, music: 'N/A', language: c.project.language, pictures: [] } as never);
       const prompt = prompt0.replace('integrated_multimodal_description:', 'integrated_multimodal_description: The video starts exactly on the given first frame: the same framing, camera angle, distance, character positions and set; every character keeps exactly the look it has in that frame. The room, furniture and decor stay exactly as in that frame for the whole video (ignore any other set description). No captions, subtitles, watermarks, logos or written text anywhere.');
       g2['7']!.inputs['image'] = await client.upload(sbKeyframe);
       g2['10']!.inputs['value'] = Number(vars['seconds']) || c.scene.durationSec || 5;
@@ -2068,26 +2069,75 @@ async function cropSwap(c: ExecContext, o: ExecutorOptions, frame: string, ref: 
 }
 /** Quadro-chave do STORYBOARD DO ORIGINAL: o quadro do plano original com cada personagem novo no lugar do correspondente
  *  (o revisor diz quem é quem; Qwen Image Swap em sequência). Fica em storyboard/keyframe.png (reaproveitado se nada mudou). */
-/** instrução de edição do quadro-chave: tira textos/marcas e aplica o ambiente novo, sem mexer nos personagens nem na câmera */
-export function storyboardCleanPrompt(setChange: string): string {
-  return 'Edit <image1>: remove every caption, subtitle, watermark, logo and written text and paint the image behind them; no text anywhere. '
-    + (setChange.trim() ? `Change the setting to a different room: ${setChange.trim().replace(/\s+/g, ' ')} ` : '')
-    + 'Keep every character exactly as they are (same look, pose, expression and position), keep what they hold, keep the main furniture in the same place, keep the camera angle, framing and composition.';
+export type SetStrength = 'strong' | 'light' | 'none';
+export interface RemakeSet { strength: SetStrength; set: string }
+
+/** instrução de edição do quadro-chave: tira textos/marcas e aplica o ambiente novo na força pedida, sem mexer nos personagens nem na câmera */
+export function storyboardCleanPrompt(s: RemakeSet | string): string {
+  const r: RemakeSet = typeof s === 'string' ? { strength: s.trim() ? 'light' : 'none', set: s } : s;
+  const set = r.set.trim().replace(/\s+/g, ' ');
+  const head = 'Edit <image1>: remove every caption, subtitle, watermark, logo and written text and paint the image behind them; no text anywhere. ';
+  const keepCast = 'Keep every character exactly as they are (same look, pose, expression and position) and keep what they hold; keep the camera angle, framing and composition.';
+  if (r.strength === 'none' || !set) return head + keepCast + ' Keep the room as it is.';
+  if (r.strength === 'strong') return head + `Completely redesign the setting into a clearly different place: ${set} `
+    + 'Every wall, piece of furniture, object, floor and window changes color, material and style to match this new setting; nothing of the old room stays (furniture may only keep its rough position so the action still works). ' + keepCast;
+  return head + `Change the setting to a different room: ${set} ` + keepCast + ' Keep the main furniture in the same place.';
 }
 
-/** ambiente novo do remake (o mesmo em todas as cenas): params.storyboardSetChange, ou escrito UMA vez pelo harness do projeto e guardado em reference/set-change.txt */
-async function remakeSetChange(c: ExecContext, frame: string): Promise<string> {
-  const given = String((c.step.params as Record<string, unknown> | undefined)?.['storyboardSetChange'] ?? '').trim();
-  if (given) return given;
-  const file = path.join(c.projectDir, 'reference', 'set-change.txt');
-  try { const s = fs.readFileSync(file, 'utf8').trim(); if (s) return s; } catch { /* escreve */ }
-  const ans = await askProjectHarness(c, 'Image 1 is a frame from the ORIGINAL video. To avoid copying it, the remake must happen in a clearly different setting of the same kind of place, with the same layout so the action still works. '
-    + 'Describe that new setting as concrete visual changes (wall color and decor, furniture colors and styles, decor objects, floor, window), in ONE English paragraph of at most 70 words, no people or animals. Answer ONLY the paragraph.', [frame], path.dirname(frame));
-  const s = ans.replace(/^[\s"\'`]+|[\s"\'`]+$/g, '').replace(/\s+/g, ' ').slice(0, 600);
-  if (s.length < 20) throw new Error('o harness não descreveu o ambiente novo');
-  fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, s);
-  return s;
+/** sala nova do remake para o prompt do vídeo ("the desk becomes X" → "the desk is X"); undefined = sem mudança de ambiente */
+export function remakeSettingFrom(j: { strength?: string; set?: string } | undefined): string | undefined {
+  if (!j || j.strength === 'none' || !j.set || j.set.trim().length < 20) return undefined;
+  return 'The room: ' + j.set.trim().replace(/\b(become|becomes|turn into|turns into|is replaced by|are replaced by)\b/gi, (m) => /^(become|turn into|are replaced by)$/i.test(m) ? 'are' : 'is');
 }
+function remakeSetting(projectDir: string): string | undefined {
+  try { return remakeSettingFrom(JSON.parse(fs.readFileSync(path.join(projectDir, 'reference', 'set-change.json'), 'utf8'))); } catch { return undefined; }
+}
+/** tira das ações da cena os materiais/cores do cenário ORIGINAL (o vídeo segue o texto e voltava para a sala antiga) */
+export function scrubOldSet<T>(shots: T): T {
+  const clean = (s: string) => s.replace(/\s*\(#[0-9a-f]{3,8}(,\s*#[0-9a-f]{3,8})*\)/gi, '')
+    .replace(/\b(warm |dark |light |rich )?(brown |honey |tan )?(wooden|wood|oak|walnut|mahogany|pine)\s+(?=(desk|table|floor|shelf|chair|cabinet)s?\b)/gi, '')
+    .replace(/\b(warm |soft )?(taupe-greige|taupe|greige|beige)\s+(?=walls?\b)/gi, '').replace(/ {2,}/g, ' ');
+  return JSON.parse(JSON.stringify(shots ?? null), (_k, v) => typeof v === 'string' ? clean(v) : v) as T;
+}
+
+/** lê a resposta do harness: {"strength":"strong|light|none","set":"..."} (aceita texto solto como "light") */
+export function parseRemakeSet(ans: string): RemakeSet | undefined {
+  const m = /\{[\s\S]*\}/.exec(ans);
+  if (m) {
+    try {
+      const j = JSON.parse(m[0]) as { strength?: string; set?: string };
+      const strength: SetStrength = j.strength === 'strong' || j.strength === 'none' ? j.strength : 'light';
+      const set = String(j.set ?? '').replace(/\s+/g, ' ').trim().slice(0, 700);
+      if (strength === 'none' || set.length >= 20) return { strength, set };
+    } catch { /* texto solto */ }
+  }
+  const t = ans.replace(/^[\s"'`]+|[\s"'`]+$/g, '').replace(/\s+/g, ' ').slice(0, 700);
+  return t.length >= 20 && !t.startsWith('{') ? { strength: 'light', set: t } : undefined;
+}
+
+/** ambiente novo do remake (o mesmo em todas as cenas), na força que o PEDIDO do projeto indica:
+ *  params.storyboardSetChange/storyboardSetStrength, ou escrito UMA vez pelo harness do projeto a partir do pedido inicial
+ *  (reference/set-change.json; refeito se o pedido mudar) */
+async function remakeSetChange(c: ExecContext, frame: string): Promise<RemakeSet> {
+  const prm = (c.step.params ?? {}) as Record<string, unknown>;
+  const given = String(prm['storyboardSetChange'] ?? '').trim();
+  const forced = ['strong', 'light', 'none'].includes(String(prm['storyboardSetStrength'])) ? String(prm['storyboardSetStrength']) as SetStrength : undefined;
+  if (given) return { strength: forced ?? 'strong', set: given };
+  const idea = String(c.project.idea ?? '').trim();
+  const file = path.join(c.projectDir, 'reference', 'set-change.json');
+  try { const j = JSON.parse(fs.readFileSync(file, 'utf8')) as RemakeSet & { idea?: string }; if (j.idea === idea && j.strength) return { strength: forced ?? j.strength, set: j.set ?? '' }; } catch { /* escreve */ }
+  const ans = await askProjectHarness(c, 'Image 1 is a frame from the ORIGINAL video that is being remade. The user\'s request for the remake:\n"""' + idea.slice(0, 1200) + '"""\n'
+    + 'Decide how much the setting must change, from the request: "strong" if it asks to change/swap/redesign the environment, setting, place or scenery, or names a different place or style (then the new setting follows that); '
+    + '"none" if it asks to keep the same setting; otherwise "light" (a clearly different room of the same kind, to avoid copying). '
+    + 'For "strong", every element must CONTRAST with image 1: a different color family AND a different material for the walls, desk/table, chair/seat, floor and decor (e.g. wood becomes white lacquer, painted metal or glass; plain beige walls become brick, tiles or a bold color), plus a different kind of window and lamp. '
+    + 'Then describe the new setting as concrete CHANGES to image 1, one per element, e.g. "the walls become ..., the desk becomes ..., the chair becomes ..., the floor becomes ..., the plant becomes ..., the window becomes ..." (colors, materials, styles), keeping the same kind of layout so the action still works, at most 80 words, no people or animals. '
+    + 'Answer ONLY JSON: {"strength":"strong|light|none","set":"..."}', [frame], path.dirname(frame));
+  const r = parseRemakeSet(ans);
+  if (!r) throw new Error(`o harness não descreveu o ambiente novo (${ans.replace(/\s+/g, ' ').slice(0, 120)})`);
+  fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, JSON.stringify({ idea, ...r }, null, 1));
+  return { strength: forced ?? r.strength, set: r.set };
+}
+
 
 /** edição por instrução no ComfyUI (Qwen Image 2.1, workflows/qwen-image-21-edit.json); undefined = ComfyUI/workflow indisponível */
 async function comfyQwenEdit(c: ExecContext, o: ExecutorOptions, frame: string, prompt: string, dest: string): Promise<string | undefined> {
@@ -2115,7 +2165,7 @@ async function storyboardKeyframe(c: ExecContext, o: ExecutorOptions, orig: stri
   const dir = path.join(c.sceneDir!, 'storyboard'); fs.mkdirSync(dir, { recursive: true });
   const out = path.join(dir, 'keyframe.png'), meta = path.join(dir, 'keyframe.json');
   const sp = (c.step.params ?? {}) as Record<string, unknown>;
-  const sig = JSON.stringify({ v: sp['storyboardClean'] !== false ? 2 : 1, orig: path.basename(orig), cast: cast.map((x) => [x.p.name, path.basename(x.f!), fs.statSync(x.f!).mtimeMs]) });
+  const sig = JSON.stringify({ v: sp['storyboardClean'] !== false ? 3 : 1, idea: sp['storyboardClean'] !== false ? c.project.idea : undefined, orig: path.basename(orig), cast: cast.map((x) => [x.p.name, path.basename(x.f!), fs.statSync(x.f!).mtimeMs]) });
   try { if (fs.existsSync(out) && fs.readFileSync(meta, 'utf8') === sig) { c.log('storyboard do original: quadro-chave reaproveitado'); return out; } } catch { /* refaz */ }
   const look = (n: string) => refs.identities.find((x) => x.name.trim().toUpperCase() === n.trim().toUpperCase())?.look ?? '';
   const prompt = `Image 1 is a frame of the ORIGINAL video. The NEW cast:\n${cast.map((x, i) => `${i + 1}. ${x.p.name}: ${look(x.p.name).slice(0, 220)}`).join('\n')}\n`
@@ -2153,7 +2203,7 @@ async function storyboardKeyframe(c: ExecContext, o: ExecutorOptions, orig: stri
     try {
       const set = await remakeSetChange(c, local);
       const ed = await comfyQwenEdit(c, o, cur, storyboardCleanPrompt(set), path.join(dir, 'kf-limpo.png'));
-      if (ed) { cur = ed; c.log(`storyboard do original: legendas/marcas removidas e ambiente mudado (${set.slice(0, 90)}…)`); }
+      if (ed) { cur = ed; c.log(`storyboard do original: legendas/marcas removidas, ambiente ${set.strength === 'strong' ? 'redesenhado (forte, pelo pedido do projeto)' : set.strength === 'none' ? 'mantido (pedido do projeto)' : 'mudado (leve)'}: ${set.set.slice(0, 90)}…`); }
     } catch (e) { if (c.signal.aborted) throw e; c.log(`storyboard do original: limpeza/ambiente falhou (${(e as Error).message.slice(0, 160)}) — segue com o quadro trocado`); }
   }
   fs.copyFileSync(cur, out); fs.writeFileSync(meta, sig);
@@ -3523,7 +3573,8 @@ async function qwenSwapFrame(c: ExecContext, o: ExecutorOptions, frame: string, 
   /* resolução do quadro (~1 MP, múltiplo de 16) */
   const dims = await ff.run(c.settings.ffprobe, ['-v', 'error', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', frame], c.signal).then((r) => r.stdout.trim().split(',').map(Number)).catch(() => [1080, 1920]);
   const sz = fitArea(dims[0] || 1080, dims[1] || 1920, 1, 16);
-  const swapPrompt = `Replace ${replaced} in image 1 with the character from image 2 (its exact fur or skin color, pattern, eyes and accessories come ONLY from image 2, even if the old one looks similar), with the same facial expression and gaze as ${replaced}. Keep everything else exactly as in image 1: the pose, framing, background, other characters, art style and lighting.${noCaptions ? ' Remove the caption/subtitle words written over image 1 and paint the image behind them; no text anywhere.' : ''}`;
+  const newDesc = subject.replace(/\s*It replaces?[^.]*\.?\s*$/i, '').trim().slice(0, 400);
+  const swapPrompt = `${newDesc ? `New character (image 2): ${newDesc}${/[.!]$/.test(newDesc) ? '' : '.'} ` : ''}Replace ${replaced} in image 1 with the character from image 2 (its exact fur or skin color, pattern, markings and eyes come ONLY from image 2, even if the old one looks similar), with the same facial expression and gaze as ${replaced}. Keep the clothing and accessories ${replaced} wears in image 1 (headphones, glasses, hats, collars, clothes) on the new character, unless the new character description says it never wears them. Keep everything else exactly as in image 1: the pose, framing, background, other characters, art style and lighting.${noCaptions ? ' Remove the caption/subtitle words written over image 1 and paint the image behind them; no text anywhere.' : ''}`;
   const dest = path.isAbsolute(destName) ? destName : path.join(c.outDir, destName);
   /* ComfyUI primeiro (Qwen Image 2.1 + LoRA Viggle, nativo): sem disputar RAM com o H3 no Wan2GP; Wan2GP fica de reserva */
   try { const got = await comfyQwenSwap(c, o, frame, sheet, swapPrompt, dest); if (got) return got; }
