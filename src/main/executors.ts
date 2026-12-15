@@ -1156,7 +1156,8 @@ const comfyExec = (o: ExecutorOptions): Executor => async (c) => {
   if (c.step.kind === 'video' && c.scene?.shots?.length && side.ref2vFull) {
     const rnode = Object.entries(graph as Record<string, { class_type?: string; inputs?: Record<string, unknown> }>).find(([, n]) => n?.class_type === 'MiniMaxH3ReferenceToVideo');
     if (rnode) {
-      const refs = ref2vPictures(c.settings, c.project, c.projectDir, c.scene, { direct: !!(c.step.params as Record<string, unknown> | undefined)?.['refsDirect'] });
+      /* clone (refVideo): cenário e objetos vêm do <Video 1> — a foto do cenário puxava a cena para outro lugar/enquadramento (gatos-sapecas-clone s01) */
+      const refs = ref2vPictures(c.settings, c.project, c.projectDir, c.scene, { direct: !!(c.step.params as Record<string, unknown> | undefined)?.['refsDirect'] || !!(c.step.params as Record<string, unknown> | undefined)?.['refVideo'] });
       /* CHARACTER SWAP (LoRA h3_character_swap): só o retrato do personagem novo entra, como <Picture 1> */
       /* Character Swap (LoRA) troca UMA pessoa: pedido com dois ou mais trocados (SAI 1/SAI 2) vai pelo vídeo-para-vídeo com as trocas em sequência */
       const swapPairs = (() => { try { return cloneSwapPairs(fs.readFileSync(path.join(c.projectDir, 'script.md'), 'utf8')).length; } catch { return 0; } })();
@@ -1296,7 +1297,13 @@ const comfyExec = (o: ExecutorOptions): Executor => async (c) => {
       }
       if (v2vClip) {
         const gv = graph as Record<string, unknown>;
-        gv['990'] = { class_type: 'VHS_LoadVideoPath', inputs: { video: v2vClip, force_rate: 24, custom_width: Number(vars['width']) || 0, custom_height: Number(vars['height']) || 0, frame_load_cap: 0, skip_first_frames: 0, select_every_nth: 1 } };
+        /* trecho do original LEVE: 24 fps na resolução de saída levava o H3 local a mais de 40 min por cena (gatos-sapecas-clone, s01 interrompida 2x).
+           Câmera, cortes e movimento cabem em 12 fps e metade do tamanho; params refVideoFps / refVideoScale mudam isso. */
+        const vp = (c.step.params ?? {}) as Record<string, unknown>;
+        const rfps = Math.max(6, Math.min(24, Number(vp['refVideoFps']) || 12)), rsc = Math.max(0.25, Math.min(1, Number(vp['refVideoScale']) || 0.5));
+        const r16 = (n: number) => Math.max(16, Math.round((n * rsc) / 16) * 16);
+        gv['990'] = { class_type: 'VHS_LoadVideoPath', inputs: { video: v2vClip, force_rate: rfps, custom_width: Number(vars['width']) ? r16(Number(vars['width'])) : 0, custom_height: Number(vars['height']) ? r16(Number(vars['height'])) : 0, frame_load_cap: 0, skip_first_frames: 0, select_every_nth: 1 } };
+        c.log(`vídeo-para-vídeo: <Video 1> leve (${rfps} fps, ${Math.round(rsc * 100)}% do tamanho)`);
         inputs['ref_videos.ref_video_1'] = ['990', 0];
         inputs['ref_video_audios.ref_video_audio_1'] = ['990', 2];
       }
@@ -1344,7 +1351,8 @@ const comfyExec = (o: ExecutorOptions): Executor => async (c) => {
   if (c.step.kind === 'narration') await trimNarration(c, finalDest);
   if (h3Talk && !dubAudio) await keepVideoSpeech(c, finalDest, o.toolsDir ?? path.resolve(__dirname, '../../tools'));
   /* ref2v com fala: confere a fala transcrita × roteiro; muda, cortada ou a mais → nova tomada com semente +1, +2 (fica a melhor) */
-  if (ref2vDone && c.scene?.narration?.trim() && c.sceneDir) {
+  /* clone (refVideo): o som é o do ORIGINAL — não há fala do roteiro a conferir (a narração do roteiro gerava tomadas à toa) */
+  if (ref2vDone && c.scene?.narration?.trim() && c.sceneDir && !(c.step.params as Record<string, unknown> | undefined)?.['refVideo']) {
     const tools = o.toolsDir ?? path.resolve(__dirname, '../../tools');
     await keepVideoSpeech(c, finalDest, tools);
     const heard = () => { try { return String(JSON.parse(fs.readFileSync(wordsPath(c.sceneDir!), 'utf8')).text ?? ''); } catch { return undefined; } };
