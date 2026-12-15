@@ -342,7 +342,7 @@ export function buildRef2vPrompt(spec: H3SceneSpec): string {
       else if (s.offscreen || far) bits.push(`${who} says in an off-screen voiceover ${said} while the on-screen character's lips remain closed.`);
       else {
         /* o olhar DENTRO da fala: só a regra separada não bastava — a RUIVA falava encarando a lente (lutadoras s01) */
-        const poi = !talksToLens ? gazeTarget(s.action ?? '', s.speaker) ?? castNames.find((n) => n !== s.speaker!.trim().toUpperCase() && new RegExp(`(?<![\\p{L}\\p{N}_])${esc(n)}(?![\\p{L}\\p{N}_])`, 'iu').test(s.action ?? '')) : undefined;
+        const poi = !talksToLens ? gazeTarget(s.action ?? '', s.speaker) ?? pics.filter((p) => p.role === 'character').map((p) => p.name.trim().toUpperCase()).find((n) => n !== s.speaker!.trim().toUpperCase() && new RegExp(`(?<![\\p{L}\\p{N}_])${esc(n)}(?![\\p{L}\\p{N}_])`, 'iu').test(s.action ?? '')) : undefined;
         bits.push(`${who}${poi ? ` looking at ${poi}, not at the camera,` : ''} says ${said} Only ${s.speaker} moves the lips, everyone else stays silent.`);
       }
     }

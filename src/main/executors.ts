@@ -1519,7 +1519,7 @@ const comfyExec = (o: ExecutorOptions): Executor => async (c) => {
       const ask = async (prompt: string, images: string[]) => (await runHarness(hq.cfg, { cwd: qaDir, prompt, model: hq.model, effort: (qaBind.effort ?? hq.cfg.effort) as never, signal: c.signal, timeoutSec: 600,
         env: hq.id === 'antigravity' ? agyEnvForProject(c.settings, c.project) : undefined, images, tools: isHttpHarness(hq.cfg) ? undefined : { roots: [qaDir], allowShell: false } })).stdout;
       c.log(`revisor: ${hq.id}${hq.model ? '/' + hq.model : ''} (harness do projeto)`);
-      return judgeClipWith(ask, sheet, frames, cast, c.log, `${hq.id}${hq.model ? '/' + hq.model : ''}`, { extrasOk: fs.existsSync(path.join(c.sceneDir, 'storyboard', 'keyframe.png')) });
+      return judgeClipWith(ask, sheet, frames, cast, c.log, `${hq.id}${hq.model ? '/' + hq.model : ''}`, { extrasOk: !!c.sceneDir && fs.existsSync(path.join(c.sceneDir, 'storyboard', 'keyframe.png')) });
     };
     let qa = await review(finalDest, 't1');
     if (qa) c.log(`Revisão visual ${c.scene.id}: ${qa.why}${qa.people.length ? ` (pessoas por quadro: ${qa.people.join('/')})` : ''}`);
