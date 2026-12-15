@@ -2085,6 +2085,23 @@ export function parseCastBoxes(out: string, n: number): Array<[number, number, n
   } catch { /* sem caixas */ }
   return r;
 }
+/** Caixas [x0,y0,x1,y1] (0–1000) de textos/marcas d'água ("text" na resposta do revisor). Função pura. */
+export function parseTextBoxes(out: string): Array<[number, number, number, number]> {
+  const m = /\{[\s\S]*\}/.exec(out);
+  if (!m) return [];
+  try {
+    const t = (JSON.parse(m[0]) as { text?: unknown }).text;
+    return (Array.isArray(t) ? t : []).map((b) => (Array.isArray(b) ? b.map(Number) : []))
+      .filter((b) => b.length === 4 && b.every((v) => Number.isFinite(v) && v >= 0 && v <= 1000) && b[2]! > b[0]! && b[3]! > b[1]!) as Array<[number, number, number, number]>;
+  } catch { return []; }
+}
+/** Caixa (0–1000) de um texto → retângulo do delogo (folga pequena, sempre 1 px dentro da imagem). Função pura. */
+export function delogoRect(box: [number, number, number, number], W: number, H: number, pad = 0.15): { x: number; y: number; w: number; h: number } | undefined {
+  const bw = (box[2] - box[0]) / 1000 * W, bh = (box[3] - box[1]) / 1000 * H;
+  const x0 = Math.max(1, Math.floor(box[0] / 1000 * W - bw * pad)), y0 = Math.max(1, Math.floor(box[1] / 1000 * H - bh * pad));
+  const x1 = Math.min(W - 2, Math.ceil(box[2] / 1000 * W + bw * pad)), y1 = Math.min(H - 2, Math.ceil(box[3] / 1000 * H + bh * pad));
+  return x1 - x0 >= 4 && y1 - y0 >= 4 ? { x: x0, y: y0, w: x1 - x0, h: y1 - y0 } : undefined;
+}
 /** Recorte com folga em volta da caixa (0–1000) → retângulo em pixels dentro da imagem. Função pura. */
 export function cropRect(box: [number, number, number, number], W: number, H: number, pad = 0.35): { x: number; y: number; w: number; h: number } {
   const bw = (box[2] - box[0]) / 1000 * W, bh = (box[3] - box[1]) / 1000 * H;
@@ -2244,7 +2261,7 @@ async function storyboardKeyframe(c: ExecContext, o: ExecutorOptions, orig: stri
   const out = path.join(dir, 'keyframe.png'), meta = path.join(dir, 'keyframe.json');
   const sp = (c.step.params ?? {}) as Record<string, unknown>;
   const sheetSig = refs.pictures.map((p, i) => ({ p, f: refs.files[i] })).filter((x) => (x.p.role === 'location' || x.p.role === 'prop') && x.f && fs.existsSync(x.f)).map((x) => [x.p.name, fs.statSync(x.f!).mtimeMs]);
-  const sig = JSON.stringify({ v: sp['storyboardClean'] !== false ? 4 : 1, sheets: sheetSig, idea: sp['storyboardClean'] !== false ? c.project.idea : undefined, orig: path.basename(orig), cast: cast.map((x) => [x.p.name, path.basename(x.f!), fs.statSync(x.f!).mtimeMs]) });
+  const sig = JSON.stringify({ v: sp['storyboardClean'] !== false ? 5 : 1, sheets: sheetSig, idea: sp['storyboardClean'] !== false ? c.project.idea : undefined, orig: path.basename(orig), cast: cast.map((x) => [x.p.name, path.basename(x.f!), fs.statSync(x.f!).mtimeMs]) });
   try { if (fs.existsSync(out) && fs.readFileSync(meta, 'utf8') === sig) { c.log('storyboard do original: quadro-chave reaproveitado'); return out; } } catch { /* refaz */ }
   const look = (n: string) => refs.identities.find((x) => x.name.trim().toUpperCase() === n.trim().toUpperCase())?.look ?? '';
   /* quem substitui quem vem do ROTEIRO ("- LOIRA (replaces the red-haired fighter): …"): o revisor casava pela aparência e trocava os papéis (lutadoras s01) */
@@ -2253,12 +2270,14 @@ async function storyboardKeyframe(c: ExecContext, o: ExecutorOptions, orig: stri
   const prompt = `Image 1 is a frame of the ORIGINAL video. The NEW cast:\n${cast.map((x, i) => `${i + 1}. ${x.p.name}${roles.get(x.p.name.trim().toUpperCase()) ? ` — REPLACES ${roles.get(x.p.name.trim().toUpperCase())} (this role mapping is mandatory; find that original character in image 1 even if the new look is different)` : ''}: ${look(x.p.name).slice(0, 220)}`).join('\n')}\n`
     + 'For each new cast member, say which character VISIBLE in image 1 they replace, as a short phrase with species/kind, color and position (e.g. "the orange tabby cat on the left"), or null if none fits. Match by role and look; each visible character at most once.\n'
     + 'Also give each target\'s bounding box in image 1 as [x0,y0,x1,y1] on a 0-1000 scale.\n'
-    + 'Answer ONLY JSON: {"map":[{"n":1,"target":"...","box":[x0,y0,x1,y1]}]}';
+    + 'Also list in "text" the box of EVERY caption, subtitle, watermark, channel logo or written text visible in image 1 (same 0-1000 scale; [] if none).\n'
+    + 'Answer ONLY JSON: {"map":[{"n":1,"target":"...","box":[x0,y0,x1,y1]}],"text":[[x0,y0,x1,y1]]}';
   /* a imagem vai DENTRO da pasta do revisor (o harness só lê o que está nas raízes dele) */
   const local = path.join(dir, 'original' + path.extname(orig)); fs.copyFileSync(orig, local);
   const ans = await askProjectHarness(c, prompt, [local], dir);
   const map = parseCastMap(ans, cast.length);
   const boxes = parseCastBoxes(ans, cast.length);
+  const textBoxes = parseTextBoxes(ans);
   if (!map || !map.some(Boolean)) { c.log(`storyboard do original: o revisor não achou quem trocar no quadro (${ans.replace(/\s+/g, ' ').slice(0, 200)}) — segue com o guia desfocado`); return undefined; }
   /* troca pelo ComfyUI (Qwen Image 2.1 + Viggle) quando o workflow existe; senão Wan2GP */
   const viaComfy = (c.step.params as Record<string, unknown> | undefined)?.['frameSwapEngine'] !== 'wan2gp'
@@ -2281,7 +2300,26 @@ async function storyboardKeyframe(c: ExecContext, o: ExecutorOptions, orig: stri
     c.log(`storyboard do original: ${x.p.name} no lugar de ${t}`);
   }
   /* anti-plágio: sem legendas/marcas d'água e com o ambiente redesenhado (o MESMO para todas as cenas), personagens e enquadramento intactos */
-  if (sp['storyboardClean'] !== false) {
+  /* LIVE-ACTION: a edição do quadro INTEIRO pelo Qwen 2.1 deixava a imagem com cara de HDR/desenho (contorno artificial,
+     nitidez exagerada, luz clareada — moeda s002, 15/12). Aqui a troca fica como está e só as caixas de texto/marca
+     d'água recebem a versão limpa (o resto do quadro não é tocado). */
+  const realistic = !c.project.visualStyle || /realis|live|foto|photo|cinem/i.test(String(c.project.visualStyle));
+  if (sp['storyboardClean'] !== false && realistic && sp['storyboardCleanFull'] !== true) {
+    if (textBoxes.length) try {
+      /* delogo do ffmpeg: preenche a caixa com os pixels em volta — sem IA, sem mudar luz nem deslocar o quadro
+         (o remendo pelo Qwen saía mais claro e desalinhado) */
+      const dims = await ff.run(c.settings.ffprobe, ['-v', 'error', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', cur], c.signal).then((r) => r.stdout.trim().split(',').map(Number));
+      const W = dims[0] || 1280, H = dims[1] || 720;
+      const vf = textBoxes.map((bx) => delogoRect(bx, W, H)).filter(Boolean).map((r) => `delogo=x=${r!.x}:y=${r!.y}:w=${r!.w}:h=${r!.h}`).join(',');
+      if (vf) {
+        const dest = path.join(dir, 'kf-sem-texto.png');
+        await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-i', cur, '-vf', vf, '-frames:v', '1', dest], c.signal);
+        cur = dest;
+        c.log(`storyboard do original: ${textBoxes.length} texto(s)/marca(s) apagado(s) só no lugar delas; o resto do quadro é a troca, sem reprocessar (live-action)`);
+      }
+    } catch (e) { if (c.signal.aborted) throw e; c.log(`storyboard do original: remoção do texto falhou (${(e as Error).message.slice(0, 160)}) — segue com o quadro trocado`); }
+    else c.log('storyboard do original: sem texto no quadro — fica a troca como está (live-action, sem reprocessar)');
+  } else if (sp['storyboardClean'] !== false) {
     try {
       const set = await remakeSetChange(c, local);
       const pick = (role: string) => refs.pictures.map((p, i) => ({ p, f: refs.files[i] })).filter((x) => x.p.role === role && x.f && fs.existsSync(x.f));

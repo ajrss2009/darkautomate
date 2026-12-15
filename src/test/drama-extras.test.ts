@@ -4,7 +4,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { dramaticSfxPlan } from '../main/sfx';
-import { nameCardPlan, viggleSigmas, storyboardCleanPrompt, parseRemakeSet } from '../main/executors';
+import { nameCardPlan, viggleSigmas, storyboardCleanPrompt, parseRemakeSet, parseTextBoxes, delogoRect } from '../main/executors';
 import { withDramaExtras, withMusicStep } from '../main/engine';
 import { nameCardFilters } from '../main/ffmpeg';
 import { BUILTIN_SKILLS as SKILLS } from '../main/skills-builtin';
@@ -608,4 +608,14 @@ console.log('drama-extras tests: OK');
   const src = require('fs').readFileSync(require('path').join(__dirname, '..', '..', 'src', 'main', 'h3-ref2v.ts'), 'utf8') as string;
   assert.match(src, /looking at \$\{poi\}, not at the camera,/);
   console.log('ok   olhar: dentro da fala');
+}
+{
+  assert.deepEqual(parseTextBoxes('ok {"map":[{"n":1,"target":"x","box":[1,2,3,4]}],"text":[[820,900,990,960],[5,5,2,2]]}'), [[820, 900, 990, 960]]);
+  assert.deepEqual(parseTextBoxes('{"map":[]}'), []);
+  console.log('ok   caixas de texto/marca d\'água');
+}
+{
+  assert.deepEqual(delogoRect([820, 900, 1000, 1000], 1280, 720), { x: 1015, y: 637, w: 263, h: 81 });
+  assert.equal(delogoRect([500, 500, 501, 501], 1280, 720), undefined);
+  console.log('ok   delogo dentro da imagem');
 }
