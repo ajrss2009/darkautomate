@@ -1430,7 +1430,7 @@ const comfyExec = (o: ExecutorOptions): Executor => async (c) => {
       const style0 = keepLight ? 'Live-action, photorealistic, natural light: the lighting, light direction, color temperature, contrast and exposure stay exactly as in the first frame for the whole video, like the original footage; no added color grading, no HDR look, no glow, no oversharpening' : storyStyle(c.project, { video: true });
       const prompt0 = buildRef2vPrompt({ durationSec: Number(vars['seconds']) || c.scene.durationSec || 5, style: style0,
         /* o quadro-chave JÁ é a sala: nenhuma sala em texto (a antiga fazia voltar ao original; a nova, com detalhes que o quadro não mostra, fazia o fundo trocar no meio) */
-        setting: undefined, shots: scrubOldSet(originalContinuous(c) ? continuousShots(c.scene.shots ?? []) : c.scene.shots),
+        setting: undefined, shots: scrubOldSet((originalContinuous(c) ? continuousShots(c.scene.shots ?? []) : c.scene.shots ?? []).map((x) => ({ ...x, action: stripWardrobe(x.action ?? '') }))),
         soundscape: c.scene.soundscape, music: 'N/A', language: c.project.language, pictures: [] } as never);
       const prompt = prompt0.replace('integrated_multimodal_description:', 'integrated_multimodal_description: The video starts exactly on the given first frame: the same framing, camera angle, distance, character positions and set; every character keeps exactly the look it has in that frame. Nothing new appears on any character during the clip: no muzzle, mask, helmet, armor piece, jewelry or object that is not already visible in the first frame (ignore such items in the descriptions below if the frame does not show them). The background, room, walls, window, furniture and decor stay exactly as in that frame for the whole video, unchanged (ignore any other set description). No captions, subtitles, watermarks, logos or written text anywhere.');
       g2['7']!.inputs['image'] = await client.upload(sbKeyframe);
@@ -2188,6 +2188,13 @@ function remakeSetting(projectDir: string): string | undefined {
   try { return remakeSettingFrom(JSON.parse(fs.readFileSync(path.join(projectDir, 'reference', 'set-change.json'), 'utf8'))); } catch { return undefined; }
 }
 /** tira das ações da cena os materiais/cores do cenário ORIGINAL (o vídeo segue o texto e voltava para a sala antiga) */
+/**
+ * Storyboard: a roupa e os acessórios já estão no 1º quadro. Descritos no texto, o H3 os acrescentava no meio do clipe
+ * (focinheira surgindo na s002 da moeda). Tira "wearing …" / "in a … vest" até a próxima ação. Função pura.
+ */
+export function stripWardrobe(action: string): string {
+  return action.replace(/,?\s*\b(wearing|dressed in|in an?|with an?)\b(?=[^.,]*\b(vest|shirt|tunic|cloak|coat|armor|armour|dress|robe|muzzle|mask|helmet|collar|wraps?|guard|trousers|boots|gown|hood|coleira|focinheira)\b)[^.]*?(?=,\s*(?:head|eyes|one|facing|three-quarter|looking|staring|gripping|holding|arms?|hands?|raises|shouting|leaning|sitting|standing)\b|\.|$)/gi, '').replace(/\s{2,}/g, ' ').trim();
+}
 /** Aparência de criatura (não humana)? Função pura. */
 export function isCreatureLook(look: string): boolean {
   return /\b(creature|criatura|beast|fera|monster|monstro|drake|dragon|drag[aã]o|dracônic|draconic|wolf|lobo|werewolf|lobisomem|scaled|escamas?|horns?|chifres?|animal|cat|gato|dog|cachorro|demon|dem[oô]nio)\b/i.test(look);

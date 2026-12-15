@@ -4,7 +4,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { dramaticSfxPlan } from '../main/sfx';
-import { nameCardPlan, viggleSigmas, storyboardCleanPrompt, parseRemakeSet, parseTextBoxes, delogoRect, scriptSpeechWords, isCreatureLook, continuousShots, featherFilter } from '../main/executors';
+import { nameCardPlan, viggleSigmas, storyboardCleanPrompt, parseRemakeSet, parseTextBoxes, delogoRect, scriptSpeechWords, isCreatureLook, continuousShots, featherFilter, stripWardrobe } from '../main/executors';
 import { withDramaExtras, withMusicStep } from '../main/engine';
 import { nameCardFilters } from '../main/ffmpeg';
 import { BUILTIN_SKILLS as SKILLS } from '../main/skills-builtin';
@@ -645,4 +645,9 @@ console.log('drama-extras tests: OK');
   cp.execFileSync('ffmpeg', ['-y', '-v', 'error', '-i', a, '-i', b, '-filter_complex', featherFilter({ x: 100, y: 40, w: 120, h: 100 }, 320, 180, true), '-frames:v', '1', out]);
   assert.ok(fs.statSync(out).size > 100);
   console.log('ok   colagem com borda suave no ffmpeg');
+}
+{
+  assert.equal(stripWardrobe('KAELOR sits on wet straw, wearing an iron muzzle-guard, tattered dark leather wraps, and Coleira gravada, head lowered, one creature in frame.'), 'KAELOR sits on wet straw, head lowered, one creature in frame.');
+  assert.equal(stripWardrobe('LYRA walks in a hurry.'), 'LYRA walks in a hurry.');
+  console.log('ok   storyboard: sem roupa/acessório no texto do vídeo');
 }
