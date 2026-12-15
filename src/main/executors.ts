@@ -1143,6 +1143,7 @@ const comfyExec = (o: ExecutorOptions): Executor => async (c) => {
   /* MiniMax H3 ref2v Full-Reference: os PLANOS da cena (escritos pelo harness) viram o prompt de uma linha e as
      referências (elenco em quadro, cenário, objetos, painel de composição) entram como <Picture N> */
   let ref2vDone = false;
+  let nextSwapPass = 0; /* Character Swap com vários pares: a próxima passada (0 = nenhuma) */
   /* clone com vídeo de referência: sem planos escritos, a descrição da cena vira um plano único */
   if (c.step.kind === 'video' && c.scene && !c.scene.shots?.length && side.ref2vFull && (c.step.params as Record<string, unknown> | undefined)?.['refVideo']) {
     c.scene.shots = [{ t: 0, action: (c.scene.visualIntent || c.scene.title || '').trim() }];
@@ -1161,11 +1162,19 @@ const comfyExec = (o: ExecutorOptions): Executor => async (c) => {
       /* CHARACTER SWAP (LoRA h3_character_swap): só o retrato do personagem novo entra, como <Picture 1> */
       /* Character Swap (LoRA) troca UMA pessoa: pedido com dois ou mais trocados (SAI 1/SAI 2) vai pelo vídeo-para-vídeo com as trocas em sequência */
       const swapPairs = (() => { try { return cloneSwapPairs(fs.readFileSync(path.join(c.projectDir, 'script.md'), 'utf8')).length; } catch { return 0; } })();
-      const charSwap = !!(c.step.params as Record<string, unknown> | undefined)?.['charSwap'] && swapPairs <= 1;
-      if ((c.step.params as Record<string, unknown> | undefined)?.['charSwap'] && swapPairs > 1) c.log(`clone com ${swapPairs} personagens trocados: vídeo-para-vídeo com as trocas em sequência no quadro de abertura (o Character Swap troca um só)`);
+      /* Character Swap troca UMA pessoa por passada: com dois ou mais pares (SAI 1/SAI 2), uma passada por par, cada uma sobre o resultado da anterior */
+      const charSwap = !!(c.step.params as Record<string, unknown> | undefined)?.['charSwap'];
+      const swapPass = Math.max(1, Number((c as ExecContext & { swapPass?: number }).swapPass) || 1);
+      const multiSwap = charSwap && swapPairs > 1;
+      const passPairs = multiSwap ? (() => { try { return cloneSwapPairs(fs.readFileSync(path.join(c.projectDir, 'script.md'), 'utf8')); } catch { return []; } })() : [];
+      if (multiSwap) { nextSwapPass = swapPass < passPairs.length ? swapPass + 1 : 0; c.log(`Character Swap: passada ${swapPass}/${passPairs.length}`); }
       if (charSwap) {
         /* quem entra: imagem enviada pelo usuário > item da biblioteca/projeto > retrato gerado */
-        const who = cloneCharacterRef(c.settings, c.project, c.projectDir);
+        const pp = passPairs[swapPass - 1];
+        const pname = pp?.entra?.split(/\s+[—-]\s+/)[0]?.trim().toUpperCase();
+        const pi = pname ? refs.pictures.findIndex((p) => p.role === 'character' && p.name.trim().toUpperCase() === pname) : -1;
+        const who = multiSwap && pi >= 0 ? { name: refs.pictures[pi]!.name, file: refs.files[pi]!, look: refs.identities.find((x) => x.name.trim().toUpperCase() === pname)?.look ?? '', from: `passada ${swapPass}/${passPairs.length}` } : cloneCharacterRef(c.settings, c.project, c.projectDir);
+        if (multiSwap && pi < 0) c.log(`Character Swap: ${pname ?? 'personagem'} da passada ${swapPass} não está nas referências — usando o personagem do projeto`);
         if (who) {
           refs.pictures = [{ role: 'character', name: who.name, retention: 'fully_preserved', note: 'face, head, skin or fur, body and outfit; this single figure appears only once in the video, never duplicated' }];
           refs.files = [who.file];
@@ -1190,7 +1199,9 @@ const comfyExec = (o: ExecutorOptions): Executor => async (c) => {
         const dur = Number(vars['seconds']) || Number(c.scene.durationSec) || 5;
         const dir = path.join(c.sceneDir, 'v2v'); fs.mkdirSync(dir, { recursive: true });
         v2vClip = path.join(dir, 'source.mp4');
-        await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-ss', start.toFixed(3), '-i', attachmentPath(c.projectDir, srcAtt), '-t', dur.toFixed(3), '-r', '24', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18', '-c:a', 'aac', v2vClip], c.signal);
+        const prevPass = (c as ExecContext & { swapSource?: string }).swapSource;
+        if (prevPass && fs.existsSync(prevPass)) { v2vClip = prevPass; c.log(`Character Swap: passada ${swapPass} sobre o resultado da anterior`); }
+        else await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-ss', start.toFixed(3), '-i', attachmentPath(c.projectDir, srcAtt), '-t', dur.toFixed(3), '-r', '24', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18', '-c:a', 'aac', v2vClip], c.signal);
         const first = path.join(dir, 'first-frame.png');
         await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-i', v2vClip, '-frames:v', '1', first], c.signal);
         if (!charSwap) {
@@ -1276,20 +1287,22 @@ const comfyExec = (o: ExecutorOptions): Executor => async (c) => {
       }
       inputs['prompt'] = buildRef2vPrompt({
         /* v2v: fala e som vêm do <Video 1> — nada de fala nova no prompt */
-        durationSec: Number(vars['seconds']) || c.scene.durationSec || 8, shots: v2vClip ? c.scene.shots.map((s) => ({ ...s, line: undefined, speaker: undefined })) : c.scene.shots, style: storyStyle(c.project, { video: true }),
+        durationSec: Number(vars['seconds']) || c.scene.durationSec || 8, shots: v2vClip ? v2vShots(c) : c.scene.shots, style: storyStyle(c.project, { video: true }),
         setting: c.scene.setting, wardrobe: refs.wardrobe, ages: refs.ages, soundscape: c.scene.soundscape, music: 'N/A',
         language: c.project.language, pictures: refs.pictures.slice(0, k), voices, identities: refs.identities, sourceVideo: !!v2vClip,
       });
       if (charSwap) {
         let sai = '';
         try { sai = /^SAI:\s*(.+)$/m.exec(fs.readFileSync(path.join(c.projectDir, 'script.md'), 'utf8'))?.[1]?.trim() ?? ''; } catch { /* sem roteiro */ }
+        if (multiSwap && passPairs[swapPass - 1]) sai = swapTarget(passPairs[swapPass - 1]!.sai).replace(/^the\s+/i, '');
         const idn = refs.identities[0];
         inputs['prompt'] = [
-          `Replace ${sai ? `the person in <Video 1> who is ${sai}` : 'the main character in <Video 1>'} with ${idn ? `${idn.name}, the character in <Picture 1>: ${idn.look}` : 'the character in <Picture 1>'}.`,
+          `Replace ${sai ? `${multiSwap ? 'the one' : 'the person'} in <Video 1> who is ${sai}` : 'the main character in <Video 1>'} with ${idn ? `${idn.name}, the character in <Picture 1>: ${idn.look}` : 'the character in <Picture 1>'}.`,
           "Keep the reference character's face, hair and clothing in every frame.",
           "Follow the source performance's pose, gaze, facial expression and movement at every moment, and the camera, cuts and timing of <Video 1>.",
           /* linha do tempo do original (escrita pelo plano de cenas olhando os quadros): o que acontece e a EXPRESSÃO em cada momento */
-          ...c.scene.shots.filter((s) => s.action?.trim()).map((s) => `At ${(Number(s.t) || 0).toFixed(1)} s${s.framing ? `, ${s.framing}` : ''}: ${s.action!.trim().replace(/\.?$/, '.')}`),
+          /* SEM a linha do tempo do plano de cenas: ela descrevia o trecho errado (s01 = sofá; o original abre na mesa) e o H3 inventava esse plano */
+          'Every shot, cut and camera framing comes from <Video 1>, from its first frame to its last.',
           'Only this one person changes: every other person in <Video 1> keeps their own face, body, clothing and actions.',
           'Preserve the scene and the sound of <Video 1>. No caption or subtitle text anywhere.',
         ].join(' ');
@@ -1348,6 +1361,13 @@ const comfyExec = (o: ExecutorOptions): Executor => async (c) => {
   const finalDest = audioKind || c.step.kind === 'video'
     ? dest.replace(/\.\w+$/, path.extname(pick.filename) || path.extname(dest)) : dest;
   await client.download(pick, finalDest);
+  /* Character Swap, várias trocas: o resultado desta passada vira o <Video 1> da próxima */
+  if (nextSwapPass && c.sceneDir) {
+    const keep = path.join(c.sceneDir, 'v2v', `swap-pass-${nextSwapPass - 1}.mp4`);
+    fs.copyFileSync(finalDest, keep);
+    c.log(`Character Swap: passada ${nextSwapPass - 1} pronta — seguindo para a ${nextSwapPass}`);
+    return comfyExec(o)({ ...c, swapPass: nextSwapPass, swapSource: keep } as ExecContext);
+  }
   if (c.step.kind === 'narration') await trimNarration(c, finalDest);
   if (h3Talk && !dubAudio) await keepVideoSpeech(c, finalDest, o.toolsDir ?? path.resolve(__dirname, '../../tools'));
   /* ref2v com fala: confere a fala transcrita × roteiro; muda, cortada ou a mais → nova tomada com semente +1, +2 (fica a melhor) */
@@ -1939,6 +1959,17 @@ export function parsePresent(out: string, n: number): number[] | undefined {
   const m = /\{[^{}]*"present"\s*:\s*\[([^\]]*)\][^{}]*\}/.exec(out);
   if (!m) return undefined;
   return [...new Set(m[1]!.split(',').map((x) => Number(x.trim())).filter((x) => Number.isInteger(x) && x >= 1 && x <= n))];
+}
+/** Clone (v2v): o plano de cenas descrevia o trecho ERRADO (s01 = sofá; o original abre na mesa) e o H3 seguia o texto, não o vídeo.
+ *  Agora um só plano: "exatamente como o <Video 1>", com quem entra no lugar de quem (pares SAI/ENTRA do roteiro). */
+function v2vShots(c: ExecContext): Scene['shots'] {
+  let script = ''; try { script = fs.readFileSync(path.join(c.projectDir, 'script.md'), 'utf8'); } catch { /* sem roteiro */ }
+  return [{ t: 0, action: v2vAction(cloneSwapPairs(script)) } as Scene['shots'][number]];
+}
+/** Texto do plano único do clone. Função pura. */
+export function v2vAction(pairs: Array<{ sai: string; entra?: string }>): string {
+  const sw = pairs.filter((p) => p.entra).map((p) => `${p.entra!.split(/\s+[—-]\s+/)[0]!.trim()} takes the place of ${swapTarget(p.sai)}`);
+  return `Exactly the same shots, framing, camera angles, cuts, positions, actions and timing as <Video 1>, from its first frame to its last${sw.length ? `; ${sw.join('; ')}` : ''}. Everything else stays exactly as in <Video 1>`;
 }
 export function cloneSwapPairs(script: string): Array<{ sai: string; entra?: string }> {
   const sai = [...script.matchAll(/^SAI(?:\s*(\d+))?\s*:\s*(.+)$/gim)].map((m) => ({ n: Number(m[1] ?? 1), v: m[2]!.trim() }));

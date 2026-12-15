@@ -480,3 +480,11 @@ console.log('drama-extras tests: OK');
   assert.strictEqual(parsePresent('não sei', 2), undefined);
   console.log('ok   clone: troca só quem aparece no quadro de abertura');
 }
+
+/* clone: plano único "igual ao <Video 1>" com as trocas */
+{
+  const { v2vAction } = require('../main/executors') as typeof import('../main/executors');
+  const a = v2vAction([{ sai: 'On the left, an adult orange tabby cat with headphones', entra: 'GATO MALHADO — brown tabby' }, { sai: 'On the right, a young grey-brown tabby kitten', entra: 'GATO CINZA — grey cat' }]);
+  assert.ok(/Exactly the same shots/.test(a) && /GATO MALHADO takes the place of the adult orange tabby cat on the left/.test(a) && /GATO CINZA takes the place of the young grey-brown tabby kitten on the right/.test(a), a);
+  console.log('ok   clone: plano único seguindo o vídeo original');
+}
