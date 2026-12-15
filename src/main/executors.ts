@@ -1374,9 +1374,10 @@ const comfyExec = (o: ExecutorOptions): Executor => async (c) => {
       const W = r32(w0), H = r32(h0);
       const sp = (c.step.params ?? {}) as Record<string, unknown>;
       const prompt0 = buildRef2vPrompt({ durationSec: Number(vars['seconds']) || c.scene.durationSec || 5, style: storyStyle(c.project, { video: true }),
-        setting: remakeSetting(c.projectDir) ?? c.scene.setting, shots: remakeSetting(c.projectDir) ? scrubOldSet(c.scene.shots) : c.scene.shots,
+        /* o quadro-chave JÁ é a sala: nenhuma sala em texto (a antiga fazia voltar ao original; a nova, com detalhes que o quadro não mostra, fazia o fundo trocar no meio) */
+        setting: undefined, shots: scrubOldSet(c.scene.shots),
         soundscape: c.scene.soundscape, music: 'N/A', language: c.project.language, pictures: [] } as never);
-      const prompt = prompt0.replace('integrated_multimodal_description:', 'integrated_multimodal_description: The video starts exactly on the given first frame: the same framing, camera angle, distance, character positions and set; every character keeps exactly the look it has in that frame. The room, furniture and decor stay exactly as in that frame for the whole video (ignore any other set description). No captions, subtitles, watermarks, logos or written text anywhere.');
+      const prompt = prompt0.replace('integrated_multimodal_description:', 'integrated_multimodal_description: The video starts exactly on the given first frame: the same framing, camera angle, distance, character positions and set; every character keeps exactly the look it has in that frame. The background, room, walls, window, furniture and decor stay exactly as in that frame for the whole video, unchanged (ignore any other set description). No captions, subtitles, watermarks, logos or written text anywhere.');
       g2['7']!.inputs['image'] = await client.upload(sbKeyframe);
       g2['10']!.inputs['value'] = Number(vars['seconds']) || c.scene.durationSec || 5;
       Object.assign(g2['12']!.inputs, { prompt, width: W, height: H }); Object.assign(g2['22']!.inputs, { width: W, height: H });
