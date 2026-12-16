@@ -764,3 +764,21 @@ console.log('drama-extras tests: OK');
   assert.equal(withTaomateAfterGuru({ kind: 'image' }, [guru]).length, 1);
   console.log('ok   Guru Studio: outros modelos com áudio e depois MiniMax H3 Taomate na cena');
 }
+
+/* 💾 Template na lista de Projetos: o mesmo formato do Novo projeto, com executores, elenco e vozes; sem cenas */
+{
+  const { projectTemplate } = require('../shared/project-template') as typeof import('../shared/project-template');
+  const p = { id: 'natal', name: 'Natal Inesperado', idea: 'remix', skillId: 'remix-de-video', routeId: 'remix', aspect: '16:9', targetDurationSec: 720, language: 'pt-BR',
+    visualStyle: 'realista', remixMode: 'new-story', subtitles: 'burn', subtitleStyle: { font: 'Inter', kind: 'karaoke' },
+    route: { id: 'remix', steps: [{ id: 'video', bindings: [{ type: 'flow', site: 'guru', model: 'seedance-2-5' }, { type: 'comfyui' }] }, { id: 'refs', bindings: [] }] },
+    characters: [{ id: 'clara-3', name: 'CLARA', variant: 'gala' }, { id: 'lucas-2', name: 'LUCAS' }], cast: [{ speaker: 'CLARA', voice: 'nova' }],
+    scenes: [{ id: 's001' }], attachments: [{ file: 'x.mp4' }], storyboard: { enabled: true, approval: true } } as never;
+  const t = projectTemplate(p, new Date('2026-12-16T00:00:00Z'));
+  assert.equal(t['kind'], 'filmforge-project-template');
+  assert.deepEqual(t['characterIds'], ['clara-3', 'lucas-2']); assert.deepEqual(t['characterVariants'], { 'clara-3': 'gala' });
+  assert.deepEqual((t['providers'] as { steps: Record<string, unknown> }).steps, { video: { type: 'flow', site: 'guru', model: 'seedance-2-5' } });
+  assert.equal(t['subtitleFont'], 'Inter'); assert.equal(t['visualStyle'], 'realista'); assert.equal(t['remixMode'], 'new-story');
+  assert.deepEqual(t['storyboard'], { enabled: true, approval: true, sketches: undefined });
+  assert.ok(!('scenes' in t) && !('attachments' in t));
+  console.log('ok   💾 Template de um projeto da lista: mesmo formato do Novo projeto');
+}

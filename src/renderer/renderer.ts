@@ -14,6 +14,7 @@ import { routeIcon, skillIcon, withIcon } from '../shared/list-icons';
 import { bigPreview, clampEdLayout, TL_K_MIN } from '../shared/ed-layout';
 import { PERIOD_STYLES, projectPeriod } from '../shared/period-style';
 import { nextPartName as nextPartLabel, partNumber } from '../shared/next-part';
+import { projectTemplate } from '../shared/project-template';
 const nextPartNo = (name: string): number => partNumber(name) + 1;
 import { PRESETS, paletteBox, type Pal } from './palette-editor';
 import { renderVideosPage, type VideosCtx } from './videos-page';
@@ -643,6 +644,13 @@ async function renderProjects() {
           title: `Cria "${nextPartLabel(p.name)}": mesmo elenco (retratos, cenários e objetos copiados), rota, vozes, estilo e legendas; abre o Novo projeto preenchido (definições e elenco da biblioteca já marcados) para você anexar o roteiro, as páginas do gibi, o storyboard ou, no remix, o vídeo novo — personagens novos que a parte pedir entram na bíblia`,
           onclick: () => void guard(() => openNextPartInNew(p.id)) }, `➕ Parte ${nextPartNo(p.name)}`),
         h('button', { class: 'derive', title: 'Criar um NOVO projeto a partir deste trocando estilo/skill, rota, formato, idioma ou duração (o original não muda)', disabled: !!p.running, onclick: () => void openDeriveDialog(p) }, '🔀 Variação'),
+        /* 💾 Template: o MESMO arquivo do Novo projeto (todas as configurações + elenco), para reabrir com "📥 Template" */
+        h('button', { class: 'tpl-save', title: 'Salvar o template de configurações deste projeto (o mesmo .fftemplate.json do Novo projeto): skill, rota e executores, formato, vozes, elenco, legendas, música, estilo, publicação — sem as cenas. Use "📥 Template" no Novo projeto para aplicar.',
+          onclick: () => void guard(async () => {
+            const full = await forge.getProject(p.id);
+            const file = await forge['saveText']({ title: 'Salvar template do projeto', defaultName: `${p.name.replace(/[^\w\-À-ÿ ]+/g, '').replace(/\s+/g, '-').toLowerCase().slice(0, 50) || 'projeto'}.fftemplate.json`, content: JSON.stringify(projectTemplate(full), null, 2), ext: 'json' });
+            if (file) toast('Template salvo — use "📥 Template" no Novo projeto para aplicar');
+          }) }, '💾 Template'),
         h('button', { class: 'cfg-save', title: 'Salvar a configuração COMPLETA deste projeto (rota com o provedor/modelo de cada etapa, vozes, elenco, legenda, efeitos, música, publicação) e os provedores que ela usa — ou aplicar uma configuração salva', disabled: !!p.running, onclick: () => void openProjectConfigDialog(p) }, '💾 Config'),
         h('button', { class: 'lang-mig', title: 'Criar uma cópia em outro idioma: traduz o roteiro e refaz narração, legendas e cenas com texto', disabled: !!p.running, onclick: () => openMigrateDialog(p) }, '🌐 Idioma'),
         h('button', { class: 'ren', onclick: () => void guard(async () => { const n = prompt('Novo nome:', p.name); if (n && n.trim()) { await forge.updateProject(p.id, { name: n.trim() }); void renderProjects(); } }) }, 'Renomear'),
