@@ -22,7 +22,7 @@ import { runShowrunner, showrunnerKind } from './showrunner';
 import * as prov from './providers';
 import * as ff from './ffmpeg';
 import { clipDefectScore, judgeClipWith } from './vision';
-import { guruGenerate, guruHealth, guruNote, guruPageModels, guruPlan, guruPrompt, guruVideoCandidates, guruWants, GURU_AUDIO_VIDEO, GURU_IMAGE_DEFAULT, GURU_MAX_PROMPT, GURU_MAX_REFS, GURU_MODELS, type GuruInputs, type GuruPageModel } from './guru';
+import { guruGenerate, guruHealth, guruSeconds, guruNote, guruPageModels, guruPlan, guruPrompt, guruVideoCandidates, guruWants, GURU_AUDIO_VIDEO, GURU_IMAGE_DEFAULT, GURU_MAX_PROMPT, GURU_MAX_REFS, GURU_MODELS, type GuruInputs, type GuruPageModel } from './guru';
 import { graphFamily, injectModelLora, projectPeriod } from '../shared/period-style';
 import { spawn } from 'node:child_process';
 import { decodeMono, hexColor, isAppVisualizer, visualizerBox, writeVisualizer } from './visualizer';
@@ -2645,7 +2645,9 @@ async function guruExec(c: ExecContext): Promise<ExecResult> {
     }
     const scene = c.scene!;
     /* duração: a da etapa, senão a da cena (antes sempre 10 s — a cena de 6 s vinha com 4 s sobrando) */
-    const seconds = b.seconds ?? (Math.round(Number(scene.durationSec) || 0) || 10);
+    /* 5 a 10 s por clipe (pedido do usuário); o modelo arredonda para cima, dentro do que aceita */
+    const wantSec = Math.min(10, Math.max(5, b.seconds ?? (Math.round(Number(scene.durationSec) || 0) || 10)));
+    const seconds = guruSeconds(wantSec, GURU_MODELS[b.model ?? 'seedance-2-5'] ?? GURU_MODELS['seedance-2-5']!);
     let prompt: string; let images: string[] = [];
     /* texto sem o mapa "<Picture N> é …" (modo quadros ou só texto: as imagens não são as referências) */
     let promptNoPics: string | undefined;

@@ -65,7 +65,9 @@ export function guruAspect(aspect = '16:9'): string {
 /** Duração aceita mais próxima da pedida. */
 export function guruSeconds(want: number | undefined, m: GuruModel): number {
   const w = Number(want) || 10;
-  return m.durations.reduce((a, b) => (Math.abs(b - w) < Math.abs(a - w) ? b : a));
+  /* a duração que CABE a cena: a menor aceita pelo modelo que não seja menor que a pedida (6 s → 10 s no Seedance; antes ia 5 s e cortava a fala) */
+  const ok = [...m.durations].sort((x, y) => x - y);
+  return ok.find((d) => d >= w) ?? ok[ok.length - 1]!;
 }
 
 export function guruPayload(prompt: string, images: string[], m: GuruModel, aspect: string, seconds: number, audio = true, frames?: { inicio?: string; fim?: string }): Record<string, unknown> {

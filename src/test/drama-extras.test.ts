@@ -449,6 +449,7 @@ console.log('drama-extras tests: OK');
   assert.ok(g.guruAspect('9:16') === '9:16' && g.guruAspect('4:5') === '3:4' && g.guruAspect('16:9') === '16:9');
   const m = g.GURU_MODELS['seedance-2-5']!;
   assert.ok(g.guruSeconds(10, m) === 10 && g.guruSeconds(8, m) === 10 && g.guruSeconds(undefined, m) === 10);
+  assert.ok(g.guruSeconds(6, m) === 10 && g.guruSeconds(5, m) === 5 && g.guruSeconds(4, m) === 5, 'arredonda para cima: a cena de 6 s não vira 5 s');
   const pl = g.guruPayload('x', ['u1', 'u2'], m, '9:16', 10) as { modelo: string; imagens: string[]; configuracoes: Record<string, unknown> };
   assert.ok(pl.modelo === 'byte_ai' && pl.imagens.length === 2 && pl.configuracoes['studio_model_id'] === 'byte-seedance-2-5' && pl.configuracoes['duration'] === 10 && pl.configuracoes['aspect_ratio'] === '9:16' && pl.configuracoes['generationType'] === 'ELEMENTOS_REFERENCE');
   assert.ok(g.GURU_MAX_REFS === 9);
