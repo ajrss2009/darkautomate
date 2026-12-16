@@ -2644,7 +2644,8 @@ async function guruExec(c: ExecContext): Promise<ExecResult> {
       return { files: [dest] };
     }
     const scene = c.scene!;
-    const seconds = b.seconds ?? 10;
+    /* duração: a da etapa, senão a da cena (antes sempre 10 s — a cena de 6 s vinha com 4 s sobrando) */
+    const seconds = b.seconds ?? (Math.round(Number(scene.durationSec) || 0) || 10);
     let prompt: string; let images: string[] = [];
     /* texto sem o mapa "<Picture N> é …" (modo quadros ou só texto: as imagens não são as referências) */
     let promptNoPics: string | undefined;
