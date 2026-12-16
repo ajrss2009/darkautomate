@@ -4884,7 +4884,7 @@ function renderEditor(keepScroll = false) {
         }) }, `🔁 Próximo episódio (Ep. ${p.series.episode + 1})`) : null,
       /* continuação de projeto que não é série (gibi em partes): mesmo elenco, rota e estilo; o usuário escolhe as páginas novas */
       !p.series?.formula ? h('button', { id: 'btn-next-part', disabled: runningIds.has(p.id),
-        title: `Cria "${nextPartLabel(p.name)}": mesmo elenco (personagens, cenários e objetos), rota, vozes, estilo e legendas; você escolhe as páginas ou arquivos novos`,
+        title: `Cria "${nextPartLabel(p.name)}": mesmo elenco (retratos, cenários e objetos copiados), rota, vozes, estilo e legendas; você escolhe o roteiro, as páginas do gibi, o storyboard ou, no remix, o vídeo novo — personagens novos que a parte pedir entram na bíblia`,
         onclick: () => void guard(async () => {
           const r = await forge.projectNextPart(p.id);
           if (!r.project) return;

@@ -115,7 +115,7 @@ import { deriveProject, type DeriveInput } from './derive';
 import { voicePreview, type VoicePreviewInput } from './voice-preview';
 import { languageName } from './prompts';
 import { SERIES_FORMULAS, episodeName, formulaById, nextEpisodeSeries, nextHookOf } from './microdrama-series';
-import { NEXT_PART_KEEP, nextPartIdea, nextPartName } from '../shared/next-part';
+import { NEXT_PART_KEEP, nextPartAssets, nextPartIdea, nextPartName, partNumber, splitNextPartFiles } from '../shared/next-part';
 import { BatchRunner, batchPending, readBatchState, writeBatchState, type BatchJob, type BatchState } from './batch';
 import { prepareReferences } from './references';
 import { importClaudeSkill, type SkillImportInput } from './skill-import';
@@ -1507,20 +1507,55 @@ async function createNextEpisode(prevId: string, o: { run?: boolean } = {}): Pro
 async function createNextPart(prevId: string): Promise<{ project?: Project; canceled?: boolean }> {
   const prev = ops.readProject(settings, prevId);
   const name = nextPartName(prev.name);
-  const opts = { title: `${name}: páginas ou arquivos da nova parte`, properties: ['openFile', 'multiSelections'] as Array<'openFile' | 'multiSelections'>,
-    filters: [{ name: 'Imagens, PDF e vídeos', extensions: ['jpg', 'jpeg', 'png', 'webp', 'pdf', 'mp4', 'mov', 'mkv', 'webm'] }, { name: 'Todos', extensions: ['*'] }] };
+  const remix = /remix/i.test(prev.skillId ?? '');
+  const opts = { title: remix ? `${name}: vídeo original da nova parte (e anexos)` : `${name}: roteiro, páginas do gibi ou storyboard da nova parte`, properties: ['openFile', 'multiSelections'] as Array<'openFile' | 'multiSelections'>,
+    filters: [{ name: 'Roteiro, imagens, PDF e vídeos', extensions: ['txt', 'md', 'srt', 'jpg', 'jpeg', 'png', 'webp', 'pdf', 'mp4', 'mov', 'mkv', 'webm', 'm4v'] }, { name: 'Todos', extensions: ['*'] }] };
   const r = win ? await dialog.showOpenDialog(win, opts) : await dialog.showOpenDialog(opts);
   if (r.canceled || !r.filePaths.length) return { canceled: true };
+  const pick = splitNextPartFiles(r.filePaths, remix);
+  if (remix && !pick.refVideoFile) throw new Error(`${name}: o remix precisa do vídeo original da parte nova — escolha o vídeo (mp4, mov, mkv ou webm) junto com os anexos.`);
   const p = await createProjectFull({
     name, videoType: prev.videoType, skillId: prev.skillId, aspect: prev.aspect, targetDurationSec: prev.targetDurationSec,
     language: prev.language, quality: prev.quality, channelId: prev.channelId, maxProductionMin: prev.maxProductionMin, sceneConcurrency: prev.sceneConcurrency,
-    idea: nextPartIdea(prev), attachFiles: r.filePaths.slice(0, 24),
+    idea: nextPartIdea(prev), attachFiles: pick.attachFiles.length ? pick.attachFiles : undefined, refVideoFile: pick.refVideoFile,
+    remixMode: prev.remixMode, remixSimilarity: prev.remixSimilarity,
   } as CreateInput);
   const src = prev as unknown as Record<string, unknown>, dst = p as unknown as Record<string, unknown>;
   for (const k of NEXT_PART_KEEP) if (src[k] !== undefined) dst[k] = JSON.parse(JSON.stringify(src[k]));
+  p.continuationOf = { id: prev.id, name: prev.name, part: partNumber(name) };
+  const copied = copyPartAssets(prev, p);
   ops.saveProjectFile(settings, p);
-  send({ t: 'log', projectId: p.id, line: `➕ ${p.name}: continuação de "${prev.name}" — mesmo elenco (${(p.characters ?? []).length} item(ns) da biblioteca), rota e estilo; ${r.filePaths.length} arquivo(s) anexado(s)` } as EngineEvent);
+  send({ t: 'log', projectId: p.id, line: `➕ ${p.name}: continuação de "${prev.name}" — mesmo elenco (${(p.characters ?? []).length} item(ns)), ${copied} retrato(s)/cenário(s)/objeto(s) copiados, rota e estilo; ${r.filePaths.length} arquivo(s) da parte nova. Personagens novos que o roteiro, o gibi ou o storyboard pedirem entram na bíblia.` } as EngineEvent);
   return { project: p };
+}
+
+/**
+ * Copia para a parte nova os arquivos do elenco da parte anterior: retratos, cenários, objetos e a imagem de estilo (anexos)
+ * e os retratos gerados (assets/characters). Cada projeto fica com as próprias cópias (portátil). Devolve quantos anexos.
+ */
+function copyPartAssets(prev: Project, p: Project): number {
+  const from = projectDirOf(settings, prev.id), to = projectDirOf(settings, p.id);
+  const have = new Set((p.attachments ?? []).map((a) => a.file.toLowerCase()));
+  let n = 0;
+  for (const a of nextPartAssets(prev.attachments)) {
+    const src = path.join(from, 'assets', 'user', a.file);
+    if (!fs.existsSync(src) || have.has(a.file.toLowerCase())) continue;
+    const dst = path.join(to, 'assets', 'user', a.file);
+    fs.mkdirSync(path.dirname(dst), { recursive: true });
+    fs.copyFileSync(src, dst);
+    p.attachments = [...(p.attachments ?? []), { ...a }];
+    have.add(a.file.toLowerCase());
+    n++;
+  }
+  const pc = path.join(from, 'assets', 'characters');
+  if (fs.existsSync(pc)) {
+    fs.mkdirSync(path.join(to, 'assets', 'characters'), { recursive: true });
+    for (const f of fs.readdirSync(pc)) if (/\.(png|jpe?g|webp)$/i.test(f) && !fs.existsSync(path.join(to, 'assets', 'characters', f))) fs.copyFileSync(path.join(pc, f), path.join(to, 'assets', 'characters', f));
+  }
+  /* imagem de estilo: aponta para a cópia da parte nova, não para a pasta da anterior */
+  const st = (p.attachments ?? []).find((a) => /^style-reference\./i.test(a.file));
+  if (p.styleRef && st) p.styleRef = { ...p.styleRef, file: path.join(to, 'assets', 'user', st.file) };
+  return n;
 }
 
 async function createProjectFull(input0: CreateInput): Promise<Project> {

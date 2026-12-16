@@ -632,6 +632,8 @@ export interface Project {
   skillMix?: { items: SkillMixItem[]; mode: SkillMixMode; warnings?: string[] };
   skillMixSkills?: Skill[];
   /** episódio de uma série (Biblioteca → Histórias) */
+  /** ➕ Parte N: o projeto anterior (o elenco dele vem junto; personagens novos podem entrar se a parte nova pedir) */
+  continuationOf?: { id: string; name: string; part: number };
   series?: { storyId: string; title: string; episode: number; total: number; previously?: string; cliffhanger?: string; arc?: string;
     /** série de microdrama: fórmula escolhida (microdrama-series.ts), episódio anterior e o último quadro dele (abre a cena 1) */
     formula?: string; prevProjectId?: string; openingFrame?: string };

@@ -247,7 +247,30 @@ console.log('drama-extras tests: OK');
   const again = nextPartIdea({ name: 'Quatro Dedos parte 2', idea, scenes: [] } as never);
   assert.equal((again.match(/CONTINUAÇÃO/g) ?? []).length, 1, again);
   assert.ok(NEXT_PART_KEEP.includes('characters') && NEXT_PART_KEEP.includes('route'));
+  assert.ok(/Personagens, cenários ou objetos NOVOS/.test(idea), idea);
+  assert.ok(NEXT_PART_KEEP.includes('visualStyle') && NEXT_PART_KEEP.includes('remixMode'));
   console.log('ok   ➕ Parte 2: nome, ideia e campos herdados');
+}
+
+/* ➕ Parte 2: leva retratos, cenários, objetos e estilo (não o material de origem); remix pega o vídeo novo; elenco aceita gente nova */
+{
+  const { nextPartAssets, splitNextPartFiles } = require('../shared/next-part') as typeof import('../shared/next-part');
+  const { charactersPrompt } = require('../main/characters') as typeof import('../main/characters');
+  const keep = nextPartAssets([
+    { file: 'ref-1.mp4', kind: 'video', use: 'reference' }, { file: 'style-reference.jpg', kind: 'image', use: 'reference' },
+    { file: 'characters/clara-3.png', kind: 'image', use: 'character', character: 'CLARA' }, { file: 'locations/hotel.png', kind: 'image', use: 'reference' },
+    { file: 'props/relogio.png', kind: 'image', use: 'reference' }, { file: 'sheets/ref-1-01.jpg', kind: 'image', use: 'reference' },
+    { file: 'pagina-07.jpg', kind: 'image', use: 'scene' }, { file: 'roteiro.txt', kind: 'text', use: 'reference' },
+  ] as never).map((a) => a.file);
+  assert.deepEqual(keep, ['style-reference.jpg', 'characters/clara-3.png', 'locations/hotel.png', 'props/relogio.png']);
+  assert.deepEqual(splitNextPartFiles(['C:/x/notas.txt', 'C:/x/parte2.mp4', 'C:/x/b.mp4'], true), { refVideoFile: 'C:/x/parte2.mp4', attachFiles: ['C:/x/notas.txt', 'C:/x/b.mp4'] });
+  assert.deepEqual(splitNextPartFiles(['C:/x/p1.jpg', 'C:/x/clipe.mp4'], false), { refVideoFile: undefined, attachFiles: ['C:/x/p1.jpg', 'C:/x/clipe.mp4'] });
+  const cast = [{ id: 'clara', name: 'CLARA', kind: 'pessoa', look: 'red hair' }] as never;
+  const first = charactersPrompt({ characters: cast }, 'asset_design');
+  const cont = charactersPrompt({ characters: cast, continuationOf: { id: 'a', name: 'Natal parte 1', part: 2 } }, 'asset_design');
+  assert.ok(/não invente outros protagonistas/.test(first) && !/ACRESCENTE/.test(first), first);
+  assert.ok(!/não invente outros/.test(cont) && /elenco de "Natal parte 1"/.test(cont) && /personagens NOVOS só se o roteiro, o gibi ou o storyboard/.test(cont) && /ACRESCENTE/.test(cont), cont);
+  console.log('ok   ➕ Parte 2: assets copiados, vídeo do remix e personagens novos permitidos');
 }
 
 /* gibi com quadro desfocado: a chuva do cenário vira chuva visível no texto */

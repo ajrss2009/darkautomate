@@ -857,7 +857,7 @@ export function inScene(name: string, scene?: Pick<Scene, 'title' | 'visualInten
 }
 
 /** Bloco da biblioteca para o prompt de cada etapa (função pura). Cenários/objetos só entram nas cenas que os citam. */
-export function charactersPrompt(p: Pick<Project, 'characters'>, stepKind: string, scene?: Pick<Scene, 'title' | 'visualIntent' | 'narration' | 'speaker'>): string {
+export function charactersPrompt(p: Pick<Project, 'characters'> & Partial<Pick<Project, 'continuationOf'>>, stepKind: string, scene?: Pick<Scene, 'title' | 'visualIntent' | 'narration' | 'speaker'>): string {
   const all = p.characters ?? [];
   if (!all.length) return '';
   const cs = all.filter((c) => (c.entity ?? 'character') === 'character');
@@ -867,7 +867,7 @@ export function charactersPrompt(p: Pick<Project, 'characters'>, stepKind: strin
     const parts: string[] = [];
     if (cs.length) {
       const lines = cs.map((c) => `- **${c.name}** (${c.kind}${c.variant ? `, variação "${c.variant}"` : ''}): ${c.look}${c.voice?.description ? ` · voz: ${c.voice.description}` : ''}${c.description ? ` · ${c.description.slice(0, 200)}` : ''}`);
-      parts.push(`PERSONAGENS DA BIBLIOTECA (são o elenco deste vídeo: use EXATAMENTE estes nomes e aparências; não troque roupa, cabelo nem idade; não invente outros protagonistas)${stepKind === 'asset_design' ? ' — na bíblia (assets.md) mantenha estas linhas em "## Personagens fixos" e "## Vozes"' : ''}${stepKind === 'scene_plan' ? ' — cada cena com fala indica o "speaker" pelo nome exato' : ''}:\n${lines.join('\n')}`);
+      parts.push(`PERSONAGENS DA BIBLIOTECA (são o elenco deste vídeo: use EXATAMENTE estes nomes e aparências; não troque roupa, cabelo nem idade; ${p.continuationOf ? `elenco de "${p.continuationOf.name}" — personagens NOVOS só se o roteiro, o gibi ou o storyboard desta parte exigirem, com nome e aparência próprios` : 'não invente outros protagonistas'})${stepKind === 'asset_design' ? ` — na bíblia (assets.md) mantenha estas linhas em "## Personagens fixos" e "## Vozes"${p.continuationOf ? ' e ACRESCENTE nelas os personagens, cenários e objetos novos desta parte' : ''}` : ''}${stepKind === 'scene_plan' ? ' — cada cena com fala indica o "speaker" pelo nome exato' : ''}:\n${lines.join('\n')}`);
     }
     if (locs.length) parts.push(`CENÁRIOS FIXOS (o mesmo lugar sempre igual — planta, luz, móveis; cite o NOME do cenário no "visualIntent" da cena que se passa nele):\n${locs.map((c) => `- **${c.name}**: ${c.look}`).join('\n')}`);
     if (props.length) parts.push(`OBJETOS FIXOS (sempre com a mesma forma, cor e material; cite o NOME quando aparecer):\n${props.map((c) => `- **${c.name}**: ${c.look}`).join('\n')}`);
