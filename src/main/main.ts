@@ -1521,25 +1521,59 @@ async function createNextPart(prevId: string): Promise<{ project?: Project; canc
     remixMode: prev.remixMode, remixSimilarity: prev.remixSimilarity,
   } as CreateInput);
   const src = prev as unknown as Record<string, unknown>, dst = p as unknown as Record<string, unknown>;
-  for (const k of NEXT_PART_KEEP) if (src[k] !== undefined) dst[k] = JSON.parse(JSON.stringify(src[k]));
-  p.continuationOf = { id: prev.id, name: prev.name, part: partNumber(name) };
-  const copied = copyPartAssets(prev, p);
+  const copied = applyNextPart(prev, p, false);
   ops.saveProjectFile(settings, p);
   send({ t: 'log', projectId: p.id, line: `➕ ${p.name}: continuação de "${prev.name}" — mesmo elenco (${(p.characters ?? []).length} item(ns)), ${copied} retrato(s)/cenário(s)/objeto(s) copiados, rota e estilo; ${r.filePaths.length} arquivo(s) da parte nova. Personagens novos que o roteiro, o gibi ou o storyboard pedirem entram na bíblia.` } as EngineEvent);
   return { project: p };
 }
 
 /**
+ * Herança da parte nova: todas as definições do projeto anterior (NEXT_PART_KEEP), de qual projeto continua e a cópia dos
+ * retratos, cenários, objetos e estilo. fromForm (Novo projeto): o elenco é o que o usuário deixou marcado na biblioteca —
+ * personagens desmarcados não voltam (nem o retrato nem a voz). Devolve quantos anexos foram copiados.
+ */
+function applyNextPart(prev: Project, p: Project, fromForm: boolean): number {
+  const src = prev as unknown as Record<string, unknown>, dst = p as unknown as Record<string, unknown>;
+  for (const k of NEXT_PART_KEEP) {
+    if (src[k] === undefined || (fromForm && k === 'characters')) continue;
+    dst[k] = JSON.parse(JSON.stringify(src[k]));
+  }
+  const chosen = fromForm ? new Set((p.characters ?? []).map((c) => c.name.trim().toLowerCase())) : undefined;
+  if (chosen && p.cast) p.cast = p.cast.filter((c) => chosen.has(String(c.speaker).trim().toLowerCase()) || !(prev.characters ?? []).some((x) => x.name.trim().toLowerCase() === String(c.speaker).trim().toLowerCase()));
+  p.continuationOf = { id: prev.id, name: prev.name, part: partNumber(p.name) };
+  return copyPartAssets(prev, p, chosen);
+}
+
+/** Rascunho do Novo projeto para a ➕ Parte N: nome, ideia, formato e o elenco (ids da biblioteca) do projeto anterior. */
+function nextPartDraft(prevId: string) {
+  const prev = ops.readProject(settings, prevId);
+  const lib = new Map(characters.listCharacters(settings).map((c) => [c.id, c]));
+  const libByName = (n: string) => [...lib.values()].find((c) => c.name.trim().toLowerCase() === n.trim().toLowerCase());
+  const ids: string[] = [], missing: string[] = [], variants: Record<string, string> = {};
+  for (const c of prev.characters ?? []) {
+    const hit = lib.get(c.id) ?? libByName(c.name);
+    if (!hit) { missing.push(c.name); continue; }
+    if (!ids.includes(hit.id)) ids.push(hit.id);
+    if (c.variant) variants[hit.id] = c.variant;
+  }
+  const name = nextPartName(prev.name);
+  return { prevId: prev.id, prevName: prev.name, part: partNumber(name), name, idea: nextPartIdea(prev), skillId: prev.skillId, aspect: prev.aspect,
+    language: prev.language, targetDurationSec: prev.targetDurationSec, visualStyle: prev.visualStyle, remixMode: prev.remixMode, remixSimilarity: prev.remixSimilarity,
+    remix: /remix/i.test(prev.skillId ?? ''), characterIds: ids, variants, missing };
+}
+
+/**
  * Copia para a parte nova os arquivos do elenco da parte anterior: retratos, cenários, objetos e a imagem de estilo (anexos)
  * e os retratos gerados (assets/characters). Cada projeto fica com as próprias cópias (portátil). Devolve quantos anexos.
  */
-function copyPartAssets(prev: Project, p: Project): number {
+function copyPartAssets(prev: Project, p: Project, chosen?: Set<string>): number {
   const from = projectDirOf(settings, prev.id), to = projectDirOf(settings, p.id);
   const have = new Set((p.attachments ?? []).map((a) => a.file.toLowerCase()));
   let n = 0;
   for (const a of nextPartAssets(prev.attachments)) {
     const src = path.join(from, 'assets', 'user', a.file);
     if (!fs.existsSync(src) || have.has(a.file.toLowerCase())) continue;
+    if (chosen && a.use === 'character' && a.character && !chosen.has(a.character.trim().toLowerCase())) continue;
     const dst = path.join(to, 'assets', 'user', a.file);
     fs.mkdirSync(path.dirname(dst), { recursive: true });
     fs.copyFileSync(src, dst);
@@ -2968,7 +3002,18 @@ function registerIpc() {
     }));
   });
   h('project:refresh', (id: string) => projectRow(id));
-  h('project:create', (input0: CreateInput) => createProjectFull(input0));
+  h('project:create', async (input0: CreateInput) => {
+    const p = await createProjectFull(input0);
+    /* ➕ Parte N pelo Novo projeto: herda as definições do anterior e copia retratos, cenários e objetos */
+    if (input0.nextPartOf) {
+      const prev = ops.readProject(settings, String(input0.nextPartOf));
+      const n = applyNextPart(prev, p, true);
+      ops.saveProjectFile(settings, p);
+      send({ t: 'log', projectId: p.id, line: `➕ ${p.name}: continuação de "${prev.name}" — definições herdadas, ${(p.characters ?? []).length} item(ns) do elenco, ${n} retrato(s)/cenário(s)/objeto(s) copiados. Personagens novos que o roteiro, o gibi ou o storyboard pedirem entram na bíblia.` } as EngineEvent);
+    }
+    return p;
+  });
+  h('project:next-part-draft', (id: string) => nextPartDraft(String(id)));
   h('series:formulas', () => SERIES_FORMULAS.map((f) => ({ id: f.id, name: f.name, premise: f.premise })));
   h('series:next', (id: string, o?: { run?: boolean }) => createNextEpisode(String(id), o ?? {}));
   h('project:next-part', (id: string) => createNextPart(String(id)));

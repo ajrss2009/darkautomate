@@ -158,6 +158,7 @@ contextBridge.exposeInMainWorld('forge', {
   seriesFormulas: () => call('series:formulas'),
   seriesNext: (id: string, o?: { run?: boolean }) => call('series:next', id, o),
   projectNextPart: (id: string) => call('project:next-part', id),
+  projectNextPartDraft: (id: string) => call('project:next-part-draft', id),
   vilaOpenMcp: () => call('vila:open-mcp'),
   vilaSave: (o?: unknown) => call('vila:save', o),
   vilaProjects: () => call('vila:projects'),

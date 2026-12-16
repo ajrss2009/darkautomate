@@ -113,6 +113,8 @@ export function loadProject(s: Settings, id: string): Project {
 }
 
 export interface NewProjectInput {
+  /** ➕ Parte N: id do projeto anterior — o projeto novo herda as definições dele e copia retratos, cenários e objetos */
+  nextPartOf?: string;
   name: string; idea: string; videoType: VideoTypeId; aspect?: Aspect; targetDurationSec?: number;
   language?: string; routeId?: string; quality?: Project['quality']; profile?: Profile | 'default';
   typeId?: string; skillId?: string; presentation?: 'generated' | 'mixed'; mediaSources?: StockSource[]; thumbnailTemplate?: string;

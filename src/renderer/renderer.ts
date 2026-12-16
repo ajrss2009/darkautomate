@@ -74,6 +74,7 @@ interface Forge {
   seriesFormulas(): Promise<Array<{ id: string; name: string; premise: string }>>;
   seriesNext(id: string, o?: { run?: boolean }): Promise<{ project: Project; run?: boolean }>;
   projectNextPart(id: string): Promise<{ project?: Project; canceled?: boolean }>;
+  projectNextPartDraft(id: string): Promise<NextPartDraft>;
   listFolds(): Promise<Array<{ id: string; name: string; angle?: string; skillId?: string }>>;
   getProject(id: string): Promise<Project>;
   updateProject(id: string, patch: unknown): Promise<Project>;
@@ -283,6 +284,11 @@ let pendingPlugin: { id: string; style?: string } | undefined;
 let pendingIdea: string | undefined;
 /** episódio de uma série (Biblioteca → Histórias) aberto no Novo projeto já preenchido */
 let pendingEpisode: { storyId: string; n: number; name: string; idea: string; targetDurationSec: number; characterIds: string[]; variants: Record<string, string>; series: Record<string, unknown>; missing: string[] } | undefined;
+/** ➕ Parte N: o Novo projeto abre preenchido com as definições e o elenco do projeto anterior */
+interface NextPartDraft { prevId: string; prevName: string; part: number; name: string; idea: string; skillId?: string; aspect?: string; language?: string; targetDurationSec?: number;
+  visualStyle?: string; remixMode?: string; remixSimilarity?: number; remix: boolean; characterIds: string[]; variants: Record<string, string>; missing: string[] }
+let pendingNextPart: NextPartDraft | undefined;
+async function openNextPartInNew(id: string): Promise<void> { pendingNextPart = await forge.projectNextPartDraft(id); go('new'); }
 export function openEpisodeInNew(ep: NonNullable<typeof pendingEpisode>): void { pendingEpisode = ep; go('new'); }
 /** skill a pré-selecionar no Novo projeto (ex.: canal clonado) */
 let pendingSkill: string | undefined;
@@ -634,13 +640,8 @@ async function renderProjects() {
         h('button', { class: 'dup', onclick: () => void guard(async () => { await forge.duplicateProject(p.id); void renderProjects(); }) }, 'Duplicar'),
         /* ➕ Parte N: série a partir deste projeto — mesmo elenco (retratos, cenários e objetos copiados); personagens novos entram se o roteiro, gibi ou storyboard pedir */
         h('button', { class: 'next-part', disabled: !!p.running,
-          title: `Cria "${nextPartLabel(p.name)}": mesmo elenco (retratos, cenários e objetos copiados), rota, vozes, estilo e legendas; você escolhe o roteiro, as páginas do gibi, o storyboard ou, no remix, o vídeo novo — personagens novos que a parte pedir entram na bíblia`,
-          onclick: () => void guard(async () => {
-            const r = await forge.projectNextPart(p.id);
-            if (!r.project) return;
-            toast(`${r.project.name} criado com o mesmo elenco — confira e clique em Executar`);
-            await renderProjects();
-          }) }, `➕ Parte ${nextPartNo(p.name)}`),
+          title: `Cria "${nextPartLabel(p.name)}": mesmo elenco (retratos, cenários e objetos copiados), rota, vozes, estilo e legendas; abre o Novo projeto preenchido (definições e elenco da biblioteca já marcados) para você anexar o roteiro, as páginas do gibi, o storyboard ou, no remix, o vídeo novo — personagens novos que a parte pedir entram na bíblia`,
+          onclick: () => void guard(() => openNextPartInNew(p.id)) }, `➕ Parte ${nextPartNo(p.name)}`),
         h('button', { class: 'derive', title: 'Criar um NOVO projeto a partir deste trocando estilo/skill, rota, formato, idioma ou duração (o original não muda)', disabled: !!p.running, onclick: () => void openDeriveDialog(p) }, '🔀 Variação'),
         h('button', { class: 'cfg-save', title: 'Salvar a configuração COMPLETA deste projeto (rota com o provedor/modelo de cada etapa, vozes, elenco, legenda, efeitos, música, publicação) e os provedores que ela usa — ou aplicar uma configuração salva', disabled: !!p.running, onclick: () => void openProjectConfigDialog(p) }, '💾 Config'),
         h('button', { class: 'lang-mig', title: 'Criar uma cópia em outro idioma: traduz o roteiro e refaz narração, legendas e cenas com texto', disabled: !!p.running, onclick: () => openMigrateDialog(p) }, '🌐 Idioma'),
@@ -1233,10 +1234,16 @@ async function renderNew() {
   chSel.addEventListener('change', () => pub.selectChannel(chSel.value));
   if (pendingIdea) { (idea as HTMLTextAreaElement).value = pendingIdea; pendingIdea = undefined; }
   const episode = pendingEpisode; pendingEpisode = undefined;
+  const nextPart = pendingNextPart; pendingNextPart = undefined;
+  if (nextPart) { (name as HTMLInputElement).value = nextPart.name; (idea as HTMLTextAreaElement).value = nextPart.idea; }
   if (episode) { (name as HTMLInputElement).value = episode.name; (idea as HTMLTextAreaElement).value = episode.idea; }
   const episodeBox = episode ? h('div', { class: 'card np-episode' }, h('strong', {}, `📖 ${String(episode.series['title'] ?? '')} — episódio ${episode.n} de ${String(episode.series['total'] ?? '?')}`),
     h('div', { class: 'muted small' }, 'Elenco, cenários, objetos e variações do episódio já estão escolhidos abaixo; o roteiro recebe o "anteriormente" da série e termina com o gancho.'),
-    episode.missing.length ? h('div', { class: 'tag running' }, `⚠ fora da Biblioteca: ${episode.missing.join(', ')}`) : null) : null;
+    episode.missing.length ? h('div', { class: 'tag running' }, `⚠ fora da Biblioteca: ${episode.missing.join(', ')}`) : null)
+    : nextPart ? h('div', { class: 'card np-episode np-next-part' }, h('strong', {}, `➕ Parte ${nextPart.part} de "${nextPart.prevName}"`),
+      h('div', { class: 'muted small' }, `Definições do projeto anterior (rota e executores, skill, vozes, estilo, legendas, música, efeitos, publicação) entram ao criar; retratos, cenários e objetos são copiados. O elenco da biblioteca já está marcado abaixo — desmarque quem não aparece e acrescente quem for novo. Anexe ${nextPart.remix ? 'o vídeo original da parte nova (Vídeo de referência) e, se quiser, ' : ''}o roteiro, as páginas do gibi ou o storyboard desta parte em Anexos. Personagens novos que eles pedirem entram na bíblia.`),
+      nextPart.missing.length ? h('div', { class: 'tag running' }, `⚠ fora da Biblioteca (vêm pelos retratos copiados): ${nextPart.missing.join(', ')}`) : null)
+    : null;
   const ideaLbl = h('span', {}, 'Ideia / prompt simples (o sistema acrescenta a skill, os estilos, o idioma e as referências)');
   const favs = skills.filter((k) => k.favorite), builtin = skills.filter((k) => k.builtin && !k.favorite), mine = skills.filter((k) => !k.builtin && !k.favorite);
   const skill = h('select', { id: 'np-skill' }, h('option', { value: '' }, '— escolha uma skill (tipo de vídeo) —'),
@@ -1268,7 +1275,7 @@ async function renderNew() {
   const waveColor = h('input', { id: 'np-waveform-color', type: 'color', value: '#00e5ff', title: 'Cor do visualizador' }) as HTMLInputElement;
   const perTrackLoop = h('input', { id: 'np-per-track-loop', type: 'checkbox', title: 'Cada música da coletânea ganha a sua cena em loop (senão, o mesmo loop para todas)' }) as HTMLInputElement;
   const aspect = h('select', { id: 'np-aspect' }, ...['9:16', '16:9', '1:1', '4:5'].map((a) => h('option', { value: a }, a))) as HTMLSelectElement;
-  const dsec = h('input', { type: 'number', value: String(episode?.targetDurationSec ?? 60), min: '5', id: 'np-dur' }) as HTMLInputElement;
+  const dsec = h('input', { type: 'number', value: String(episode?.targetDurationSec ?? nextPart?.targetDurationSec ?? 60), min: '5', id: 'np-dur' }) as HTMLInputElement;
   const lang = h('select', { id: 'np-lang' }, ...LANGUAGES.map(([v, l]) => h('option', { value: v }, l))) as HTMLSelectElement;
   const quality = h('select', {}, ...['standard', 'depth', 'polished', 'verified', 'ultra'].map((q) => h('option', { value: q }, q))) as HTMLSelectElement;
   const npFreeEngine = freeEngineSelect('np-free-engine', '');
@@ -1372,8 +1379,8 @@ async function renderNew() {
   /* ── 👥 personagens da biblioteca (viram o elenco: folha como referência, aparência fixa e voz) ──
      Escolhidos aparecem como cartões; "Escolher" abre o painel com busca/filtros; "Biblioteca" abre a Biblioteca
      inteira num MODAL (criar/editar personagens, rigs, folhas) sem sair do Novo projeto — nada do formulário se perde. */
-  const pickedChars = new Set<string>(episode?.characterIds ?? []);
-  const charVariants: Record<string, string> = { ...(episode?.variants ?? {}) };
+  const pickedChars = new Set<string>(episode?.characterIds ?? nextPart?.characterIds ?? []);
+  const charVariants: Record<string, string> = { ...(episode?.variants ?? nextPart?.variants ?? {}) };
   const charsBox = h('div', { class: 'card', id: 'np-characters' });
   let charRows: CharRow[] = [];
   let repaintChars: () => void = () => {};
@@ -1954,6 +1961,15 @@ async function renderNew() {
   route.addEventListener('change', showSkill);
   const paintClips = () => { serieBox.style.display = (skill as HTMLSelectElement).value === 'microdrama-serie' ? '' : 'none'; const isShorts = (skill as HTMLSelectElement).value === 'shorts-de-video-longo' || (route as HTMLSelectElement).value === 'shorts-de-video-longo'; clipBox.style.display = isShorts || /cortes/.test((route as HTMLSelectElement).value) ? '' : 'none'; clipN.max = isShorts ? '30' : '10'; if (isShorts && Number(clipN.value) < 2) clipN.value = '5'; clipBox.firstChild!.textContent = isShorts ? '✂ Quantidade de shorts (10–30 s cada)' : '✂ Quantidade de clipes'; avatarBox.style.display = /avatar/.test((skill as HTMLSelectElement).value) ? '' : 'none'; };
   route.addEventListener('change', paintClips); skill.addEventListener('change', () => setTimeout(paintClips, 0)); paintClips();
+  /* ➕ Parte N: skill, formato, idioma, estilo e remix do projeto anterior */
+  if (nextPart) {
+    if (nextPart.skillId && Array.from(skill.options).some((o) => o.value === nextPart.skillId)) { skill.value = nextPart.skillId; skill.dispatchEvent(new Event('change')); }
+    if (nextPart.aspect) aspect.value = nextPart.aspect;
+    if (nextPart.language && Array.from(lang.options).some((o) => o.value === nextPart.language)) lang.value = nextPart.language;
+    if (nextPart.visualStyle && Array.from(visualSel.options).some((o) => o.value === nextPart.visualStyle)) visualSel.value = nextPart.visualStyle;
+    if (nextPart.remixMode) remixModeSel.value = nextPart.remixMode;
+    if (Number.isFinite(nextPart.remixSimilarity)) { remixSim.value = String(nextPart.remixSimilarity); remixSim.dispatchEvent(new Event('input')); }
+  }
   /* a rota mudou: as escolhas por etapa eram da rota anterior */
   route.addEventListener('change', () => { if (providers?.steps) { providers = { ...providers, steps: undefined, label: providers.label.replace(/ \+ \d+ etapa.*$/, '') }; } });
   route.addEventListener('change', paintRoutePlan);
@@ -2003,6 +2019,7 @@ async function renderNew() {
       characterIds: pickedChars.size ? [...pickedChars] : undefined,
       characterVariants: Object.keys(charVariants).length ? Object.fromEntries(Object.entries(charVariants).filter(([id]) => pickedChars.has(id))) : undefined,
       series: episode?.series as never,
+      nextPartOf: nextPart?.prevId,
       styleRef: styleRef?.stylePrompt?.trim() ? styleRef : undefined,
       h3Speech: h3SpeechCb.checked || undefined,
       h3SpeechMode: h3SpeechCb.checked && (h3ModeSel.value === 'clone' || h3ModeSel.value === 'internal') ? h3ModeSel.value as 'clone' | 'internal' : undefined,
@@ -4893,13 +4910,8 @@ function renderEditor(keepScroll = false) {
         }) }, `🔁 Próximo episódio (Ep. ${p.series.episode + 1})`) : null,
       /* continuação de projeto que não é série (gibi em partes): mesmo elenco, rota e estilo; o usuário escolhe as páginas novas */
       !p.series?.formula ? h('button', { id: 'btn-next-part', disabled: runningIds.has(p.id),
-        title: `Cria "${nextPartLabel(p.name)}": mesmo elenco (retratos, cenários e objetos copiados), rota, vozes, estilo e legendas; você escolhe o roteiro, as páginas do gibi, o storyboard ou, no remix, o vídeo novo — personagens novos que a parte pedir entram na bíblia`,
-        onclick: () => void guard(async () => {
-          const r = await forge.projectNextPart(p.id);
-          if (!r.project) return;
-          toast(`${r.project.name} criado com o mesmo elenco — confira as páginas e clique em Executar`);
-          await (window as unknown as { __vilaOpenEditor?: (id?: string) => Promise<void> }).__vilaOpenEditor?.(r.project.id);
-        }) }, `➕ Parte ${nextPartNo(p.name)}`) : null,
+        title: `Cria "${nextPartLabel(p.name)}": mesmo elenco (retratos, cenários e objetos copiados), rota, vozes, estilo e legendas; abre o Novo projeto preenchido (definições e elenco da biblioteca já marcados) para você anexar o roteiro, as páginas do gibi, o storyboard ou, no remix, o vídeo novo — personagens novos que a parte pedir entram na bíblia`,
+        onclick: () => void guard(() => openNextPartInNew(p.id)) }, `➕ Parte ${nextPartNo(p.name)}`) : null,
       h('button', { onclick: () => void forge.openFolder(p.id) }, 'Abrir pasta')),
     progressNode(),
     ...(preflight && preflight.projectId === p.id && preflight.steps.some((s) => s.harness)
