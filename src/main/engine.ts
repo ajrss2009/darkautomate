@@ -1035,6 +1035,9 @@ export async function runRoute(opts: RunOptions): Promise<{ ok: boolean; error?:
       /* provedor que nem está instalado: não gasta tentativas nem tempo — vai
          direto para o próximo da cadeia (o aviso já saiu na pré-checagem). */
       let localKey: string | undefined;
+      /* Guru Studio: a conta gera UM pedido por vez — as cenas esperam na fila da conta e a espera não conta no tempo máximo
+         (antes, com 3 cenas em paralelo, a 2ª e a 3ª estouravam o tempo esperando e o pedido já pago ficava sem baixar) */
+      if (binding.type === 'flow' && (binding as { site?: string }).site === 'guru') localKey = `guru:${project.flowAccount || (binding as { account?: string }).account || 'padrão'}`;
       if (binding.type === 'harness') {
         try {
           const r = await resolveHarness(deps.settings, binding, (route ?? project.route)?.harnessFallback);
@@ -1081,7 +1084,7 @@ export async function runRoute(opts: RunOptions): Promise<{ ok: boolean; error?:
           let release: (() => void) | undefined;
           if (localKey) {
             try {
-              release = await acquireLocalModel(localKey, signal, () => emit({ t: 'log', stepId: step.id, sceneId, line: `[${label}] na fila do modelo local (outro pedido em andamento) — a espera não conta no tempo máximo` }));
+              release = await acquireLocalModel(localKey, signal, () => emit({ t: 'log', stepId: step.id, sceneId, line: `[${label}] ${localKey!.startsWith('guru:') ? 'na fila da conta do Guru Studio (uma geração por vez)' : 'na fila do modelo local (outro pedido em andamento)'} — a espera não conta no tempo máximo` }));
             } catch { return { ok: false, reason: 'cancelado' }; }
           }
           const ac = new AbortController();

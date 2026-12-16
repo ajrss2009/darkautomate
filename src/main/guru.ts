@@ -96,6 +96,10 @@ const sleep = (ms: number, signal?: AbortSignal) => new Promise<void>((res, rej)
 interface Sol { id: number; status: string; prompt?: string; resultado_url?: string; erro_mensagem?: string; created_at?: string }
 const LIST = `fetch('/api/solicitacoes?limit=30', { cache: 'no-store' }).then((r) => r.json()).then((j) => (j.solicitacoes || []).map((s) => ({ id: s.id, status: s.status, prompt: String(s.prompt || '').slice(0, 200), resultado_url: s.resultado_url, erro_mensagem: s.erro_mensagem, created_at: s.created_at })))`;
 
+const LIST_LONG = LIST.replace('limit=30', 'limit=100');
+/** pedido já enviado e pago que ainda não foi baixado (tempo estourado, app fechado): fica ao lado do destino e é recuperado no próximo pedido da cena */
+export const guruPendingFile = (dest: string) => `${dest}.guru-pending.json`;
+
 export interface GuruPageModel { id: string; name: string; media: string; audio: boolean; provider?: string; maxRefs?: number; maxFrames?: number; durations?: number[]; blocked?: boolean; needsStartFrame?: boolean }
 
 /**
@@ -241,6 +245,28 @@ export async function guruGenerate(job: GuruJob): Promise<string> {
     const q = (lim as Record<string, { remaining?: number; limit?: number } | undefined>)[image ? 'guru_studio_image' : 'guru_studio_video'];
     if (q && typeof q.remaining === 'number' && q.remaining <= 0) throw new Error(`Guru Studio: limite diário de ${image ? 'imagens' : 'vídeos'} atingido (${q.limit}) — renova às 00:00 de Brasília`);
 
+    /* RECUPERAÇÃO: um pedido desta cena já foi enviado (e gasto) numa tentativa anterior que estourou o tempo ou foi
+       interrompida — o Guru terminou (ou termina) de gerar; baixa esse em vez de pedir outro */
+    let mine: Sol | undefined;
+    const pend = guruPendingFile(job.dest);
+    try {
+      const pj = JSON.parse(fs.readFileSync(pend, 'utf8')) as { id?: number; at?: number };
+      const fresh = pj.id && Date.now() - (pj.at ?? 0) < 48 * 3600_000;
+      const s0 = fresh ? (await evalIn<Sol[]>(cdp, session, LIST_LONG).catch(() => [] as Sol[])).find((x) => x.id === pj.id) : undefined;
+      if (s0 && (s0.status === 'gerado' || s0.status === 'gerando')) {
+        job.log(`Guru Studio: o pedido #${s0.id} desta cena (de uma tentativa anterior) ${s0.status === 'gerado' ? 'já está pronto' : 'ainda está gerando'} — recuperando em vez de pedir outro`);
+        mine = s0;
+        const until = Date.now() + 30 * 60_000;
+        while (mine.status === 'gerando' && Date.now() < until) {
+          await sleep(8000, job.signal);
+          mine = (await evalIn<Sol[]>(cdp, session, LIST_LONG).catch(() => [] as Sol[])).find((x) => x.id === pj.id) ?? mine;
+        }
+        if (mine.status !== 'gerado' || !mine.resultado_url) { job.log(`Guru Studio: o pedido #${pj.id} não terminou (${mine.status}${mine.erro_mensagem ? ` — ${mine.erro_mensagem.slice(0, 120)}` : ''}) — pedindo de novo`); mine = undefined; }
+      }
+      if (!mine) fs.rmSync(pend, { force: true });
+    } catch { /* sem pedido pendente */ }
+
+    if (!mine) {
     /* a página só aceita um pedido em geração por vez: espera o anterior terminar */
     const t0 = Date.now();
     for (;;) {
@@ -309,11 +335,11 @@ export async function guruGenerate(job: GuruJob): Promise<string> {
     if (!sent.ok || sent.data['success'] === false) throw new Error(`Guru Studio recusou o pedido (${sent.status}): ${String(sent.data['error'] ?? sent.data['message'] ?? '').slice(0, 200)}`);
     const sentId = Number((sent.data['solicitacao'] as { id?: number } | undefined)?.id ?? sent.data['id']) || undefined;
     job.log(`Guru Studio: pedido enviado (${String(cfg['studio_model_name'] ?? job.spec?.name ?? m.name)}, ${aspect}${image ? '' : `, ${seconds} s`}, ${prompt.length} caracteres${sentId ? `, #${sentId}` : ''}) — gerando…`);
+    if (sentId) { try { fs.mkdirSync(path.dirname(job.dest), { recursive: true }); fs.writeFileSync(pend, JSON.stringify({ id: sentId, at: Date.now(), model: modelId })); } catch { /* só a recuperação fica sem o registro */ } }
 
     /* acompanha o histórico até o clipe ficar pronto */
     const deadline = Date.now() + (job.timeoutMs ?? 30 * 60_000);
     const head = prompt.slice(0, 120);
-    let mine: Sol | undefined;
     while (Date.now() < deadline) {
       await sleep(8000, job.signal);
       const list = await evalIn<Sol[]>(cdp, session, LIST).catch(() => [] as Sol[]);
@@ -323,6 +349,7 @@ export async function guruGenerate(job: GuruJob): Promise<string> {
       if (mine.status === 'gerado' && mine.resultado_url) break;
     }
     if (!mine?.resultado_url) throw new Error('Guru Studio: o vídeo não ficou pronto a tempo');
+    }
 
     /* baixa pela própria página (mesma sessão) */
     const data = await evalIn<string>(cdp, session, `fetch(${JSON.stringify(mine.resultado_url)}).then((r) => { if (!r.ok) throw new Error('download ' + r.status); return r.arrayBuffer(); }).then((buf) => {
@@ -331,6 +358,7 @@ export async function guruGenerate(job: GuruJob): Promise<string> {
     if (buf.length < (image ? 2000 : 10_000)) throw new Error('Guru Studio: o arquivo baixado veio vazio');
     fs.mkdirSync(path.dirname(job.dest), { recursive: true });
     fs.writeFileSync(job.dest, buf);
+    fs.rmSync(pend, { force: true });
     job.log(`Guru Studio: ${image ? 'imagem' : 'clipe'} #${mine.id} baixado (${(buf.length / 1e6).toFixed(1)} MB)`);
     return job.dest;
   } finally {
