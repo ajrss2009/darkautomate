@@ -632,6 +632,15 @@ async function renderProjects() {
         h('button', { class: 'ref', title: 'Atualizar este projeto (relê do disco e refaz a miniatura)', onclick: () => void guard(async () => { await forge.refreshProject(p.id); toast(`"${p.name}" atualizado`); await renderProjects(); }) }, '↻ Atualizar'),
         h('button', { class: 'q-add', onclick: () => { if (inQ) { queue = queue.filter((x) => x !== p.id); queueStatus.delete(p.id); saveQueue(); } else enqueue([p.id]); void renderProjects(); } }, inQ ? '✓ No lote' : '＋ Lote'),
         h('button', { class: 'dup', onclick: () => void guard(async () => { await forge.duplicateProject(p.id); void renderProjects(); }) }, 'Duplicar'),
+        /* ➕ Parte N: série a partir deste projeto — mesmo elenco (retratos, cenários e objetos copiados); personagens novos entram se o roteiro, gibi ou storyboard pedir */
+        h('button', { class: 'next-part', disabled: !!p.running,
+          title: `Cria "${nextPartLabel(p.name)}": mesmo elenco (retratos, cenários e objetos copiados), rota, vozes, estilo e legendas; você escolhe o roteiro, as páginas do gibi, o storyboard ou, no remix, o vídeo novo — personagens novos que a parte pedir entram na bíblia`,
+          onclick: () => void guard(async () => {
+            const r = await forge.projectNextPart(p.id);
+            if (!r.project) return;
+            toast(`${r.project.name} criado com o mesmo elenco — confira e clique em Executar`);
+            await renderProjects();
+          }) }, `➕ Parte ${nextPartNo(p.name)}`),
         h('button', { class: 'derive', title: 'Criar um NOVO projeto a partir deste trocando estilo/skill, rota, formato, idioma ou duração (o original não muda)', disabled: !!p.running, onclick: () => void openDeriveDialog(p) }, '🔀 Variação'),
         h('button', { class: 'cfg-save', title: 'Salvar a configuração COMPLETA deste projeto (rota com o provedor/modelo de cada etapa, vozes, elenco, legenda, efeitos, música, publicação) e os provedores que ela usa — ou aplicar uma configuração salva', disabled: !!p.running, onclick: () => void openProjectConfigDialog(p) }, '💾 Config'),
         h('button', { class: 'lang-mig', title: 'Criar uma cópia em outro idioma: traduz o roteiro e refaz narração, legendas e cenas com texto', disabled: !!p.running, onclick: () => openMigrateDialog(p) }, '🌐 Idioma'),
