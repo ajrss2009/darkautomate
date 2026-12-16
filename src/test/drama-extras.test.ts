@@ -721,8 +721,26 @@ console.log('drama-extras tests: OK');
     { id: 'pv-gemini-nano-banana-2.1', name: 'Nano Banana 2.1', media: 'image', audio: false },
     { id: 'sora-2', name: 'Sora 2', media: 'video', audio: false },
   ];
-  assert.deepEqual(guruVideoCandidates(page, 'byte-seedance-2-5'), ['byte-seedance-2-5', 'google-veo-3-1', 'sora-2']);
-  assert.deepEqual(guruVideoCandidates([], 'byte-seedance-2-5'), ['byte-seedance-2-5']);
+  const ids = (l: Array<{ id: string }>) => l.map((m) => m.id);
+  assert.deepEqual(ids(guruVideoCandidates(page, 'byte-seedance-2-5')), ['byte-seedance-2-5', 'google-veo-3-1', 'sora-2']);
+  /* sem a lista da página: a ficha do levantamento — com referência de personagem primeiro (mais refs antes), depois só texto */
+  const fb = guruVideoCandidates([], 'byte-seedance-2-5');
+  assert.deepEqual(ids(fb).slice(0, 7), ['byte-seedance-2-5', 'akool-pixverse-v6', 'akool-pixverse-c1-reference', 'akool-pixverse-v5-6-reference', 'byte-seedance-2-0-mini', 'hailuo-03', 'ff-kling-3.0-omni'], ids(fb).join(' '));
+  assert.ok(fb.every((m) => m.audio) && !ids(fb).includes('akool-premium'));
+  /* da página: bloqueado e "precisa de quadro inicial" ficam fora; refs da página valem */
+  const live = guruVideoCandidates([{ id: 'byte-seedance-2-5', name: 'Seedance 2.5', media: 'video', audio: true, maxRefs: 9 },
+    { id: 'akool-premium', name: 'Akool Premium', media: 'video', audio: true, needsStartFrame: true }, { id: 'ff-kling-3.0', name: 'Kling 3.0', media: 'video', audio: true, maxRefs: 0 },
+    { id: 'hailuo-03', name: 'Hailuo H3', media: 'video', audio: true, maxRefs: 3 }, { id: 'x-blocked', name: 'Veo', media: 'video', audio: true, maxRefs: 5, blocked: true }], 'byte-seedance-2-5');
+  assert.deepEqual(ids(live), ['byte-seedance-2-5', 'hailuo-03', 'ff-kling-3.0']);
+  /* "fica falhando": 2 falhas seguidas em 30 min → o Seedance 2.5 vai para o fim; quem gerou por último vem primeiro */
+  const { guruNote, guruSick } = require('../main/guru') as typeof import('../main/guru');
+  const hm = new Map(); const now = 1_000_000_000;
+  const note = (id: string, ok: boolean) => { const h = hm.get(id) ?? { fails: 0, at: now }; hm.set(id, ok ? { fails: 0, at: now, ok: now } : { ...h, fails: h.fails + 1, at: now }); };
+  note('byte-seedance-2-5', false); note('byte-seedance-2-5', false); note('hailuo-03', true);
+  const sick = ids(guruVideoCandidates([], 'byte-seedance-2-5', hm, now));
+  assert.equal(sick[0], 'hailuo-03', sick.join(' ')); assert.equal(sick[sick.length - 1], 'byte-seedance-2-5');
+  assert.ok(!guruSick(hm.get('byte-seedance-2-5'), now + 31 * 60_000), 'depois de 30 min volta a tentar');
+  void guruNote;
   const { withTaomateAfterGuru } = require('../main/engine') as typeof import('../main/engine');
   const guru = { type: 'flow', site: 'guru' } as never;
   const out = withTaomateAfterGuru({ kind: 'video' }, [guru, { type: 'api', provider: 'x' } as never]);

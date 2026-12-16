@@ -21,7 +21,7 @@ import { runShowrunner, showrunnerKind } from './showrunner';
 import * as prov from './providers';
 import * as ff from './ffmpeg';
 import { clipDefectScore, judgeClipWith } from './vision';
-import { guruGenerate, guruPageModels, guruPrompt, guruVideoCandidates, GURU_IMAGE_DEFAULT, GURU_MAX_PROMPT, GURU_MAX_REFS, GURU_MODELS } from './guru';
+import { guruGenerate, guruHealth, guruNote, guruPageModels, guruPrompt, guruVideoCandidates, GURU_IMAGE_DEFAULT, GURU_MAX_PROMPT, GURU_MAX_REFS, GURU_MODELS, type GuruPageModel } from './guru';
 import { graphFamily, injectModelLora, projectPeriod } from '../shared/period-style';
 import { spawn } from 'node:child_process';
 import { decodeMono, hexColor, isAppVisualizer, visualizerBox, writeVisualizer } from './visualizer';
@@ -2621,22 +2621,29 @@ async function guruExec(c: ExecContext): Promise<ExecResult> {
     /* o modelo pedido falhou → os OUTROS modelos de vídeo com áudio/fala que a página oferece; todos falharam → o erro sobe
        e a etapa segue para a reserva (MiniMax H3 Taomate no ComfyUI) só nesta cena */
     const preferred = GURU_MODELS[b.model ?? 'seedance-2-5']?.id ?? String(b.model);
-    let ids = [preferred];
+    /* ordem: o pedido (se não anda falhando), quem gerou por último, os de referência de personagem e os de só texto, todos com áudio */
+    const page = await guruPageModels(port).catch(() => [] as GuruPageModel[]);
+    const order = guruVideoCandidates(page, preferred, guruHealth);
+    if (order[0]?.id !== preferred) c.log(`Guru Studio: ${preferred} falhou seguidamente nas últimas cenas — começando por ${order[0]?.name ?? order[0]?.id}`);
     let lastErr: Error | undefined;
-    for (let i = 0; i < ids.length; i++) {
-      const id = ids[i]!;
+    for (let i = 0; i < order.length; i++) {
+      const m = order[i]!;
+      const id = m.id;
       try {
-        await guruGenerate({ port, prompt: sent, images, aspect: c.project.aspect ?? '16:9', seconds, model: b.model, modelId: id === preferred ? undefined : id, dest, log: c.log, signal: c.signal });
-        if (id !== preferred) c.log(`Guru Studio: cena gerada com ${id} (o modelo pedido falhou)`);
+        if (id !== preferred && !(m.maxRefs ?? 0) && images.length) c.log(`Guru Studio: ${m.name} não leva referência de personagem — vai só o texto`);
+        await guruGenerate({ port, prompt: sent, images, aspect: c.project.aspect ?? '16:9', seconds, model: b.model, modelId: id === preferred ? undefined : id,
+          spec: id === preferred ? undefined : { durations: m.durations, maxRefs: m.maxRefs ?? 0, name: m.name }, dest, log: c.log, signal: c.signal });
+        guruNote(id, true);
+        if (id !== preferred) c.log(`Guru Studio: cena gerada com ${m.name} (${m.provider ?? 'Guru Studio'}) — o modelo pedido falhou`);
         return { files: [dest] };
       } catch (e) {
         if (c.signal.aborted) throw e;
         lastErr = e as Error;
         /* login ou limite diário valem para todos os modelos: não adianta tentar outro */
         if (/não está logada|limite diário/i.test(lastErr.message)) break;
-        if (i === 0) ids = guruVideoCandidates(await guruPageModels(port).catch(() => []), preferred);
-        const next = ids[i + 1];
-        c.log(`Guru Studio: ${id} falhou (${lastErr.message.slice(0, 160)})${next ? ` — tentando ${next} (vídeo com áudio)` : ' — nenhum outro modelo com áudio disponível'}`);
+        guruNote(id, false);
+        const next = order[i + 1];
+        c.log(`Guru Studio: ${m.name} falhou (${lastErr.message.slice(0, 160)})${next ? ` — tentando ${next.name} (${next.provider ?? 'Guru Studio'}, vídeo com áudio)` : ' — nenhum outro modelo com áudio disponível'}`);
       }
     }
     throw lastErr ?? new Error('Guru Studio: nenhum modelo gerou a cena');

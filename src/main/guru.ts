@@ -33,6 +33,8 @@ export interface GuruJob {
   media?: 'video' | 'image';
   /** id do modelo no Guru Studio (ex.: 'pv-gemini-nano-banana-2.1'); vídeo: chave de GURU_MODELS */
   modelId?: string;
+  /** ficha do modelo de reserva: durações aceitas e quantas referências leva (0 = só texto) */
+  spec?: Pick<GuruPageModel, 'durations' | 'maxRefs' | 'name'>;
   dest: string;
   log: (l: string) => void;
   signal?: AbortSignal;
@@ -91,7 +93,43 @@ const sleep = (ms: number, signal?: AbortSignal) => new Promise<void>((res, rej)
 interface Sol { id: number; status: string; prompt?: string; resultado_url?: string; erro_mensagem?: string; created_at?: string }
 const LIST = `fetch('/api/solicitacoes?limit=30', { cache: 'no-store' }).then((r) => r.json()).then((j) => (j.solicitacoes || []).map((s) => ({ id: s.id, status: s.status, prompt: String(s.prompt || '').slice(0, 200), resultado_url: s.resultado_url, erro_mensagem: s.erro_mensagem, created_at: s.created_at })))`;
 
-export interface GuruPageModel { id: string; name: string; media: string; audio: boolean }
+export interface GuruPageModel { id: string; name: string; media: string; audio: boolean; provider?: string; maxRefs?: number; maxFrames?: number; durations?: number[]; blocked?: boolean; needsStartFrame?: boolean }
+
+/**
+ * Modelos de VÍDEO COM ÁUDIO do Guru Studio (levantamento de 15/12/2026, registro STUDIO_MODELS da página), na ordem de
+ * reserva para cena com fala: primeiro os que aceitam várias referências de personagem (elementos), do que mais aceita
+ * ao que menos; depois os que só levam texto (sem referência: o personagem sai pela descrição). Vale quando a página
+ * não deixa ler a lista; com a lista da página, os dados dela vencem.
+ */
+export const GURU_AUDIO_VIDEO: GuruPageModel[] = [
+  { id: 'byte-seedance-2-5', name: 'Seedance 2.5', provider: 'Byte', media: 'video', audio: true, maxRefs: 9, maxFrames: 2, durations: [5, 10, 15] },
+  { id: 'akool-pixverse-v6', name: 'PixVerse V6 (Akool)', provider: 'Akool AI', media: 'video', audio: true, maxRefs: 10, maxFrames: 2, durations: [5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15] },
+  { id: 'akool-pixverse-c1-reference', name: 'PixVerse C1 Reference (Akool)', provider: 'Akool AI', media: 'video', audio: true, maxRefs: 7, maxFrames: 0, durations: [5, 8, 10] },
+  { id: 'akool-pixverse-v5-6-reference', name: 'PixVerse V5.6 Reference (Akool)', provider: 'Akool AI', media: 'video', audio: true, maxRefs: 7, maxFrames: 0, durations: [5, 8, 10] },
+  { id: 'byte-seedance-2-0-mini', name: 'Seedance 2.0 Mini', provider: 'Byte', media: 'video', audio: true, maxRefs: 4, maxFrames: 2, durations: [5] },
+  { id: 'hailuo-03', name: 'MiniMax Hailuo H3 Turbo', provider: 'Leonardo Motion', media: 'video', audio: true, maxRefs: 3, maxFrames: 2, durations: [6, 10, 15] },
+  { id: 'ff-kling-3.0-omni', name: 'Kling 3.0 Omni O3 (Firefly)', provider: 'Adobe Firefly', media: 'video', audio: true, maxRefs: 0, maxFrames: 2, durations: [5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15] },
+  { id: 'ff-kling-3.0', name: 'Kling 3.0 (Firefly)', provider: 'Adobe Firefly', media: 'video', audio: true, maxRefs: 0, maxFrames: 2, durations: [5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15] },
+  { id: 'ff-veo-3.1-fast', name: 'Veo 3.1 Fast (Firefly)', provider: 'Adobe Firefly', media: 'video', audio: true, maxRefs: 0, maxFrames: 2, durations: [4, 6, 8] },
+  { id: 'gm-minimax-h3', name: 'MiniMax H3 (GuruMotion)', provider: 'GuruMotion AI', media: 'video', audio: true, maxRefs: 0, maxFrames: 2, durations: [5, 10, 15] },
+  { id: 'akool-pixverse-c1', name: 'PixVerse C1 (Akool)', provider: 'Akool AI', media: 'video', audio: true, maxRefs: 0, maxFrames: 2, durations: [5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15] },
+  { id: 'dreamina-seedance-2.0-fast', name: 'Dreamina Seedance 2.5', provider: 'Dreamina AI', media: 'video', audio: true, maxRefs: 0, maxFrames: 2, durations: [5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15] },
+  { id: 'gm-ltx-2.3', name: 'LTX 2.5 (GuruMotion)', provider: 'GuruMotion AI', media: 'video', audio: true, maxRefs: 0, maxFrames: 1, durations: [5, 8, 10] },
+  { id: 'akool-pixverse-v5-6', name: 'PixVerse V5.6 (Akool)', provider: 'Akool AI', media: 'video', audio: true, maxRefs: 0, maxFrames: 2, durations: [5, 8, 10] },
+  { id: 'akool-basic', name: 'Akool Basic', provider: 'Akool AI', media: 'video', audio: true, maxRefs: 0, maxFrames: 1, durations: [5, 8, 10] },
+];
+/** vídeo com áudio sem botão de áudio na página (o som é nativo do modelo) */
+const NATIVE_AUDIO = /^(gm-minimax-h3|gm-ltx|dreamina-seedance)/;
+
+/** Saúde dos modelos nesta sessão do app: falhas seguidas e último sucesso (o modelo que "fica falhando" vai para o fim). */
+export interface GuruHealth { fails: number; at: number; ok?: number }
+export const guruHealth = new Map<string, GuruHealth>();
+export function guruNote(id: string, ok: boolean, now = Date.now()): void {
+  const h = guruHealth.get(id) ?? { fails: 0, at: now };
+  guruHealth.set(id, ok ? { fails: 0, at: now, ok: now } : { ...h, fails: h.fails + 1, at: now });
+}
+/** O modelo falhou 2+ vezes seguidas nos últimos 30 min: pula na próxima cena (volta a ser tentado depois). Função pura. */
+export function guruSick(h: GuruHealth | undefined, now = Date.now()): boolean { return !!h && h.fails >= 2 && now - h.at < 30 * 60_000; }
 
 const IMAGE_MODEL = /image|imagem|nano|banana|flux|imagen|seedream|gpt-?image|ideogram|recraft|midjourney|upscal/i;
 const VIDEO_MODEL = /video|vídeo|seedance|veo|kling|sora|wan|hailuo|minimax|pixverse|vidu|runway|luma|ltx|hunyuan/i;
@@ -101,10 +139,21 @@ const AUDIO_MODEL = /audio|áudio|veo[ -]?3|seedance[ -]?2|kling[ -]?(?:2\.6|3)|
  * Ordem de tentativa no Guru Studio: o modelo pedido primeiro, depois os OUTROS modelos de vídeo da página que geram
  * áudio/fala (a cena tem falas: um modelo mudo não serve). Sem lista da página, só o pedido. Função pura.
  */
-export function guruVideoCandidates(page: GuruPageModel[], preferred: string): string[] {
-  const video = page.filter((m) => !IMAGE_MODEL.test(`${m.id} ${m.name}`) && (/video/i.test(m.media) || (!m.media && VIDEO_MODEL.test(`${m.id} ${m.name}`))));
-  const talk = video.filter((m) => m.audio || AUDIO_MODEL.test(`${m.id} ${m.name}`));
-  return [...new Set([preferred, ...talk.map((m) => m.id)])];
+export function guruVideoCandidates(page: GuruPageModel[], preferred: string, health: Map<string, GuruHealth> = new Map(), now = Date.now()): GuruPageModel[] {
+  const src = page.length ? page : GURU_AUDIO_VIDEO;
+  const video = src.filter((m) => !m.blocked && !m.needsStartFrame && !IMAGE_MODEL.test(`${m.id} ${m.name}`) && (/video/i.test(m.media) || (!m.media && VIDEO_MODEL.test(`${m.id} ${m.name}`))));
+  const talk = video.filter((m) => m.audio || NATIVE_AUDIO.test(m.id) || AUDIO_MODEL.test(`${m.id} ${m.name}`));
+  /* ordem: o pedido; os que levam referência de personagem (mais referências primeiro); os de só texto na ordem da ficha */
+  const rank = (m: GuruPageModel) => { const i = GURU_AUDIO_VIDEO.findIndex((x) => x.id === m.id); return i < 0 ? 99 : i; };
+  const withRefs = talk.filter((m) => (m.maxRefs ?? 0) > 0).sort((a, b) => (b.maxRefs ?? 0) - (a.maxRefs ?? 0) || rank(a) - rank(b));
+  const textOnly = talk.filter((m) => !((m.maxRefs ?? 0) > 0)).sort((a, b) => rank(a) - rank(b));
+  const pref = src.find((m) => m.id === preferred) ?? GURU_AUDIO_VIDEO.find((m) => m.id === preferred) ?? { id: preferred, name: preferred, media: 'video', audio: true };
+  const all = [...new Map([pref, ...withRefs, ...textOnly].map((m) => [m.id, m])).values()];
+  /* quem anda falhando (2+ falhas seguidas nos últimos 30 min) vai para o fim; quem acabou de gerar vem antes dos outros reservas */
+  const sick = all.filter((m) => guruSick(health.get(m.id), now)), well = all.filter((m) => !guruSick(health.get(m.id), now));
+  const okFirst = (l: GuruPageModel[]) => l.filter((m) => health.get(m.id)?.ok).concat(l.filter((m) => !health.get(m.id)?.ok));
+  const head = well[0]?.id === preferred ? [well[0]] : [];
+  return [...head, ...okFirst(well.slice(head.length)), ...sick];
 }
 
 /** Lê da página do Guru Studio os modelos que ela oferece (pelo registro usado por getModelById); [] se não achar. */
@@ -122,8 +171,11 @@ export async function guruPageModels(port: number): Promise<GuruPageModel[]> {
       const names = typeof getModelById === 'function' ? String(getModelById).match(/[A-Za-z_$][\\w$]*/g) || [] : [];
       for (const n of new Set(names)) { try { scan(eval(n), 0); } catch (e) { /* não é variável */ } }
       for (const k of Object.getOwnPropertyNames(window)) { if (/model/i.test(k)) { try { scan(window[k], 0); } catch (e) { /* ignora */ } } }
-      return [...seen.values()].map((m) => ({ id: m.id, name: String(m.name || m.nome || m.label), media: String(m.media_type || m.mediaType || m.type || m.category || m.categoria || ''),
-        audio: !!(m.audio || m.has_audio || m.hasAudio || m.supportsAudio || m.supports_audio || m.motion_has_audio || (m.features && (m.features.audio || m.features.has_audio))) }));
+      try { scan(STUDIO_MODELS, 0); } catch (e) { /* página sem o registro */ }
+      const blocked = (m) => { try { return typeof isModelPlatformBlocked === 'function' && !!isModelPlatformBlocked(m); } catch (e) { return false; } };
+      return [...seen.values()].map((m) => ({ id: m.id, name: String(m.name || m.nome || m.label), media: String(m.media_type || m.mediaType || m.type || m.category || m.categoria || ''), provider: m.provider,
+        audio: !!(m.supportsAudioToggle || m.audio || m.has_audio || m.hasAudio || m.supportsAudio || m.supports_audio || m.motion_has_audio || (m.features && (m.features.audio || m.features.has_audio))),
+        maxRefs: Number(m.maxElements) || 0, maxFrames: Number(m.maxFrames) || 0, durations: Array.isArray(m.durations) ? m.durations : undefined, blocked: blocked(m), needsStartFrame: !!(m.requiresStartFrame || m.startFrameRequired) }));
     })()`, 30_000);
     return Array.isArray(list) ? list : [];
   } catch { return []; } finally { cdp.close(); }
@@ -134,7 +186,7 @@ export async function guruGenerate(job: GuruJob): Promise<string> {
   const image = job.media === 'image';
   const m = GURU_MODELS[job.model ?? 'seedance-2-5'] ?? GURU_MODELS['seedance-2-5']!;
   const modelId = image ? (job.modelId || GURU_IMAGE_DEFAULT) : (job.modelId || m.id);
-  const seconds = guruSeconds(job.seconds, m);
+  const seconds = guruSeconds(job.seconds, job.spec?.durations?.length ? { ...m, durations: job.spec.durations } : m);
   const aspect = guruAspect(job.aspect);
   const prompt = guruPrompt(job.prompt);
   const cdp = await Cdp.connect(job.port);
@@ -167,7 +219,7 @@ export async function guruGenerate(job: GuruJob): Promise<string> {
 
     /* referências: mesma rota de envio da página (assinatura + PUT), com a alternativa por data URL */
     const urls: string[] = [];
-    for (const f of job.images.slice(0, image ? GURU_IMAGE_MAX_REFS : GURU_MAX_REFS)) {
+    for (const f of job.images.slice(0, image ? GURU_IMAGE_MAX_REFS : Math.min(GURU_MAX_REFS, job.spec?.maxRefs ?? GURU_MAX_REFS))) {
       const b64 = fs.readFileSync(f).toString('base64');
       const ext = path.extname(f).slice(1).toLowerCase();
       const type = ext === 'png' ? 'image/png' : ext === 'webp' ? 'image/webp' : 'image/jpeg';
@@ -218,7 +270,7 @@ export async function guruGenerate(job: GuruJob): Promise<string> {
     const sent = await evalIn<{ ok: boolean; status: number; data: Record<string, unknown> }>(cdp, session, `fetch('/api/solicitacoes', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: ${JSON.stringify(JSON.stringify(payload))} }).then(async (r) => ({ ok: r.ok, status: r.status, data: await r.json().catch(() => ({})) }))`);
     if (!sent.ok || sent.data['success'] === false) throw new Error(`Guru Studio recusou o pedido (${sent.status}): ${String(sent.data['error'] ?? sent.data['message'] ?? '').slice(0, 200)}`);
     const sentId = Number((sent.data['solicitacao'] as { id?: number } | undefined)?.id ?? sent.data['id']) || undefined;
-    job.log(`Guru Studio: pedido enviado (${String(cfg['studio_model_name'] ?? m.name)}, ${aspect}${image ? '' : `, ${seconds} s`}, ${prompt.length} caracteres${sentId ? `, #${sentId}` : ''}) — gerando…`);
+    job.log(`Guru Studio: pedido enviado (${String(cfg['studio_model_name'] ?? job.spec?.name ?? m.name)}, ${aspect}${image ? '' : `, ${seconds} s`}, ${prompt.length} caracteres${sentId ? `, #${sentId}` : ''}) — gerando…`);
 
     /* acompanha o histórico até o clipe ficar pronto */
     const deadline = Date.now() + (job.timeoutMs ?? 30 * 60_000);
