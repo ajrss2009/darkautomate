@@ -302,7 +302,12 @@ export function buildRef2vPrompt(spec: H3SceneSpec): string {
   /* MORTO EM CENA: a regra de olhar ("os dois conversam", "olhos em quem escuta") fazia o H3 criar um ERNE vivo, em pé,
      ao lado do ERNE no altar (ressuscitei s05). O corpo fica imóvel, uma vez só, e quem fala olha para ele. */
   for (const n of dead) head.push(`${n} is a lifeless body in the whole video: lying flat and motionless with eyes closed; ${n} never stands up, never moves and never talks, and appears only once, as that body.`);
-  if (shots.length > 1) head.push('Every shot happens in the same place: the same walls, windows, furniture, decoration and light continue across the cuts, only seen from a new angle.');
+  /* TELEFONEMA: na HQ cada um está num lugar, cada um com o seu telefone de fio. Com a regra de "mesmo lugar" e o olhar
+     para o parceiro, o H3 punha os dois lado a lado na mesma sala, falando ao telefone um com o outro. Agora: um plano
+     para cada interlocutor, sozinho no lugar dele, e os dois nunca no mesmo quadro. */
+  const phone = phoneCallSpeakers(shots);
+  if (phone.length) head.push(`This is a telephone call: ${phone.join(' and ')} are in different places, far apart, each holding the handset of a corded landline telephone to the ear. Every shot shows ONLY the person who is talking, alone in their own place; ${phone.join(' and ')} are never in the same frame or the same room, never side by side, and there is no split screen. The cuts go back and forth between the two places.`);
+  else if (shots.length > 1) head.push('Every shot happens in the same place: the same walls, windows, furniture, decoration and light continue across the cuts, only seen from a new angle.');
 
   const parts: string[] = [];
   shots.forEach((s, i) => {
@@ -332,7 +337,10 @@ export function buildRef2vPrompt(spec: H3SceneSpec): string {
 
     /* OLHAR: sem direção escrita, o H3 punha quem fala de frente para a câmera (retratos de estúdio são frontais).
        Eixo fixo: 1º personagem à esquerda olhando para a direita; o outro à direita olhando para a esquerda. */
-    {
+    if (phone.length && s.speaker && !s.thought) {
+      const me = s.speaker.trim().toUpperCase();
+      bits.push(`${me} is the only person in this shot, alone in ${me}'s own place, holding the corded telephone handset to the ear and speaking into it, eyes slightly down or into the distance, never into the camera lens; ${phone.filter((n) => n !== me).join(' and ')} is somewhere else and does not appear in this shot.`);
+    } else {
       const castNames = pics.filter((p) => p.role === 'character').map((p) => p.name.trim().toUpperCase()).filter((n) => !dead.includes(n));
       const gaze = /toward|towards|looks? at|look(?:s|ing)? (?:left|right)|facing|profile|across|turns? to|off-screen|face each other|to each other|eyes on/i;
       if (far) bits.push(/behind|from the back|backs?\b|walking away/i.test(s.action ?? '') ? 'They are seen from behind, faces not visible.' : 'The figures stay small and far away, faces not visible; the landscape fills most of the frame.');
@@ -363,7 +371,7 @@ export function buildRef2vPrompt(spec: H3SceneSpec): string {
       else {
         /* o olhar DENTRO da fala: só a regra separada não bastava — a RUIVA falava encarando a lente (lutadoras s01) */
         const poi = !talksToLens ? gazeTarget(s.action ?? '', s.speaker) ?? pics.filter((p) => p.role === 'character').map((p) => p.name.trim().toUpperCase()).find((n) => n !== s.speaker!.trim().toUpperCase() && new RegExp(`(?<![\\p{L}\\p{N}_])${esc(n)}(?![\\p{L}\\p{N}_])`, 'iu').test(s.action ?? '')) ?? (s.to && !dead.includes(s.to.trim().toUpperCase()) && (s.action ?? '').toUpperCase().includes(s.to.trim().toUpperCase()) ? s.to : undefined) : undefined;
-        bits.push(`${who}${poi ? ` looking at ${poi}, not at the camera,` : ''} says ${said} Only ${s.speaker} moves the lips, everyone else stays silent.`);
+        bits.push(`${who}${poi && !phone.length ? ` looking at ${poi}, not at the camera,` : phone.length ? ' into the telephone handset' : ''} says ${said} Only ${s.speaker} moves the lips, everyone else stays silent.`);
       }
     }
     parts.push(bits.join(' '));
@@ -434,6 +442,13 @@ export function fuseEmptyDialogue(shots: H3Shot[]): H3Shot[] {
  * falante da cena → o falante das cenas vizinhas. Lado: eixo fixo do par na história — quem fala primeiro na história
  * fica à esquerda e olha para a direita. Função pura.
  */
+/** TELEFONEMA (telefone fixo de fio da HQ): duas ou mais pessoas falando ao telefone na mesma cena. */
+const PHONE = /\b(?:tele?phones?|phones?|handsets?|receivers?|rotary|landline|dial(?:s|ing|ed)?|on the line|phone call|calls? on the)\b/i;
+export function phoneCallSpeakers(shots: H3Shot[]): string[] {
+  const who = [...new Set(shots.map((s) => (s.speaker ?? '').trim().toUpperCase()).filter(Boolean))];
+  return who.length >= 2 && shots.some((s) => PHONE.test(s.action ?? '')) ? who : [];
+}
+
 export function shotAddressees(scenes: Array<{ id: string; speaker?: string; shots?: H3Shot[] }>, sceneId: string, cast: string[]): H3Shot[] {
   const up = (v?: string) => (v ?? '').normalize('NFC').trim().toUpperCase();
   const k = scenes.findIndex((x) => x.id === sceneId);

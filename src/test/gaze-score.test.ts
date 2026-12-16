@@ -1,5 +1,5 @@
 import * as assert from 'node:assert/strict';
-import { buildRef2vPrompt, gazeTarget, shotAddressees } from '../main/h3-ref2v';
+import { buildRef2vPrompt, gazeTarget, phoneCallSpeakers, shotAddressees } from '../main/h3-ref2v';
 import { sameOutfit } from '../main/story-refs';
 import { scoreEnvelope, sceneIntensity } from '../main/music-brief';
 
@@ -55,5 +55,22 @@ assert.equal(gazeTarget('JUDITH looking down at the contract'), 'the contract');
   assert.ok(Math.abs(at(18) - 0.75) < 1e-9, 'tristeza desce');
   assert.ok(at(9.9) > 0.75 && at(9.9) < 1.6, 'rampa curta no choque');
   assert.equal(scoreEnvelope(p, { scenes: [{ id: 's01', start: 0, seconds: 5 }] }), undefined, 'uma cena só: plana');
+}
+/* TELEFONEMA: um plano para cada interlocutor, nunca os dois no mesmo quadro */
+{
+  const shots = [
+    { speaker: 'HAL', line: 'Lenore, preciso te ver.', action: 'HAL in his office holds the corded telephone handset to his ear.' },
+    { speaker: 'LENORE', line: 'Não ligue mais aqui.', action: 'LENORE in her bedroom answers the rotary phone.' },
+  ];
+  assert.deepEqual(phoneCallSpeakers(shots), ['HAL', 'LENORE']);
+  assert.deepEqual(phoneCallSpeakers([{ speaker: 'HAL', line: 'Oi', action: 'HAL talks to LENORE.' }, { speaker: 'LENORE', line: 'Oi', action: 'LENORE smiles.' }]), []);
+  const pics = [{ role: 'character' as const, name: 'HAL', retention: 'fully_preserved' as const }, { role: 'character' as const, name: 'LENORE', retention: 'fully_preserved' as const }];
+  const pr = buildRef2vPrompt({ durationSec: 6, shots: shots.map((x, i) => ({ ...x, t: i * 3, to: i ? 'HAL' : 'LENORE' })), style: 'realistic', language: 'pt', pictures: pics });
+  assert.match(pr, /telephone call: HAL and LENORE are in different places/);
+  assert.match(pr, /never in the same frame or the same room/);
+  assert.match(pr, /HAL is the only person in this shot/);
+  assert.match(pr, /LENORE is the only person in this shot/);
+  assert.doesNotMatch(pr, /Every shot happens in the same place/);
+  assert.doesNotMatch(pr, /looking at (?:HAL|LENORE)/);
 }
 console.log('gaze-score ok');
