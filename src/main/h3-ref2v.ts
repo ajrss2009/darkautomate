@@ -45,6 +45,10 @@ export interface H3Shot {
   offscreen?: boolean;
   /** pensamento do personagem: voz interior, boca fechada */
   thought?: boolean;
+  /** com quem fala (preenchido pelo app: vocativo, outro falante da cena ou das vizinhas) */
+  to?: string;
+  /** para que lado quem fala olha (eixo fixo do par na história) */
+  toSide?: 'left' | 'right';
   /** transição pedida (cross-dissolve, fade, wipe) em vez de corte seco */
   transition?: string;
 }
@@ -155,18 +159,24 @@ export function gazeTarget(action: string, speaker?: string): string | undefined
   /* só o alvo: 'LOIRA in an oversized black hoodie crouching on the floor' → 'LOIRA' (o resto já está na ação) */
   const x = m[1]!.trim().split(/\s+(?:in an?|in her|in his|wearing|who|that|crouching|sitting|standing|lying|kneeling|on the|at the|from the)\s+/i)[0]!.trim().replace(/^(?:the )?(?:camera|lens|viewer|audience)$/i, '');
   if (!x || /^(?:at|on|to|the|her|his|it|them|someone|something|around|away|down|up)$/i.test(x)) return undefined;
+  /* direção não é alvo: "looks right", "looks slightly aside", "looking straight ahead", "glances to the left" */
+  if (/^(?:(?:slightly|straight|briefly|quickly|just|far|off|over|back|to|the|her|his|its|their)\s+)*(?:left|right|aside|ahead|away|forward|front|down|up|around|back|sideways|off-screen(?:\s+(?:left|right))?)\b/i.test(x)) return undefined;
   if (speaker && x.toUpperCase() === speaker.trim().toUpperCase()) return undefined;
   return x;
 }
 
 /** Olhar de quem fala: nunca para a lente; para quem escuta. Quem mais está no quadro olha para quem fala (função pura). */
-export function gazeLine(speaker: string, castNames: string[], action: string): string {
+export function gazeLine(speaker: string, castNames: string[], action: string, to?: string, toSide?: 'left' | 'right'): string {
   const me = speaker.trim().toUpperCase();
   const side = /(?:facing|off-screen|toward|towards|looks?|looking|turned|to the)\s+(left|right)\b/i.exec(action)?.[1]?.toLowerCase()
-    ?? (/\b(?:on|at|in) the (?:center-)?left\b/i.test(action) ? 'right' : /\b(?:on|at|in) the (?:center-)?right\b/i.test(action) ? 'left' : undefined);
+    ?? (/\b(?:on|at|in) the (?:center-)?left\b/i.test(action) ? 'right' : /\b(?:on|at|in) the (?:center-)?right\b/i.test(action) ? 'left' : undefined) ?? (to ? toSide : undefined);
   const others = castNames.filter((n) => n !== me && new RegExp(`(?<![\\p{L}\\p{N}_])${n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}_])`, 'iu').test(action));
   /* PONTO DE INTERESSE: se o plano diz para onde ela olha ("looking down at LOIRA", "staring at the phone"), os olhos ficam LÁ */
-  const poi = gazeTarget(action, speaker);
+  const target = gazeTarget(action, speaker);
+  /* COM QUEM FALA: o painel do quadrinho mostra quem fala olhando para o outro; sozinho no quadro, o H3 punha de frente para a câmera */
+  const inShot = (n: string) => action.toUpperCase().includes(n.trim().toUpperCase());
+  if (!target && to && !inShot(to)) return `${speaker} is talking to ${to}, who is just outside the frame${side ? ` to the ${side}` : ''}: ${speaker}'s head and eyes stay turned ${side ? `${side}, ` : ''}toward ${to} the whole time as in a real conversation, in three-quarter profile, never looking into the camera lens.`;
+  const poi = target ?? (to && inShot(to) ? to : undefined);
   return `${speaker} never looks into the camera lens: while speaking, ${speaker}'s head is turned toward ${poi ?? `the person ${speaker} is talking to`} and ${speaker}'s eyes stay on ${poi ?? 'them'}${side ? `, looking ${side}` : ''}, never at the viewer` +
     (others.length ? `, and ${others.join(' and ')} ${others.length > 1 ? 'look' : 'looks'} at ${speaker}, not at the camera.` : '.');
 }
@@ -327,7 +337,7 @@ export function buildRef2vPrompt(spec: H3SceneSpec): string {
       if (far) bits.push(/behind|from the back|backs?\b|walking away/i.test(s.action ?? '') ? 'They are seen from behind, faces not visible.' : 'The figures stay small and far away, faces not visible; the landscape fills most of the frame.');
       else if (!empty && !s.thought && castNames.length >= 2 && !gaze.test(s.action ?? '')) {
         if (/two-?shot|wide/i.test(s.framing ?? '')) bits.push('The two face each other in three-quarter profile and talk to each other, eye to eye.');
-        else if (s.speaker && !s.offscreen) {
+        else if (s.speaker && !s.offscreen && !s.to) {
           const left = castNames.indexOf(s.speaker.trim().toUpperCase()) <= 0;
           bits.push(`${s.speaker} is in three-quarter profile facing ${left ? 'right' : 'left'}, talking to someone just off-screen ${left ? 'right' : 'left'} with eyes on them.`);
         }
@@ -337,7 +347,7 @@ export function buildRef2vPrompt(spec: H3SceneSpec): string {
          (test-remix-3, s02), e "facing forward" no plano levava a CLAIRE a encarar a lente (s03). */
       /* fala PARA o corpo (altar, peito, caixão): olhos no corpo — nunca "a pessoa com quem fala", que virava gente inventada */
       const toBody = dead.length && /\b(altar|body|corpse|chest|coffin|bier|dead|lifeless)\b/i.test(s.action ?? '') && !castNames.some((n) => n !== s.speaker?.trim().toUpperCase() && new RegExp(`(?<![\\p{L}\\p{N}_])${esc(n)}(?![\\p{L}\\p{N}_])`, 'iu').test(s.action ?? ''));
-      if (!far && !empty && !s.thought && s.speaker && !s.offscreen && !talksToLens) bits.push(toBody ? `${s.speaker} never looks into the camera lens: ${s.speaker}'s eyes stay on ${dead[0]}'s lifeless body.` : gazeLine(s.speaker, castNames, s.action ?? ''));
+      if (!far && !empty && !s.thought && s.speaker && !s.offscreen && !talksToLens) bits.push(toBody ? `${s.speaker} never looks into the camera lens: ${s.speaker}'s eyes stay on ${dead[0]}'s lifeless body.` : gazeLine(s.speaker, castNames, s.action ?? '', s.to && !dead.includes(s.to.trim().toUpperCase()) ? s.to : undefined, s.toSide));
     }
     if (s.line && s.speaker) {
       const first = !ids.has(s.speaker.trim().toUpperCase());
@@ -351,7 +361,7 @@ export function buildRef2vPrompt(spec: H3SceneSpec): string {
       else if (s.offscreen || far) bits.push(`${who} says in an off-screen voiceover ${said} while the on-screen character's lips remain closed.`);
       else {
         /* o olhar DENTRO da fala: só a regra separada não bastava — a RUIVA falava encarando a lente (lutadoras s01) */
-        const poi = !talksToLens ? gazeTarget(s.action ?? '', s.speaker) ?? pics.filter((p) => p.role === 'character').map((p) => p.name.trim().toUpperCase()).find((n) => n !== s.speaker!.trim().toUpperCase() && new RegExp(`(?<![\\p{L}\\p{N}_])${esc(n)}(?![\\p{L}\\p{N}_])`, 'iu').test(s.action ?? '')) : undefined;
+        const poi = !talksToLens ? gazeTarget(s.action ?? '', s.speaker) ?? pics.filter((p) => p.role === 'character').map((p) => p.name.trim().toUpperCase()).find((n) => n !== s.speaker!.trim().toUpperCase() && new RegExp(`(?<![\\p{L}\\p{N}_])${esc(n)}(?![\\p{L}\\p{N}_])`, 'iu').test(s.action ?? '')) ?? (s.to && !dead.includes(s.to.trim().toUpperCase()) ? s.to : undefined) : undefined;
         bits.push(`${who}${poi ? ` looking at ${poi}, not at the camera,` : ''} says ${said} Only ${s.speaker} moves the lips, everyone else stays silent.`);
       }
     }
@@ -414,4 +424,35 @@ export function fuseEmptyDialogue(shots: H3Shot[]): H3Shot[] {
     return [{ ...s, speaker: undefined, line: undefined, voice: undefined, offscreen: undefined }, onScreen({ ...s, t: Math.max(2, s.t ?? 0) }, s.speaker!.trim())];
   }
   return shots.map((s, i) => (i === 0 || !s.speaker || !s.line ? s : onScreen(s, s.speaker.trim())));
+}
+
+/**
+ * COM QUEM CADA PLANO FALA (quadrinho → vídeo, drama em plano e contraplano). O painel mostra quem fala olhando para o
+ * outro; no plano "one person in frame" o prompt não dizia quem era o outro e o H3 punha quem fala de frente para a
+ * câmera (ressuscitei parte 2, s04/s09/s11). Ordem: vocativo na fala ("Judith, ...") → quem a ação cita → o outro
+ * falante da cena → o falante das cenas vizinhas. Lado: eixo fixo do par na história — quem fala primeiro na história
+ * fica à esquerda e olha para a direita. Função pura.
+ */
+export function shotAddressees(scenes: Array<{ id: string; speaker?: string; shots?: H3Shot[] }>, sceneId: string, cast: string[]): H3Shot[] {
+  const up = (v?: string) => (v ?? '').normalize('NFC').trim().toUpperCase();
+  const k = scenes.findIndex((x) => x.id === sceneId);
+  const shots = scenes[k]?.shots ?? [];
+  const names = [...new Set(cast.map(up).filter(Boolean))];
+  const word = (n: string) => `(?<![\\p{L}\\p{N}_])${esc(n)}(?![\\p{L}\\p{N}_])`;
+  const order: string[] = [];
+  for (const s of scenes) for (const x of [s.speaker, ...(s.shots ?? []).map((h) => h.speaker)]) { const n = up(x); if (n && names.includes(n) && !order.includes(n)) order.push(n); }
+  const around = [k - 1, k + 1, k - 2, k + 2].flatMap((i) => { const s = scenes[i]; return s ? [s.speaker, ...(s.shots ?? []).map((h) => h.speaker)] : []; }).map(up);
+  return shots.map((sh, i) => {
+    const me = up(sh.speaker);
+    if (!me || sh.thought || sh.to) return sh;
+    const other = (n: string) => !!n && n !== me && names.includes(n);
+    const line = sh.line ?? '';
+    const voc = names.find((n) => other(n) && (new RegExp(`^\\s*${word(n)}\\s*[,!?]`, 'iu').test(line) || new RegExp(`,\\s*${word(n)}\\s*[.!?]*\\s*$`, 'iu').test(line)));
+    const inAction = names.find((n) => other(n) && new RegExp(word(n), 'iu').test(sh.action ?? ''));
+    const inScene = [...shots.slice(0, i).reverse(), ...shots.slice(i + 1)].map((h) => up(h.speaker)).find(other);
+    const to = voc ?? inAction ?? inScene ?? around.find(other);
+    if (!to) return sh;
+    const a = order.indexOf(me), b = order.indexOf(to);
+    return { ...sh, to, toSide: a >= 0 && b >= 0 ? (a < b ? 'right' : 'left') : undefined };
+  });
 }

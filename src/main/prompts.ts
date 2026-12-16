@@ -567,7 +567,7 @@ export function dialogueGaze(p: Pick<Project, 'characters' | 'cast'> & { scenes?
   const j = partner ? cast.findIndex((n) => up(n) === up(partner)) : -1;
   const side = (j >= 0 ? i < j : i <= 0) ? 'right' : 'left';
   if (two) return `${sp} and ${inFrame[0]} face each other in three-quarter profile and talk to each other, eye to eye: ${sp} speaks looking at ${inFrame[0]}, who listens looking back at ${sp}; nobody looks at the camera`;
-  return `${sp} is in three-quarter profile facing ${side}, talking to someone just off-screen ${side}, eyes on that person the whole time as in a real conversation; ${sp} never looks at the camera`;
+  return `${sp} is in three-quarter profile facing ${side}, talking to ${partner ?? 'someone'} just off-screen ${side}, eyes on ${partner ?? 'that person'} the whole time as in a real conversation; ${sp} never looks at the camera`;
 }
 
 /**

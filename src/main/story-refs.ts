@@ -673,6 +673,12 @@ export function sameOutfit(a: string, b: string): boolean {
   const words = (x: string) => new Set(norm(x).split(/[^a-z0-9]+/).filter((w) => w.length > 2 && !/^(and|with|the|her|his|its|wears|wearing)$/.test(w)));
   const A = words(a), B = words(b);
   if (!A.size || !B.size) return norm(a) === norm(b);
+  /* PEÇA QUE MUDA O VISUAL (máscara, véu, capacete, óculos, luvas, avental, curativo) só numa das duas: é OUTRO figurino. Antes o
+     "vestido azul + máscara e luvas" da oficina de velas contava como o vestido azul (75% das palavras) e, por ser a
+     descrição maior, a máscara ia para TODAS as cenas com o vestido (ressuscitei parte 2, s04/s05/s09/s11). */
+  const KEY = /^(masks?|masked|veils?|veiled|helmets?|goggles|glasses|sunglasses|spectacles|eyepatch|blindfold(?:ed)?|respirator|visor|balaclava|niqab|burqa|gloves?|gloved|apron|bandages?|bandaged)$/;
+  const keys = (x: Set<string>) => [...x].filter((w) => KEY.test(w)).sort().join(' ');
+  if (keys(A) !== keys(B)) return false;
   let inter = 0; for (const w of A) if (B.has(w)) inter++;
   return inter / Math.min(A.size, B.size) >= 0.75 || inter / (A.size + B.size - inter) >= 0.5;
 }

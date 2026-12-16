@@ -145,3 +145,35 @@ export function briefLog(b: MusicBrief): string {
 export function briefKeywords(b: MusicBrief): string[] {
   return [...new Set(b.style.toLowerCase().split(/[^a-z0-9-]+/).filter((w) => w.length > 3 && !['instrumental', 'film', 'soundtrack', 'vocals', 'arrangement', 'leaves', 'room', 'dialogue', 'recurring', 'main', 'theme', 'sparse', 'touches', 'that', 'with', 'tempo'].includes(w)))];
 }
+
+/** Intensidade da cena (0–3) pelo clima da fala/título — a mesma régua do briefing. */
+export const sceneIntensity = (s: Scene): Intensity => feelOf(s).intensity;
+
+/** Ganho da trilha por intensidade: calma baixa, confronto/revelação sobe. */
+const GAIN: Record<Intensity, number> = { 0: 0.55, 1: 0.75, 2: 1.1, 3: 1.6 };
+
+/**
+ * TRILHA REATIVA: a trilha gerada segue o arco em seções, mas entrava no vídeo com volume fixo — a briga e a conversa
+ * calma soavam iguais. Aqui o volume acompanha a intensidade de cada cena na timeline REAL da montagem (início e duração
+ * de cada cena): rampa de 1,5 s entre climas, 0,4 s quando entra uma revelação/choque (stinger). O ducking sob a fala
+ * continua por cima. Devolve a expressão do filtro `volume` (t em segundos) ou undefined se a trilha ficaria plana.
+ * Função pura.
+ */
+export function scoreEnvelope(p: Pick<Project, 'scenes'>, timeline: { scenes: Array<{ id: string; start: number; seconds: number }> }): { expr: string; changes: number; peaks: number } | undefined {
+  const byId = new Map((p.scenes ?? []).map((s) => [s.id, s]));
+  const segs: Array<{ at: number; g: number; i: Intensity }> = [];
+  for (const t of timeline.scenes) {
+    const s = byId.get(t.id); if (!s) continue;
+    const i = sceneIntensity(s);
+    if (!segs.length || segs[segs.length - 1]!.i !== i) segs.push({ at: Math.max(0, t.start), g: GAIN[i], i });
+  }
+  if (segs.length < 2) return undefined;
+  const f = (x: number) => String(Math.round(x * 1000) / 1000);
+  let expr = f(segs[0]!.g);
+  for (let k = 1; k < segs.length; k++) {
+    const d = segs[k]!.g - segs[k - 1]!.g;
+    const ramp = segs[k]!.i === 3 ? 0.4 : 1.5;
+    expr += `${d >= 0 ? '+' : '-'}${f(Math.abs(d))}*clip((t-${f(segs[k]!.at - ramp / 2)})/${f(ramp)},0,1)`;
+  }
+  return { expr, changes: segs.length - 1, peaks: segs.filter((x) => x.i === 3).length };
+}

@@ -46,7 +46,7 @@ import { stepTimeoutSec } from './timeouts';
 import { flowGenerate } from './flow';
 import * as sfx from './sfx';
 import { moodFor, renderCodeMusic } from './codemusic';
-import { briefKeywords, briefLog, musicBrief, wantsScore } from './music-brief';
+import { briefKeywords, briefLog, musicBrief, scoreEnvelope, wantsScore } from './music-brief';
 import { youtubeUpload, uploadMeta } from './youtube-upload';
 import { resolveWorkflowPath } from './workflow-import';
 import { appendPublish } from './channels';
@@ -68,7 +68,7 @@ import { thumbStyleImage } from './thumb-ref';
 import { editParamsFromRef, ensureCutTimes } from './references';
 import { REMIX_SINGLE_PASS_MAX, linesIn, remixBlocks, remixPace, remixTargets, remixWords, targetFrames, targetsText } from './remix-long';
 import { analysisMdPath, analysisPrompt, measureReference, measuresText, readAnalysis } from './remix-analysis';
-import { buildRef2vPrompt, distantShot, closeShotsForBody } from './h3-ref2v';
+import { buildRef2vPrompt, distantShot, closeShotsForBody, shotAddressees, type H3Shot } from './h3-ref2v';
 import { originalShotFrame } from './story-refs';
 import { castInShots, cloneCharacterRef, libraryRefsTool, nameTheBody, projectSeed, ref2vPictures, speechScore, storyStyle, voiceRefFile } from './story-refs';
 import { singleViewOf } from './sheet-crop';
@@ -76,7 +76,7 @@ import * as libChars from './characters';
 /* referências já salvas na Biblioteca nesta execução (cenas em paralelo não repetem a cópia) */
 const ADOPTED = new Set<string>();
 import { clipInsertAt, insertClipAt, insertProductClip, productClipInfoFile } from './product-clip';
-import { buildRecap, parseRecapPick, prevClips, recapInfoFile, recapPickFile, recapPickPrompt, recapPlan } from './recap';
+import { castNames as storyCast, buildRecap, parseRecapPick, prevClips, recapInfoFile, recapPickFile, recapPickPrompt, recapPlan } from './recap';
 import { IMAGE_EXT, takeMedia, bankCoverage, words as mediaWords } from './media-bank';
 import { llmJson } from './editor';
 import { languageName, remixReferenceMissing } from './prompts';
@@ -1349,7 +1349,7 @@ const comfyExec = (o: ExecutorOptions): Executor => async (c) => {
       }
       inputs['prompt'] = buildRef2vPrompt({
         /* v2v: fala e som vêm do <Video 1> — nada de fala nova no prompt */
-        durationSec: Number(vars['seconds']) || c.scene.durationSec || 8, shots: v2vClip ? v2vShots(c) : c.scene.shots, style: storyStyle(c.project, { video: true }),
+        durationSec: Number(vars['seconds']) || c.scene.durationSec || 8, shots: v2vClip ? v2vShots(c) : talkShots(c.project, c.scene.id, c.scene.shots), style: storyStyle(c.project, { video: true }),
         setting: c.scene.setting, wardrobe: refs.wardrobe, ages: refs.ages, soundscape: c.scene.soundscape, music: 'N/A',
         language: c.project.language, pictures: refs.pictures.slice(0, k), voices, identities: refs.identities, sourceVideo: !!v2vClip,
       });
@@ -1924,6 +1924,13 @@ SHOT: ${visualPrompt(c)}`;
  * (só um personagem fala; movimentos fora do prompt; cabelo/olhos/roupa). Devolve o motivo da
  * reprovação ou '' quando o clipe está aprovado.
  */
+/** Planos da cena com quem cada um fala e para que lado olha (olhar do diálogo no quadrinho/drama). */
+function talkShots(p: ExecContext['project'], sceneId: string, shots: H3Shot[] | undefined): H3Shot[] {
+  if (!shots?.length) return shots ?? [];
+  const cast = storyCast({ characters: (p.characters ?? []).filter((x) => ((x as { entity?: string }).entity ?? 'character') === 'character'), cast: p.cast } as never);
+  return shotAddressees((p.scenes ?? []).map((s) => (s.id === sceneId ? { ...s, shots } : s)) as never, sceneId, cast);
+}
+
 async function comicReview(c: ExecContext, video: string, toolsDir?: string): Promise<string> {
   void toolsDir;
   const sc = c.scene;
@@ -2609,9 +2616,9 @@ async function guruExec(c: ExecContext): Promise<ExecResult> {
       for (const [i, f0] of refs.files.slice(0, n).entries()) {
         images.push(refs.pictures[i]?.role === 'character' && !/--(?:folha(?:--frente|--costas)?|rosto)\.png$/i.test(f0) ? await singleViewOf(c.settings.ffmpeg, f0, path.join(c.projectDir, 'cache', 'ref-vista-unica'), c.log) : f0);
       }
-      prompt = buildRef2vPrompt({ durationSec: seconds, shots: scene.shots, style: storyStyle(c.project, { video: true }), setting: scene.setting, wardrobe: refs.wardrobe, ages: refs.ages,
+      prompt = buildRef2vPrompt({ durationSec: seconds, shots: talkShots(c.project, scene.id, scene.shots), style: storyStyle(c.project, { video: true }), setting: scene.setting, wardrobe: refs.wardrobe, ages: refs.ages,
         soundscape: scene.soundscape, music: 'N/A', language: c.project.language, pictures: refs.pictures.slice(0, n), voices: [], identities: refs.identities });
-      promptNoPics = buildRef2vPrompt({ durationSec: seconds, shots: scene.shots, style: storyStyle(c.project, { video: true }), setting: scene.setting, wardrobe: refs.wardrobe, ages: refs.ages,
+      promptNoPics = buildRef2vPrompt({ durationSec: seconds, shots: talkShots(c.project, scene.id, scene.shots), style: storyStyle(c.project, { video: true }), setting: scene.setting, wardrobe: refs.wardrobe, ages: refs.ages,
         soundscape: scene.soundscape, music: 'N/A', language: c.project.language, pictures: [], voices: [], identities: refs.identities });
       c.log(`Guru Studio: ${scene.shots.length} plano(s), ${n} referência(s) (${refs.pictures.slice(0, n).map((p) => p.role === 'panel' ? 'painel' : p.name).join(', ') || 'nenhuma'})`);
     } else {
@@ -3752,7 +3759,10 @@ const builtinExec = (o: ExecutorOptions): Executor => async (c) => {
     const music = fs.readdirSync(c.outDir).find((f) => /^music.(mp3|wav|m4a|ogg|flac|aac)$/i.test(f));
     /* volume da trilha: o do editor (projeto) vence o da rota; 0 = mudo (mudo da faixa também) */
     const musicVol = c.project.tracks?.music?.muted ? 0 : (c.project.musicVolume ?? Number(params.musicVolume ?? 0.05));
-    if (music && musicVol > 0) await ff.mixMusic(c.settings.ffmpeg, raw, path.join(c.outDir, music), final, c.signal, musicVol);
+    /* TRILHA REATIVA (histórias): o volume sobe e desce com a intensidade de cada cena, na timeline real */
+    const env = music && musicVol > 0 && wantsScore(c.project) && c.project.reactiveScore !== false && params.reactiveScore !== false ? scoreEnvelope(c.project, timeline) : undefined;
+    if (env) c.log(`trilha reativa: ${env.changes} mudança(s) de intensidade, ${env.peaks} pico(s) de tensão`);
+    if (music && musicVol > 0) await ff.mixMusic(c.settings.ffmpeg, raw, path.join(c.outDir, music), final, c.signal, musicVol, env?.expr);
     else { if (music) c.log('trilha sonora no mudo'); fs.copyFileSync(raw, final); }
     const srt = primaryFile('subtitles', c);
     /* 'burn' no projeto já pede legenda gravada (antes exigia também subtitleStyle.burn e o .srt ficava de fora) */

@@ -489,12 +489,12 @@ export async function concat(ffmpeg: string, segments: string[], out: string, si
 }
 
 /** Mixa trilha com ducking (sidechain) sob a narração. */
-export async function mixMusic(ffmpeg: string, video: string, music: string, out: string, signal?: AbortSignal, volume = 0.05) {
+export async function mixMusic(ffmpeg: string, video: string, music: string, out: string, signal?: AbortSignal, volume = 0.05, envelope?: string) {
   const vol = Math.max(0, Math.min(1, Number.isFinite(volume) ? volume : 0.5)).toFixed(3);
   /* sem `-shortest`: ele cortava o último quadro do vídeo quando o áudio (com o priming do
      AAC) terminava alguns milissegundos depois. O áudio é fechado no tamanho do vídeo depois. */
   await run(ffmpeg, ['-y', '-i', video, '-stream_loop', '-1', '-i', music, '-filter_complex',
-    `[1:a]volume=${vol}[m];[0:a]asplit=2[vo][sc];[m][sc]sidechaincompress=threshold=0.04:ratio=8:attack=20:release=400[duck];[vo][duck]amix=inputs=2:duration=first:normalize=0[a]`,
+    `[1:a]volume=${vol}${envelope ? `,volume='${envelope}':eval=frame` : ''}[m];[0:a]asplit=2[vo][sc];[m][sc]sidechaincompress=threshold=0.04:ratio=8:attack=20:release=400[duck];[vo][duck]amix=inputs=2:duration=first:normalize=0[a]`,
     '-map', '0:v', '-map', '[a]', '-c:v', 'copy', '-c:a', 'aac', out], signal);
 }
 
