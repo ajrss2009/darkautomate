@@ -11,7 +11,15 @@ export const NEXT_PART_KEEP = [
   'h3Speech', 'h3SpeechMode', 'variants', 'thumbnailTemplate', 'plugins', 'memories', 'presentation', 'mediaSources', 'audioFirst',
   'disclosure', 'musicVolume', 'sfxVolume', 'musicOff', 'dramaSfx', 'faceSheets', 'period',
   /* mesmo visual e, no remix, o mesmo modo de remix */
-  'visualStyle', 'remixMode', 'remixSimilarity',
+  'visualStyle', 'remixMode', 'remixSimilarity', 'remixDurationSec', 'cloneEngine',
+  /* todas as configurações de produção (skill congelada, executores, agentes, contas, roteiro, música, efeitos, marca d'água,
+     publicação, thumbnail, trilhas da linha do tempo) — fica de fora só o material e o histórico da parte anterior
+     (cenas, vídeo/roteiro de referência, storyboard, log, tempo de produção, série, origem) */
+  'routeId', 'typeId', 'skill', 'skillMix', 'skillMixSkills', 'params', 'executorProfile', 'autoFixRounds', 'freeEngine', 'agents',
+  'pluginStyles', 'agyAccount', 'flowAccount', 'generator_profile', 'prompt_format', 'wan2gpPost', 'titleModel', 'scriptStyle',
+  'sceneSec', 'h3NoImageLocations', 'nameCards', 'musicStyle', 'musicMode', 'codeMusic', 'musicMinMin', 'musicMaxMin', 'beatSync',
+  'narrationVolume', 'waveform', 'waveformColor', 'tracks', 'finalEffects', 'watermark', 'thumbDesign', 'publishTargets', 'clipCount',
+  'avatarPoses',
 ] as const;
 
 /**
@@ -20,7 +28,7 @@ export const NEXT_PART_KEEP = [
  */
 export function nextPartAssets(list: Attachment[] | undefined): Attachment[] {
   return (list ?? []).filter((a) => a.kind === 'image' && !/^(sheets|transcripts)\//i.test(a.file)
-    && (a.use === 'character' || /^(characters|locations|props)\//i.test(a.file) || /^style-reference\./i.test(a.file)));
+    && (a.use === 'character' || /^(characters|locations|props|avatar)\//i.test(a.file) || /^style-reference\./i.test(a.file)));
 }
 
 /**

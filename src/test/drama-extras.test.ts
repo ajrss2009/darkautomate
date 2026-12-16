@@ -248,7 +248,8 @@ console.log('drama-extras tests: OK');
   assert.equal((again.match(/CONTINUAÇÃO/g) ?? []).length, 1, again);
   assert.ok(NEXT_PART_KEEP.includes('characters') && NEXT_PART_KEEP.includes('route'));
   assert.ok(/Personagens, cenários ou objetos NOVOS/.test(idea), idea);
-  assert.ok(NEXT_PART_KEEP.includes('visualStyle') && NEXT_PART_KEEP.includes('remixMode'));
+  assert.ok(NEXT_PART_KEEP.includes('visualStyle') && NEXT_PART_KEEP.includes('remixMode') && NEXT_PART_KEEP.includes('skill') && NEXT_PART_KEEP.includes('routeId') && NEXT_PART_KEEP.includes('watermark'));
+  for (const k of ['scenes', 'storyboard', 'refVideo', 'refScript', 'production', 'log', 'series', 'derivedFrom']) assert.ok(!(NEXT_PART_KEEP as readonly string[]).includes(k), k);
   console.log('ok   ➕ Parte 2: nome, ideia e campos herdados');
 }
 
