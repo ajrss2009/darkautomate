@@ -21,7 +21,7 @@ import { runShowrunner, showrunnerKind } from './showrunner';
 import * as prov from './providers';
 import * as ff from './ffmpeg';
 import { clipDefectScore, judgeClipWith } from './vision';
-import { guruGenerate, guruHealth, guruNote, guruPageModels, guruPrompt, guruVideoCandidates, GURU_IMAGE_DEFAULT, GURU_MAX_PROMPT, GURU_MAX_REFS, GURU_MODELS, type GuruPageModel } from './guru';
+import { guruGenerate, guruHealth, guruNote, guruPageModels, guruPlan, guruPrompt, guruVideoCandidates, guruWants, GURU_AUDIO_VIDEO, GURU_IMAGE_DEFAULT, GURU_MAX_PROMPT, GURU_MAX_REFS, GURU_MODELS, type GuruInputs, type GuruPageModel } from './guru';
 import { graphFamily, injectModelLora, projectPeriod } from '../shared/period-style';
 import { spawn } from 'node:child_process';
 import { decodeMono, hexColor, isAppVisualizer, visualizerBox, writeVisualizer } from './visualizer';
@@ -2598,6 +2598,8 @@ async function guruExec(c: ExecContext): Promise<ExecResult> {
     const scene = c.scene!;
     const seconds = b.seconds ?? 10;
     let prompt: string; let images: string[] = [];
+    /* texto sem o mapa "<Picture N> é …" (modo quadros ou só texto: as imagens não são as referências) */
+    let promptNoPics: string | undefined;
     if (scene.shots?.length) {
       const body = nameTheBody(c.project, c.projectDir, scene);
       if (body) { scene.shots = body.shots; c.log(`o corpo da cena é ${body.name} (cenas vizinhas)`); }
@@ -2608,6 +2610,8 @@ async function guruExec(c: ExecContext): Promise<ExecResult> {
       }
       prompt = buildRef2vPrompt({ durationSec: seconds, shots: scene.shots, style: storyStyle(c.project, { video: true }), setting: scene.setting, wardrobe: refs.wardrobe, ages: refs.ages,
         soundscape: scene.soundscape, music: 'N/A', language: c.project.language, pictures: refs.pictures.slice(0, n), voices: [], identities: refs.identities });
+      promptNoPics = buildRef2vPrompt({ durationSec: seconds, shots: scene.shots, style: storyStyle(c.project, { video: true }), setting: scene.setting, wardrobe: refs.wardrobe, ages: refs.ages,
+        soundscape: scene.soundscape, music: 'N/A', language: c.project.language, pictures: [], voices: [], identities: refs.identities });
       c.log(`Guru Studio: ${scene.shots.length} plano(s), ${n} referência(s) (${refs.pictures.slice(0, n).map((p) => p.role === 'panel' ? 'painel' : p.name).join(', ') || 'nenhuma'})`);
     } else {
       prompt = visualPrompt(c);
@@ -2622,17 +2626,26 @@ async function guruExec(c: ExecContext): Promise<ExecResult> {
        e a etapa segue para a reserva (MiniMax H3 Taomate no ComfyUI) só nesta cena */
     const preferred = GURU_MODELS[b.model ?? 'seedance-2-5']?.id ?? String(b.model);
     /* ordem: o pedido (se não anda falhando), quem gerou por último, os de referência de personagem e os de só texto, todos com áudio */
+    /* o que a cena tem: 1º/último quadro (storyboard ou escolhido), retratos (referências) e a imagem da cena */
+    const abs = (f?: string) => (f ? (path.isAbsolute(f) ? f : path.join(c.projectDir, f)) : '');
+    const first = abs(scene.firstFrame), last = abs(scene.lastFrame), still = path.join(c.sceneDir ?? path.join(c.projectDir, 'scenes', scene.id), 'frames', 'frame.png');
+    const have: GuruInputs = { first: first && fs.existsSync(first) ? first : undefined, last: last && fs.existsSync(last) ? last : undefined, refs: images, frame: fs.existsSync(still) ? still : undefined };
+    const want = guruWants(have);
     const page = await guruPageModels(port).catch(() => [] as GuruPageModel[]);
-    const order = guruVideoCandidates(page, preferred, guruHealth);
+    const order = guruVideoCandidates(page, preferred, guruHealth, Date.now(), want, !!have.last);
+    c.log(`Guru Studio: a cena vai com ${want === 'frames' ? (have.last ? '1º e último quadro' : '1º quadro') : want === 'elements' ? `${images.length} referência(s)` : 'só o texto'}`);
     if (order[0]?.id !== preferred) c.log(`Guru Studio: ${preferred} falhou seguidamente nas últimas cenas — começando por ${order[0]?.name ?? order[0]?.id}`);
     let lastErr: Error | undefined;
     for (let i = 0; i < order.length; i++) {
       const m = order[i]!;
       const id = m.id;
       try {
-        if (id !== preferred && !(m.maxRefs ?? 0) && images.length) c.log(`Guru Studio: ${m.name} não leva referência de personagem — vai só o texto`);
-        await guruGenerate({ port, prompt: sent, images, aspect: c.project.aspect ?? '16:9', seconds, model: b.model, modelId: id === preferred ? undefined : id,
-          spec: id === preferred ? undefined : { durations: m.durations, maxRefs: m.maxRefs ?? 0, name: m.name }, dest, log: c.log, signal: c.signal });
+        const spec = page.find((x) => x.id === id) ?? GURU_AUDIO_VIDEO.find((x) => x.id === id) ?? m;
+        const plan = guruPlan(spec, have);
+        if (i > 0 || plan.mode !== want) c.log(`Guru Studio: ${m.name} — ${plan.why}`);
+        const mapped = plan.mode === 'elements' && plan.refs.every((r, k) => r === images[k]);
+        await guruGenerate({ port, prompt: mapped || !promptNoPics ? sent : guruPrompt(promptNoPics), images: plan.refs, frames: plan.first ? { first: plan.first, last: plan.last } : undefined, aspect: c.project.aspect ?? '16:9', seconds, model: b.model, modelId: id === preferred ? undefined : id,
+          spec: id === preferred ? undefined : { durations: m.durations, maxRefs: spec.maxRefs ?? 0, name: m.name }, dest, log: c.log, signal: c.signal });
         guruNote(id, true);
         if (id !== preferred) c.log(`Guru Studio: cena gerada com ${m.name} (${m.provider ?? 'Guru Studio'}) — o modelo pedido falhou`);
         return { files: [dest] };

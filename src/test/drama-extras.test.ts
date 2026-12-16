@@ -741,6 +741,21 @@ console.log('drama-extras tests: OK');
   assert.equal(sick[0], 'hailuo-03', sick.join(' ')); assert.equal(sick[sick.length - 1], 'byte-seedance-2-5');
   assert.ok(!guruSick(hm.get('byte-seedance-2-5'), now + 31 * 60_000), 'depois de 30 min volta a tentar');
   void guruNote;
+  /* quadro × referência: a cena decide o modo; o modelo decide o que cabe */
+  const { guruPlan, guruWants } = require('../main/guru') as typeof import('../main/guru');
+  const sb = { first: 'ini.png', last: 'fim.png', refs: ['clara.png', 'lucas.png'] };
+  assert.equal(guruWants(sb), 'frames'); assert.equal(guruWants({ refs: ['a.png'] }), 'elements'); assert.equal(guruWants({ refs: [] }), 'text');
+  assert.deepEqual(guruPlan({ maxRefs: 9, maxFrames: 2 }, sb), { mode: 'frames', first: 'ini.png', last: 'fim.png', refs: [], why: '1º e último quadro do storyboard' });
+  assert.equal(guruPlan({ maxRefs: 0, maxFrames: 1 }, sb).last, undefined, 'modelo de 1 quadro: sem o último');
+  assert.deepEqual(guruPlan({ maxRefs: 7, maxFrames: 0 }, sb).refs, ['ini.png', 'clara.png', 'lucas.png'], 'só referências: o quadro vira a 1ª');
+  assert.equal(guruPlan({ maxRefs: 0, maxFrames: 0 }, sb).mode, 'text');
+  const big = { refs: ['clara.png', 'lucas.png', 'hotel.png'], frame: 'cena.png' };
+  assert.deepEqual(guruPlan({ maxRefs: 2, maxFrames: 2 }, big).refs, ['clara.png', 'lucas.png']);
+  assert.deepEqual(guruPlan({ maxRefs: 0, maxFrames: 2 }, big), { mode: 'frames', first: 'cena.png', refs: [], why: 'modelo só de quadros: a imagem da cena vai como 1º quadro' });
+  assert.equal(guruPlan({ maxRefs: 0, maxFrames: 2 }, { refs: ['clara.png'] }).mode, 'text');
+  /* ordem na cena com quadros: quem aceita início+fim antes; os só-de-referência depois */
+  const fr = ids(guruVideoCandidates([], 'byte-seedance-2-5', new Map(), now, 'frames', true));
+  assert.ok(fr.indexOf('ff-kling-3.0-omni') < fr.indexOf('akool-pixverse-c1-reference') && fr.indexOf('gm-ltx-2.3') < fr.indexOf('akool-pixverse-c1-reference') && fr.indexOf('ff-veo-3.1-fast') < fr.indexOf('gm-ltx-2.3'), fr.join(' '));
   const { withTaomateAfterGuru } = require('../main/engine') as typeof import('../main/engine');
   const guru = { type: 'flow', site: 'guru' } as never;
   const out = withTaomateAfterGuru({ kind: 'video' }, [guru, { type: 'api', provider: 'x' } as never]);

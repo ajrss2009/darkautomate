@@ -33,6 +33,8 @@ export interface GuruJob {
   media?: 'video' | 'image';
   /** id do modelo no Guru Studio (ex.: 'pv-gemini-nano-banana-2.1'); vídeo: chave de GURU_MODELS */
   modelId?: string;
+  /** quadros da cena (modo quadros): 1º e, se o modelo aceitar, último */
+  frames?: { first: string; last?: string };
   /** ficha do modelo de reserva: durações aceitas e quantas referências leva (0 = só texto) */
   spec?: Pick<GuruPageModel, 'durations' | 'maxRefs' | 'name'>;
   dest: string;
@@ -66,15 +68,16 @@ export function guruSeconds(want: number | undefined, m: GuruModel): number {
   return m.durations.reduce((a, b) => (Math.abs(b - w) < Math.abs(a - w) ? b : a));
 }
 
-export function guruPayload(prompt: string, images: string[], m: GuruModel, aspect: string, seconds: number, audio = true): Record<string, unknown> {
+export function guruPayload(prompt: string, images: string[], m: GuruModel, aspect: string, seconds: number, audio = true, frames?: { inicio?: string; fim?: string }): Record<string, unknown> {
+  const fr = frames?.inicio ? Object.fromEntries(Object.entries(frames).filter(([, v]) => !!v)) : undefined;
   return {
     modelo: 'byte_ai',
     prompt,
-    imagens: images.length ? images : null,
+    imagens: fr ?? (images.length ? images : null),
     configuracoes: {
       origem: 'guru_studio', studio_model_id: m.id, studio_model_name: m.name, model: m.byte, byte_model: m.byte, submodelo: m.byte,
       media_type: 'video', aspect_ratio: aspect, resolution: '720p', duration: seconds, count: 1, num_videos: 1, quantity: 1,
-      generationType: images.length ? 'ELEMENTOS_REFERENCE' : 'TEXT_2_VIDEO', motion_has_audio: audio, quality: '720p',
+      generationType: fr ? (fr['fim'] ? 'FIRST_AND_LAST_FRAMES_2_VIDEO' : 'IMAGE_2_VIDEO') : images.length ? 'ELEMENTOS_REFERENCE' : 'TEXT_2_VIDEO', motion_has_audio: audio, quality: '720p',
     },
   };
 }
@@ -118,6 +121,33 @@ export const GURU_AUDIO_VIDEO: GuruPageModel[] = [
   { id: 'akool-pixverse-v5-6', name: 'PixVerse V5.6 (Akool)', provider: 'Akool AI', media: 'video', audio: true, maxRefs: 0, maxFrames: 2, durations: [5, 8, 10] },
   { id: 'akool-basic', name: 'Akool Basic', provider: 'Akool AI', media: 'video', audio: true, maxRefs: 0, maxFrames: 1, durations: [5, 8, 10] },
 ];
+/** Como a cena vai ao modelo: QUADROS (início/fim), REFERÊNCIAS de personagem (elementos) ou só TEXTO. */
+export type GuruMode = 'frames' | 'elements' | 'text';
+export interface GuruInputs { first?: string; last?: string; refs: string[]; frame?: string }
+export interface GuruPlan { mode: GuruMode; first?: string; last?: string; refs: string[]; why: string }
+
+/** O que a cena pede: com 1º quadro (storyboard/escolhido) → quadros; sem quadro e com retratos → referências; nada → texto. Função pura. */
+export function guruWants(have: GuruInputs): GuruMode { return have.first ? 'frames' : have.refs.length ? 'elements' : 'text'; }
+
+/**
+ * Entrada da cena PARA ESTE MODELO (função pura):
+ * - cena com 1º/último quadro: quadros, se o modelo aceita quadro (o último só se aceita 2); modelo só de referências →
+ *   o 1º quadro vai como 1ª referência, seguido dos retratos;
+ * - cena só com retratos: referências (até o limite do modelo); modelo só de quadros → o quadro da cena (imagem gerada)
+ *   como 1º quadro, se houver; senão só o texto.
+ */
+export function guruPlan(m: Pick<GuruPageModel, 'maxRefs' | 'maxFrames'>, have: GuruInputs): GuruPlan {
+  const refsMax = m.maxRefs ?? 0, framesMax = m.maxFrames ?? 0;
+  if (have.first) {
+    if (framesMax >= 1) return { mode: 'frames', first: have.first, last: framesMax >= 2 ? have.last : undefined, refs: [], why: framesMax >= 2 && have.last ? '1º e último quadro do storyboard' : '1º quadro do storyboard' };
+    if (refsMax > 0) return { mode: 'elements', refs: [have.first, ...have.refs].slice(0, refsMax), why: 'modelo só de referências: o 1º quadro vai como 1ª referência' };
+    return { mode: 'text', refs: [], why: 'modelo sem quadro nem referência: só o texto' };
+  }
+  if (have.refs.length && refsMax > 0) return { mode: 'elements', refs: have.refs.slice(0, refsMax), why: `${Math.min(refsMax, have.refs.length)} referência(s) de personagem/cenário` };
+  if (have.frame && framesMax >= 1) return { mode: 'frames', first: have.frame, refs: [], why: 'modelo só de quadros: a imagem da cena vai como 1º quadro' };
+  return { mode: 'text', refs: [], why: have.refs.length ? 'modelo não leva referência de personagem: só o texto' : 'só o texto' };
+}
+
 /** vídeo com áudio sem botão de áudio na página (o som é nativo do modelo) */
 const NATIVE_AUDIO = /^(gm-minimax-h3|gm-ltx|dreamina-seedance)/;
 
@@ -139,14 +169,18 @@ const AUDIO_MODEL = /audio|áudio|veo[ -]?3|seedance[ -]?2|kling[ -]?(?:2\.6|3)|
  * Ordem de tentativa no Guru Studio: o modelo pedido primeiro, depois os OUTROS modelos de vídeo da página que geram
  * áudio/fala (a cena tem falas: um modelo mudo não serve). Sem lista da página, só o pedido. Função pura.
  */
-export function guruVideoCandidates(page: GuruPageModel[], preferred: string, health: Map<string, GuruHealth> = new Map(), now = Date.now()): GuruPageModel[] {
+export function guruVideoCandidates(page: GuruPageModel[], preferred: string, health: Map<string, GuruHealth> = new Map(), now = Date.now(), want: GuruMode = 'elements', needLast = false): GuruPageModel[] {
   const src = page.length ? page : GURU_AUDIO_VIDEO;
   const video = src.filter((m) => !m.blocked && !m.needsStartFrame && !IMAGE_MODEL.test(`${m.id} ${m.name}`) && (/video/i.test(m.media) || (!m.media && VIDEO_MODEL.test(`${m.id} ${m.name}`))));
   const talk = video.filter((m) => m.audio || NATIVE_AUDIO.test(m.id) || AUDIO_MODEL.test(`${m.id} ${m.name}`));
   /* ordem: o pedido; os que levam referência de personagem (mais referências primeiro); os de só texto na ordem da ficha */
   const rank = (m: GuruPageModel) => { const i = GURU_AUDIO_VIDEO.findIndex((x) => x.id === m.id); return i < 0 ? 99 : i; };
-  const withRefs = talk.filter((m) => (m.maxRefs ?? 0) > 0).sort((a, b) => (b.maxRefs ?? 0) - (a.maxRefs ?? 0) || rank(a) - rank(b));
-  const textOnly = talk.filter((m) => !((m.maxRefs ?? 0) > 0)).sort((a, b) => rank(a) - rank(b));
+  /* cena com quadros: primeiro quem aceita os quadros dela (início+fim, depois só início), depois quem só leva referência;
+     cena com retratos: primeiro quem leva referência (mais referências antes), depois os de quadro/texto */
+  const fits = (m: GuruPageModel) => want === 'frames' ? ((m.maxFrames ?? 0) >= (needLast ? 2 : 1) ? 2 : (m.maxFrames ?? 0) >= 1 ? 1 : 0) : (m.maxRefs ?? 0) > 0 ? 2 : 0;
+  const withRefs = want === 'frames' ? talk.filter((m) => fits(m) > 0).sort((a, b) => fits(b) - fits(a) || rank(a) - rank(b))
+    : talk.filter((m) => (m.maxRefs ?? 0) > 0).sort((a, b) => (b.maxRefs ?? 0) - (a.maxRefs ?? 0) || rank(a) - rank(b));
+  const textOnly = talk.filter((m) => !withRefs.includes(m)).sort((a, b) => (b.maxRefs ?? 0) - (a.maxRefs ?? 0) || rank(a) - rank(b));
   const pref = src.find((m) => m.id === preferred) ?? GURU_AUDIO_VIDEO.find((m) => m.id === preferred) ?? { id: preferred, name: preferred, media: 'video', audio: true };
   const all = [...new Map([pref, ...withRefs, ...textOnly].map((m) => [m.id, m])).values()];
   /* quem anda falhando (2+ falhas seguidas nos últimos 30 min) vai para o fim; quem acabou de gerar vem antes dos outros reservas */
@@ -219,7 +253,9 @@ export async function guruGenerate(job: GuruJob): Promise<string> {
 
     /* referências: mesma rota de envio da página (assinatura + PUT), com a alternativa por data URL */
     const urls: string[] = [];
-    for (const f of job.images.slice(0, image ? GURU_IMAGE_MAX_REFS : Math.min(GURU_MAX_REFS, job.spec?.maxRefs ?? GURU_MAX_REFS))) {
+    const frameFiles = job.frames ? [job.frames.first, job.frames.last].filter((f): f is string => !!f) : [];
+    const toSend = job.frames ? frameFiles : job.images.slice(0, image ? GURU_IMAGE_MAX_REFS : Math.min(GURU_MAX_REFS, job.spec?.maxRefs ?? GURU_MAX_REFS));
+    for (const f of toSend) {
       const b64 = fs.readFileSync(f).toString('base64');
       const ext = path.extname(f).slice(1).toLowerCase();
       const type = ext === 'png' ? 'image/png' : ext === 'webp' ? 'image/webp' : 'image/jpeg';
@@ -243,7 +279,8 @@ export async function guruGenerate(job: GuruJob): Promise<string> {
       })()`, 180_000);
       urls.push(url);
     }
-    if (urls.length) job.log(`Guru Studio: ${urls.length} referência(s) enviada(s)`);
+    if (urls.length) job.log(job.frames ? `Guru Studio: ${urls.length === 2 ? '1º e último quadro enviados' : '1º quadro enviado'}` : `Guru Studio: ${urls.length} referência(s) enviada(s)`);
+    const frameUrls = job.frames ? { inicio: urls[0], fim: urls[1] } : undefined;
 
     const before = new Set((await evalIn<Sol[]>(cdp, session, LIST)).map((s) => s.id));
     /* o pedido é montado pela PRÓPRIA página (cada modelo tem campos próprios), com o modelo, as referências, a proporção e a duração;
@@ -254,14 +291,15 @@ export async function guruGenerate(job: GuruJob): Promise<string> {
         const inp = document.getElementById('studioPromptInput'); const old = { id: selectedModelId, v: inp.value, slots: Object.assign({}, refSlots), mode: typeof refMode !== 'undefined' ? refMode : undefined };
         selectedModelId = ${JSON.stringify(modelId)}; inp.value = 'x';
         for (const k of Object.keys(refSlots)) refSlots[k] = null;
-        ${JSON.stringify(urls)}.forEach((u, i) => { refSlots['elemento' + (i + 1)] = u; });
-        if (typeof refMode !== 'undefined') refMode = 'elements';
+        const fr = ${JSON.stringify(frameUrls ?? null)};
+        if (fr) { refSlots.inicio = fr.inicio || null; refSlots.fim = fr.fim || null; if (typeof refMode !== 'undefined') refMode = 'frames'; }
+        else { ${JSON.stringify(urls)}.forEach((u, i) => { refSlots['elemento' + (i + 1)] = u; }); if (typeof refMode !== 'undefined') refMode = 'elements'; }
         const p = buildRequestPayload();
         selectedModelId = old.id; inp.value = old.v; for (const k of Object.keys(refSlots)) refSlots[k] = old.slots[k] ?? null; if (old.mode !== undefined) refMode = old.mode;
         return p;
       } catch (e) { return null; }
     })()`).catch(() => null);
-    const payload = built ?? guruPayload(prompt, urls, m, aspect, seconds, job.audio !== false);
+    const payload = built ?? guruPayload(prompt, urls, m, aspect, seconds, job.audio !== false, frameUrls);
     payload['prompt'] = prompt;
     const cfg = (payload['configuracoes'] ??= {}) as Record<string, unknown>;
     cfg['aspect_ratio'] = aspect;
