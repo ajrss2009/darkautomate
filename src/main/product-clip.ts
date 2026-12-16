@@ -62,18 +62,26 @@ async function hasAudio(ffprobe: string, file: string, signal?: AbortSignal): Pr
  */
 export async function insertProductClip(o: { ffmpeg: string; ffprobe: string; final: string; clip: ProductClip; at: number; total: number; w: number; h: number; fps: number; outDir: string; signal?: AbortSignal; log: (l: string) => void }): Promise<{ at: number; seconds: number }> {
   if (!fs.existsSync(o.clip.file)) throw new Error(`clip de venda não encontrado: ${o.clip.file}`);
-  const norm = path.join(o.outDir, 'product-clip.norm.mp4');
+  const { at, seconds } = await insertClipAt({ ...o, file: o.clip.file, volume: o.clip.volume });
+  fs.writeFileSync(productClipInfoFile(o.outDir), JSON.stringify({ at, seconds, name: o.clip.name, link: o.clip.link, cta: o.clip.cta }, null, 2));
+  o.log(`🛍 clip de venda${o.clip.name ? ` "${o.clip.name}"` : ''} (${seconds.toFixed(1)} s) inserido em ${at.toFixed(1)} s`);
+  return { at, seconds };
+}
+
+/** Encaixa um vídeo no final.mp4 no segundo `at` (formato do projeto, áudio a -14 LUFS) e anda as legendas .srt. */
+export async function insertClipAt(o: { ffmpeg: string; ffprobe: string; final: string; file: string; volume?: number; at: number; total: number; w: number; h: number; fps: number; outDir: string; signal?: AbortSignal }): Promise<{ at: number; seconds: number }> {
+  const norm = path.join(o.outDir, `${path.basename(o.file, path.extname(o.file))}.insert.norm.mp4`);
   /* proporção diferente (ex.: clip vertical num vídeo 16:9): o fundo é o próprio clip ampliado e desfocado, sem barras pretas */
   const vf = `[0:v]split=2[bgsrc][fgsrc];[bgsrc]scale=${o.w}:${o.h}:force_original_aspect_ratio=increase,crop=${o.w}:${o.h},boxblur=24:2,eq=brightness=-0.06[bg];` +
     `[fgsrc]scale=${o.w}:${o.h}:force_original_aspect_ratio=decrease[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2,setsar=1,fps=${o.fps},format=yuv420p[v]`;
-  const vol = o.clip.volume ?? 1;
+  const vol = o.volume ?? 1;
   const af = `${vol !== 1 ? `volume=${vol},` : ''}loudnorm=I=-14:TP=-1:LRA=11,aresample=48000`;
-  const audio = await hasAudio(o.ffprobe, o.clip.file, o.signal);
-  await ff.run(o.ffmpeg, ['-y', '-i', o.clip.file, ...(audio ? [] : ['-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=stereo']),
+  const audio = await hasAudio(o.ffprobe, o.file, o.signal);
+  await ff.run(o.ffmpeg, ['-y', '-i', o.file, ...(audio ? [] : ['-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=stereo']),
     '-filter_complex', vf, '-map', '[v]', '-map', audio ? '0:a:0' : '1:a:0', '-af', af, ...(audio ? [] : ['-shortest']),
     '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18', '-ar', '48000', '-ac', '2', '-c:a', 'aac', '-b:a', '192k', norm], o.signal);
   const seconds = (await ff.duration(o.ffprobe, norm)) || 0;
-  if (seconds <= 0.2) throw new Error('clip de venda sem duração (arquivo inválido?)');
+  if (seconds <= 0.2) throw new Error('clipe sem duração (arquivo inválido?)');
   const at = Math.max(0, Math.min(o.total, o.at));
   const same = `scale=${o.w}:${o.h},setsar=1,fps=${o.fps},format=yuv420p`;
   const parts: string[] = [], labels: string[] = [];
@@ -81,7 +89,7 @@ export async function insertProductClip(o: { ffmpeg: string; ffprobe: string; fi
   parts.push(`[1:v]setpts=PTS-STARTPTS,${same}[vc]`, `[1:a]asetpts=PTS-STARTPTS[ac]`); labels.push('[vc][ac]');
   if (at < o.total - 0.05) { parts.push(`[0:v]trim=start=${at.toFixed(3)},setpts=PTS-STARTPTS,${same}[v1]`, `[0:a]atrim=start=${at.toFixed(3)},asetpts=PTS-STARTPTS[a1]`); labels.push('[v1][a1]'); }
   const graph = `${parts.join(';')};${labels.join('')}concat=n=${labels.length}:v=1:a=1[v][a]`;
-  const tmp = path.join(o.outDir, 'final.product.mp4');
+  const tmp = path.join(o.outDir, 'final.insert.mp4');
   await ff.run(o.ffmpeg, ['-y', '-i', o.final, '-i', norm, '-filter_complex', graph, '-map', '[v]', '-map', '[a]',
     '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '19', '-c:a', 'aac', '-b:a', '192k', '-ar', '48000', '-movflags', '+faststart', tmp], o.signal);
   try { fs.renameSync(tmp, o.final); } catch { fs.copyFileSync(tmp, o.final); fs.rmSync(tmp, { force: true }); }
@@ -91,7 +99,5 @@ export async function insertProductClip(o: { ffmpeg: string; ffprobe: string; fi
     const p = path.join(o.outDir, f);
     try { fs.writeFileSync(p, shiftSrt(fs.readFileSync(p, 'utf8'), at, seconds)); } catch { /* legenda opcional */ }
   }
-  fs.writeFileSync(productClipInfoFile(o.outDir), JSON.stringify({ at, seconds, name: o.clip.name, link: o.clip.link, cta: o.clip.cta }, null, 2));
-  o.log(`🛍 clip de venda${o.clip.name ? ` "${o.clip.name}"` : ''} (${seconds.toFixed(1)} s) inserido em ${at.toFixed(1)} s`);
   return { at, seconds };
 }

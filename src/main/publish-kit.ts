@@ -2,6 +2,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { chapterLines } from './music-compilation';
 import { readProductClipInfo, withProductLink } from './product-clip';
+import { readRecapInfo } from './recap';
 import type { Project } from '../shared/types';
 import { readTimeline } from './timeline';
 import { POST_IMAGE, postText, readCommunityPost } from './community-post';
@@ -182,6 +183,9 @@ export function writePublishKit(projectDir: string, p: Project, durationSec?: nu
     while (i < sc.length && acc + sc[i]!.seconds <= pc.at + 0.01) { acc += sc[i]!.seconds; i++; }
     sc.splice(i, 0, { title: pc.name ? `🛍 ${pc.name}` : '🛍 Produto', seconds: pc.seconds });
   }
+  /* ➕ Parte N: o resumo da parte anterior abre o vídeo — vira o 1º capítulo e os outros andam */
+  const rc = readRecapInfo(out);
+  if (rc) sc.unshift({ title: '⏪ Anteriormente', seconds: rc.seconds });
   const sum = sc.reduce((q, x) => q + x.seconds, 0), k = durationSec && sum > 0 && Math.abs(durationSec / sum - 1) < 0.05 ? durationSec / sum : 1;
   let meta2 = pc?.link ? { ...meta, description: withProductLink(meta.description?.trim() || p.idea, pc) } : meta;
   /* coletânea: as faixas viram os capítulos da descrição (quando o SEO não os escreveu) */

@@ -130,6 +130,12 @@ export async function distinctFrames(bin: string, file: string, signal?: AbortSi
 export const resolution = (a: Aspect): { w: number; h: number } =>
   ({ '9:16': { w: 1080, h: 1920 }, '16:9': { w: 1920, h: 1080 }, '1:1': { w: 1080, h: 1080 }, '4:5': { w: 1080, h: 1350 } }[a]);
 
+/** O arquivo tem trilha de áudio? */
+export async function hasAudioStream(ffprobe: string, file: string, signal?: AbortSignal): Promise<boolean> {
+  try { const r = await run(ffprobe, ['-v', 'error', '-select_streams', 'a', '-show_entries', 'stream=index', '-of', 'csv=p=0', file], signal); return r.stdout.trim().length > 0; }
+  catch { return false; }
+}
+
 export async function duration(ffprobe: string, file: string): Promise<number> {
   try {
     const { stdout } = await run(ffprobe, ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', file]);
@@ -239,6 +245,8 @@ export function watermarkXY(pos: Watermark['position'], v: { W: string; H: strin
   }
 }
 /** Fonte do drawtext (Windows tem Arial Bold; outros sistemas usam a padrão do fontconfig). */
+/** `fontfile='…':` do drawtext (Arial Bold no Windows) ou vazio. */
+export const fontArg = () => wmFont();
 const wmFont = () => { const f = 'C:/Windows/Fonts/arialbd.ttf'; return process.platform === 'win32' && fs.existsSync(f) ? `fontfile='${filterPath(f)}':` : ''; };
 /** Grafo da marca d'água (texto e/ou imagem). Entrada [0:v] (e [1:v] = imagem); saída [wm]. Função pura (menos a fonte). */
 export function watermarkGraph(wm: Watermark, textFile: string | undefined, videoW: number): string | undefined {

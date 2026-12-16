@@ -75,7 +75,8 @@ import { singleViewOf } from './sheet-crop';
 import * as libChars from './characters';
 /* referências já salvas na Biblioteca nesta execução (cenas em paralelo não repetem a cópia) */
 const ADOPTED = new Set<string>();
-import { clipInsertAt, insertProductClip, productClipInfoFile } from './product-clip';
+import { clipInsertAt, insertClipAt, insertProductClip, productClipInfoFile } from './product-clip';
+import { buildRecap, prevClips, recapInfoFile, recapPlan } from './recap';
 import { IMAGE_EXT, takeMedia, bankCoverage, words as mediaWords } from './media-bank';
 import { llmJson } from './editor';
 import { languageName, remixReferenceMissing } from './prompts';
@@ -3793,6 +3794,26 @@ const builtinExec = (o: ExecutorOptions): Executor => async (c) => {
           total: timeline.total, w, h, fps: PROJECT_FPS, outDir: c.outDir, signal: c.signal, log: c.log });
       } catch (e) { if (c.signal.aborted) throw e; c.log(`⚠ clip de venda não inserido: ${(e as Error).message.slice(0, 200)}`); }
     } else { try { fs.rmSync(productClipInfoFile(c.outDir), { force: true }); } catch { /* nada */ } }
+    /* ➕ PARTE N: abre com 10–20 s da parte anterior ("Anteriormente…") — clipes reais, mesmos rostos, vozes e nomes */
+    try { fs.rmSync(recapInfoFile(c.outDir), { force: true }); } catch { /* nada */ }
+    const cont = c.project.continuationOf;
+    if (cont?.id && c.project.recap !== false && params.recap !== false) {
+      try {
+        const prevDir = path.join(path.dirname(c.projectDir), cont.id);
+        const prev = JSON.parse(fs.readFileSync(path.join(prevDir, 'project.json'), 'utf8')) as typeof c.project;
+        const plan = recapPlan(prev, await prevClips(c.settings.ffprobe, prevDir, prev), c.project);
+        for (const w of plan.warnings) c.log(`⚠ resumo da parte anterior: ${w}`);
+        if (plan.shots.length) {
+          c.log(`resumo da parte anterior: ${plan.shots.length} trecho(s) de "${prev.name}" (${plan.shots.map((s) => s.sceneId).join(', ')}), ${plan.total.toFixed(1)} s — elenco conferido: ${plan.names.join(', ') || 'sem falas com nome'}`);
+          const { w, h } = ff.resolution(c.project.aspect);
+          const rc = await buildRecap({ ffmpeg: c.settings.ffmpeg, ffprobe: c.settings.ffprobe, plan, prevName: prev.name, language: c.project.language, w, h, fps: PROJECT_FPS, outDir: c.outDir, signal: c.signal });
+          const total = (await ff.duration(c.settings.ffprobe, final)) || timeline.total;
+          const ins = await insertClipAt({ ffmpeg: c.settings.ffmpeg, ffprobe: c.settings.ffprobe, final, file: rc.file, at: 0, total, w, h, fps: PROJECT_FPS, outDir: c.outDir, signal: c.signal });
+          fs.writeFileSync(recapInfoFile(c.outDir), JSON.stringify({ seconds: ins.seconds, from: prev.name, shots: plan.shots.map((s) => ({ scene: s.sceneId, name: s.name, seconds: Number(s.seconds.toFixed(2)) })) }, null, 2));
+          c.log(`⏪ resumo da parte anterior (${ins.seconds.toFixed(1)} s) no começo do vídeo`);
+        }
+      } catch (e) { if (c.signal.aborted) throw e; c.log(`⚠ resumo da parte anterior não inserido: ${(e as Error).message.slice(0, 200)}`); }
+    }
     /* pós-processamento do Wan2GP (opcional): upscale (FlashVSR/SeedVR2/Lanczos) e fluidez (RIFE, dobra o fps) */
     const post = { spatial: c.project.wan2gpPost?.spatial ?? (typeof params.wan2gpUpscale === 'string' ? params.wan2gpUpscale : ''), temporal: c.project.wan2gpPost?.temporal ?? (typeof params.wan2gpSmooth === 'string' ? params.wan2gpSmooth : '') };
     if (post.spatial || post.temporal) {

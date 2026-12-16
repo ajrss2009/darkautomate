@@ -634,6 +634,8 @@ export interface Project {
   /** episódio de uma série (Biblioteca → Histórias) */
   /** ➕ Parte N: o projeto anterior (o elenco dele vem junto; personagens novos podem entrar se a parte nova pedir) */
   continuationOf?: { id: string; name: string; part: number };
+  /** ➕ Parte N: false = sem o resumo de 10–20 s da parte anterior no começo (padrão: com resumo) */
+  recap?: boolean;
   series?: { storyId: string; title: string; episode: number; total: number; previously?: string; cliffhanger?: string; arc?: string;
     /** série de microdrama: fórmula escolhida (microdrama-series.ts), episódio anterior e o último quadro dele (abre a cena 1) */
     formula?: string; prevProjectId?: string; openingFrame?: string };
