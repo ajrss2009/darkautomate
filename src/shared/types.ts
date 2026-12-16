@@ -158,6 +158,8 @@ export interface Scene {
    * MiniMax H3 ref2v: planos do clipe escritos pelo harness no plano de cenas (tempo, enquadramento, câmera,
    * ação, quem fala, fala e identidade vocal). O app monta o prompt "Full-Reference Mode" a partir deles.
    */
+  /** série em partes (quadrinho viral): a parte (1–3) desta cena */
+  part?: number;
   shots?: Array<{ t?: number; framing?: string; camera?: string; action?: string; speaker?: string; line?: string; voice?: string; offscreen?: boolean; /** pensamento: voz interior, boca fechada */ thought?: boolean; transition?: string }>;
   /** a fala da cena é PENSAMENTO do personagem (voz interior, boca fechada; eco leve na montagem) */
   thought?: boolean;

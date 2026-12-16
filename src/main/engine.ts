@@ -801,6 +801,7 @@ export async function runRoute(opts: RunOptions): Promise<{ ok: boolean; error?:
           : undefined,
         panel: str(sx.panel, 200),
         panelNote: str(sx.panelNote, 120),
+        part: Number(sx.part) >= 1 && Number(sx.part) <= 3 ? Math.round(Number(sx.part)) : undefined,
         setting: str(sx.setting, 400),
         soundscape: str(sx.soundscape, 400),
         music: str(sx.music, 300),

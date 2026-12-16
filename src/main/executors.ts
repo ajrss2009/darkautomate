@@ -76,7 +76,8 @@ import * as libChars from './characters';
 /* referências já salvas na Biblioteca nesta execução (cenas em paralelo não repetem a cópia) */
 const ADOPTED = new Set<string>();
 import { clipInsertAt, insertClipAt, insertProductClip, productClipInfoFile } from './product-clip';
-import { castNames as storyCast, buildRecap, parseRecapPick, prevClips, recapInfoFile, recapPickFile, recapPickPrompt, recapPlan } from './recap';
+import { buildSeries, partPlan } from './series-parts';
+import { castNames as storyCast, readRecapInfo, buildRecap, parseRecapPick, prevClips, recapInfoFile, recapPickFile, recapPickPrompt, recapPlan } from './recap';
 import { IMAGE_EXT, takeMedia, bankCoverage, words as mediaWords } from './media-bank';
 import { llmJson } from './editor';
 import { languageName, remixReferenceMissing } from './prompts';
@@ -3854,6 +3855,18 @@ const builtinExec = (o: ExecutorOptions): Executor => async (c) => {
           c.log(`Wan2GP: vídeo final pós-processado (${path.basename(pp)})`);
         } catch (e) { if (c.signal.aborted) throw e; c.log(`⚠ pós-processamento do Wan2GP ignorado: ${(e as Error).message.slice(0, 200)}`); }
       }
+    }
+    /* SÉRIE EM PARTES (quadrinho viral): partes verticais de 1 a 3 min + compilado 16:9 para o YouTube, do mesmo final.mp4 */
+    if (params.splitParts === true) {
+      try {
+        const plan = partPlan(c.project.scenes, timeline, { maxParts: Number(params.maxParts) || 3 });
+        for (const w of plan.warnings) c.log(`⚠ partes: ${w}`);
+        if (plan.parts.length >= 2) {
+          const off = readRecapInfo(c.outDir)?.seconds ?? 0;
+          const r = await buildSeries({ ffmpeg: c.settings.ffmpeg, ffprobe: c.settings.ffprobe, final, outDir: c.outDir, parts: plan.parts, language: c.project.language, offset: off, signal: c.signal, compilation: params.compilation16x9 !== false });
+          c.log(`🎞 ${plan.parts.length} partes (${plan.source === 'plan' ? 'marcadas no plano de cenas' : 'divididas pelo tempo, no gancho'}): ${plan.parts.map((p) => `parte ${p.part} ${Math.round(p.to - p.from)} s (${p.scenes[0]}–${p.scenes[p.scenes.length - 1]})`).join(' · ')} → out/partes${r.compilation ? ' + compilado 16:9 para o YouTube' : ''}`);
+        } else c.log('partes: a história é curta demais para dividir — fica uma parte só');
+      } catch (e) { if (c.signal.aborted) throw e; c.log(`⚠ partes não geradas: ${(e as Error).message.slice(0, 200)}`); }
     }
     /* QA DE A/V: o teste que fecha o loop — mede o arquivo que vai ao ar, não a conta */
     try {
