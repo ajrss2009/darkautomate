@@ -36,7 +36,7 @@ export function castNames(p: CastSource): string[] {
  * Total entre 10 e 20 s; sem clipes que somem 10 s, não há resumo (shots vazio + aviso).
  */
 export function recapPlan(prev: CastSource & { scenes?: Array<Pick<Scene, 'id' | 'speaker' | 'narration'>> }, clips: Map<string, Clip>, current: CastSource,
-  o: { target?: number } = {}): RecapPlan {
+  o: { target?: number; key?: string[] } = {}): RecapPlan {
   const warnings: string[] = [];
   const prevNames = castNames(prev), curNames = new Set(castNames(current).map(norm));
   const byNorm = new Map(prevNames.map((n) => [norm(n), n]));
@@ -48,7 +48,12 @@ export function recapPlan(prev: CastSource & { scenes?: Array<Pick<Scene, 'id' |
   const last = cands[cands.length - 1]!;
   const picked: Array<(typeof cands)[number]> = [];
   const fracs = k === 1 ? [] : Array.from({ length: k - 1 }, (_, j) => 0.12 + (0.86 - 0.12) * (j / Math.max(1, k - 2)));
-  for (const f of fracs) {
+  /* momentos-chave do harness (cenas válidas, sem o final, em ordem); as vagas que faltarem seguem a regra de posição */
+  for (const id of o.key ?? []) {
+    const x = cands.find((y) => y.s.id === id);
+    if (x && x !== last && !picked.includes(x) && picked.length < k - 1) picked.push(x);
+  }
+  for (const f of picked.length ? fracs.slice(picked.length) : fracs) {
     const at = Math.round(f * (cands.length - 1));
     const win = cands.filter((x, j) => Math.abs(j - at) <= 3 && x !== last && !picked.includes(x));
     const best = win.sort((a, b) => score(b) - score(a) || Math.abs(cands.indexOf(a) - at) - Math.abs(cands.indexOf(b) - at))[0];
@@ -78,6 +83,43 @@ export function recapPlan(prev: CastSource & { scenes?: Array<Pick<Scene, 'id' |
   for (const n of names) if (!curNames.has(norm(n))) warnings.push(`"${n}" aparece no resumo mas não está no elenco desta parte (nome trocado?)`);
   return { shots, total, names, warnings };
 }
+
+/**
+ * Pedido ao harness do projeto: das cenas da parte anterior, quais (até `n`, fora a última) mais importam para entender
+ * a parte nova. Vai a lista numerada (id, quem fala, fala/título) e o começo da parte nova. Função pura.
+ */
+export function recapPickPrompt(prev: { name: string; scenes?: Array<Pick<Scene, 'id' | 'title' | 'speaker' | 'narration'>> }, next: { name: string; idea?: string; scenes?: Array<Pick<Scene, 'title' | 'narration'>> }, n = 4): string {
+  const sc = prev.scenes ?? [];
+  const line = (s: (typeof sc)[number]) => `${s.id} | ${s.speaker || '—'} | ${String(s.narration || s.title || '').replace(/\s+/g, ' ').trim().slice(0, 160)}`;
+  const start = (next.scenes ?? []).slice(0, 6).map((s) => String(s.narration || s.title || '').replace(/\s+/g, ' ').trim()).filter(Boolean).join(' / ');
+  return [
+    `Você vai montar o "ANTERIORMENTE" (10–20 s) que abre "${next.name}", continuação de "${prev.name}".`,
+    `Das cenas da parte anterior abaixo, escolha as ${n} que MAIS importam para quem vai assistir à parte nova entender a história: a virada principal, a revelação, o conflito central e o que prepara o começo da parte nova. A ÚLTIMA cena (${sc.at(-1)?.id ?? ''}) já entra sozinha como gancho — não a escolha.`,
+    'Prefira cenas em que um personagem do elenco fala uma frase forte e curta. Não invente cenas nem nomes: use só os ids da lista.',
+    start ? `COMEÇO DA PARTE NOVA: ${start.slice(0, 900)}` : next.idea ? `IDEIA DA PARTE NOVA: ${String(next.idea).slice(0, 900)}` : '',
+    '',
+    'CENAS DA PARTE ANTERIOR (id | quem fala | fala ou título):',
+    ...sc.map(line),
+    '',
+    `Responda SÓ com JSON, sem texto em volta: {"key":["sNN", ...], "why":"uma frase"} — exatamente ${n} ids, em ordem da história.`,
+  ].filter((x) => x !== '').join('\n');
+}
+
+/** Resposta do harness → ids válidos (da parte anterior, sem a última, sem repetir) e o motivo. Função pura. */
+export function parseRecapPick(out: string, validIds: string[]): { key: string[]; why?: string } {
+  const m = /\{[\s\S]*"key"[\s\S]*\}/.exec(out ?? '');
+  if (!m) return { key: [] };
+  try {
+    const j = JSON.parse(m[0]) as { key?: unknown; why?: unknown };
+    const valid = new Set(validIds.slice(0, -1));
+    const key = [...new Set((Array.isArray(j.key) ? j.key : []).map((x) => String(x).trim()).filter((x) => valid.has(x)))];
+    key.sort((a, b) => validIds.indexOf(a) - validIds.indexOf(b));
+    return { key, why: typeof j.why === 'string' ? j.why.slice(0, 300) : undefined };
+  } catch { return { key: [] }; }
+}
+
+/** out/recap-pick.json: a escolha do harness fica guardada (montar de novo não pergunta outra vez). */
+export const recapPickFile = (outDir: string) => path.join(outDir, 'recap-pick.json');
 
 const HEADER: Record<string, string> = { pt: 'ANTERIORMENTE', es: 'ANTERIORMENTE', en: 'PREVIOUSLY', fr: 'PRÉCÉDEMMENT', de: 'BISHER', it: 'IN PRECEDENZA' };
 export const recapHeader = (language?: string) => HEADER[String(language ?? 'pt').slice(0, 2).toLowerCase()] ?? HEADER.pt!;

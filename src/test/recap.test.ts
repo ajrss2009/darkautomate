@@ -1,5 +1,5 @@
 import * as assert from 'node:assert/strict';
-import { recapPlan, recapHeader, recapTitle, castNames, RECAP_MIN_SEC, RECAP_MAX_SEC } from '../main/recap';
+import { recapPlan, recapHeader, recapTitle, castNames, recapPickPrompt, parseRecapPick, RECAP_MIN_SEC, RECAP_MAX_SEC } from '../main/recap';
 
 const chars = (...n: string[]) => n.map((name) => ({ id: name.toLowerCase(), name, look: '' })) as never;
 const prev = {
@@ -43,6 +43,30 @@ const clips = new Map(prev.scenes.map((s) => [s.id, { file: `C:/p/scenes/${s.id}
   assert.equal(q.shots.length, 0);
   assert.ok(q.warnings.length);
   assert.equal(recapPlan(prev, new Map(), prev).shots.length, 0);
+}
+/* momentos-chave do harness: usados em ordem da história, o final continua sendo o gancho */
+{
+  const p = recapPlan(prev, clips, prev, { key: ['s20', 's05', 's11', 's26'] });
+  assert.deepEqual(p.shots.map((s) => s.sceneId), ['s05', 's11', 's20', 's26', 's30']);
+  /* só 2 válidos: as outras vagas seguem a regra de posição, sem repetir */
+  const q = recapPlan(prev, clips, prev, { key: ['s07', 's22'] });
+  assert.equal(q.shots.length, 5);
+  assert.ok(q.shots.some((s) => s.sceneId === 's07') && q.shots.some((s) => s.sceneId === 's22'));
+  assert.equal(new Set(q.shots.map((s) => s.sceneId)).size, 5);
+  assert.equal(q.shots.at(-1)!.sceneId, 's30');
+}
+/* resposta do harness: só ids da parte anterior, sem o final, sem repetir, em ordem */
+{
+  const ids = prev.scenes.map((s) => s.id);
+  const r = parseRecapPick('Claro! {"key":["s14","s03","s99","s30","s03","s21"],"why":"virada e revelação"}', ids);
+  assert.deepEqual(r.key, ['s03', 's14', 's21']);
+  assert.equal(r.why, 'virada e revelação');
+  assert.deepEqual(parseRecapPick('não sei', ids).key, []);
+  const pr = recapPickPrompt({ name: 'Ressuscitei', scenes: [{ id: 's01', title: 'A', speaker: 'JUDITH', narration: 'Quem é você?' }, { id: 's02', title: 'B', narration: 'fim' }] as never },
+    { name: 'Ressuscitei parte 2', scenes: [{ title: 'x', narration: 'Erne acorda na mansão' }] as never });
+  assert.match(pr, /s01 \| JUDITH \| Quem é você\?/);
+  assert.match(pr, /ÚLTIMA cena \(s02\)/);
+  assert.match(pr, /Erne acorda na mansão/);
 }
 assert.equal(recapHeader('pt-BR'), 'ANTERIORMENTE');
 assert.equal(recapHeader('en-US'), 'PREVIOUSLY');

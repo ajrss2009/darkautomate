@@ -76,7 +76,7 @@ import * as libChars from './characters';
 /* referências já salvas na Biblioteca nesta execução (cenas em paralelo não repetem a cópia) */
 const ADOPTED = new Set<string>();
 import { clipInsertAt, insertClipAt, insertProductClip, productClipInfoFile } from './product-clip';
-import { buildRecap, prevClips, recapInfoFile, recapPlan } from './recap';
+import { buildRecap, parseRecapPick, prevClips, recapInfoFile, recapPickFile, recapPickPrompt, recapPlan } from './recap';
 import { IMAGE_EXT, takeMedia, bankCoverage, words as mediaWords } from './media-bank';
 import { llmJson } from './editor';
 import { languageName, remixReferenceMissing } from './prompts';
@@ -3801,7 +3801,21 @@ const builtinExec = (o: ExecutorOptions): Executor => async (c) => {
       try {
         const prevDir = path.join(path.dirname(c.projectDir), cont.id);
         const prev = JSON.parse(fs.readFileSync(path.join(prevDir, 'project.json'), 'utf8')) as typeof c.project;
-        const plan = recapPlan(prev, await prevClips(c.settings.ffprobe, prevDir, prev), c.project);
+        /* MOMENTOS-CHAVE: o harness do projeto lê a parte anterior e aponta as cenas que mais importam para entender esta
+           parte (guardado em out/recap-pick.json); sem resposta válida, vale a regra de posição */
+        const ids = (prev.scenes ?? []).map((s) => s.id), sig = `${cont.id}:${ids.length}:${ids.at(-1) ?? ''}`;
+        let pick: { sig?: string; key: string[]; why?: string } | undefined;
+        try { pick = JSON.parse(fs.readFileSync(recapPickFile(c.outDir), 'utf8')); if (pick?.sig !== sig) pick = undefined; } catch { pick = undefined; }
+        if (!pick) {
+          try {
+            const ans = await askProjectHarness(c, recapPickPrompt(prev, c.project, 4), [], c.projectDir);
+            const got = parseRecapPick(ans, ids);
+            if (got.key.length >= 2) { pick = { sig, ...got }; fs.writeFileSync(recapPickFile(c.outDir), JSON.stringify(pick, null, 2)); }
+            else c.log('⚠ resumo da parte anterior: o harness não indicou cenas válidas — vale a regra de posição');
+          } catch (e) { if (c.signal.aborted) throw e; c.log(`⚠ resumo da parte anterior: harness indisponível (${(e as Error).message.slice(0, 120)}) — vale a regra de posição`); }
+        }
+        if (pick) c.log(`resumo da parte anterior: momentos-chave do harness ${pick.key.join(', ')}${pick.why ? ` — ${pick.why}` : ''}`);
+        const plan = recapPlan(prev, await prevClips(c.settings.ffprobe, prevDir, prev), c.project, { key: pick?.key });
         for (const w of plan.warnings) c.log(`⚠ resumo da parte anterior: ${w}`);
         if (plan.shots.length) {
           c.log(`resumo da parte anterior: ${plan.shots.length} trecho(s) de "${prev.name}" (${plan.shots.map((s) => s.sceneId).join(', ')}), ${plan.total.toFixed(1)} s — elenco conferido: ${plan.names.join(', ') || 'sem falas com nome'}`);
