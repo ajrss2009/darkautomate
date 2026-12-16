@@ -175,7 +175,8 @@ export function gazeLine(speaker: string, castNames: string[], action: string, t
   const target = gazeTarget(action, speaker);
   /* COM QUEM FALA: o painel do quadrinho mostra quem fala olhando para o outro; sozinho no quadro, o H3 punha de frente para a câmera */
   const inShot = (n: string) => action.toUpperCase().includes(n.trim().toUpperCase());
-  if (!target && to && !inShot(to)) return `${speaker} is talking to ${to}, who is just outside the frame${side ? ` to the ${side}` : ''}: ${speaker}'s head and eyes stay turned ${side ? `${side}, ` : ''}toward ${to} the whole time as in a real conversation, in three-quarter profile, never looking into the camera lens.`;
+  /* SEM o nome de quem está fora: citar "ERNE, just outside the frame" fazia o H3 pôr um homem cortado na borda (parte 2 s04, 3 tomadas reprovadas) — só a direção */
+  if (!target && to && !inShot(to)) return `${speaker} is the only person in frame, in three-quarter profile${side ? ` turned ${side}` : ''}, talking to someone out of the shot${side ? ` to the ${side}` : ''}: ${speaker}'s head and eyes stay turned ${side ? `${side} ` : ''}toward that unseen listener the whole time, never looking into the camera lens.`;
   const poi = target ?? (to && inShot(to) ? to : undefined);
   return `${speaker} never looks into the camera lens: while speaking, ${speaker}'s head is turned toward ${poi ?? `the person ${speaker} is talking to`} and ${speaker}'s eyes stay on ${poi ?? 'them'}${side ? `, looking ${side}` : ''}, never at the viewer` +
     (others.length ? `, and ${others.join(' and ')} ${others.length > 1 ? 'look' : 'looks'} at ${speaker}, not at the camera.` : '.');
@@ -361,7 +362,7 @@ export function buildRef2vPrompt(spec: H3SceneSpec): string {
       else if (s.offscreen || far) bits.push(`${who} says in an off-screen voiceover ${said} while the on-screen character's lips remain closed.`);
       else {
         /* o olhar DENTRO da fala: só a regra separada não bastava — a RUIVA falava encarando a lente (lutadoras s01) */
-        const poi = !talksToLens ? gazeTarget(s.action ?? '', s.speaker) ?? pics.filter((p) => p.role === 'character').map((p) => p.name.trim().toUpperCase()).find((n) => n !== s.speaker!.trim().toUpperCase() && new RegExp(`(?<![\\p{L}\\p{N}_])${esc(n)}(?![\\p{L}\\p{N}_])`, 'iu').test(s.action ?? '')) ?? (s.to && !dead.includes(s.to.trim().toUpperCase()) ? s.to : undefined) : undefined;
+        const poi = !talksToLens ? gazeTarget(s.action ?? '', s.speaker) ?? pics.filter((p) => p.role === 'character').map((p) => p.name.trim().toUpperCase()).find((n) => n !== s.speaker!.trim().toUpperCase() && new RegExp(`(?<![\\p{L}\\p{N}_])${esc(n)}(?![\\p{L}\\p{N}_])`, 'iu').test(s.action ?? '')) ?? (s.to && !dead.includes(s.to.trim().toUpperCase()) && (s.action ?? '').toUpperCase().includes(s.to.trim().toUpperCase()) ? s.to : undefined) : undefined;
         bits.push(`${who}${poi ? ` looking at ${poi}, not at the camera,` : ''} says ${said} Only ${s.speaker} moves the lips, everyone else stays silent.`);
       }
     }

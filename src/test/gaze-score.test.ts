@@ -28,8 +28,8 @@ assert.equal(gazeTarget('JUDITH looking down at the contract'), 'the contract');
   assert.equal(shotAddressees(scenes, 's01', cast)[0]!.to, 'JUDITH');
 
   const prompt = buildRef2vPrompt({ durationSec: 6, shots: s2, style: 'realistic', language: 'pt', pictures: [{ role: 'character', name: 'JUDITH', retention: 'fully_preserved' }] });
-  assert.match(prompt, /JUDITH is talking to SMITH, who is just outside the frame to the left/);
-  assert.match(prompt, /JUDITH \(S1\)[^.]*looking at SMITH, not at the camera/);
+  assert.match(prompt, /JUDITH is the only person in frame, in three-quarter profile turned left, talking to someone out of the shot to the left/);
+  assert.doesNotMatch(prompt, /SMITH/, 'quem está fora do quadro não é citado (o H3 desenhava a pessoa)');
   assert.doesNotMatch(prompt, /toward slightly aside/);
 }
 
