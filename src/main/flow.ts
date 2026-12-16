@@ -636,6 +636,10 @@ const FLOW_ATTACH_CLICK = `(() => {
   /* Flow (nov/2026): "Menu para adicionar arquivos" (ícone add, no topo do projeto) → item de menu "Enviar" (upload) */
   const aria = (b) => (b.getAttribute('aria-label') || '').toLowerCase();
   const hit = btns.find((b) => /adicionar arquivos|add files|add media|adicionar mídia/.test(aria(b)))
+    /* página inicial (dez/2026): o botão "+" da caixa do pedido chama-se só "Enviar" e abre o seletor de arquivos direto */
+    || btns.find((b) => /^(enviar|upload|carregar|fazer upload)$/.test(aria(b).trim()))
+    /* "+" da caixa do pedido no projeto: "Adicionar elementos à caixa de comando" → item "Fazer upload de mídia" */
+    || btns.find((b) => /adicionar elementos|add elements|add to prompt/.test(aria(b)))
     || btns.find((b) => /add_photo|attach|anexar|upload|ingredient|ingrediente/.test(label(b)) && !/imagens$|^image imagens/.test(label(b).trim()));
   if (!hit) return 'none';
   /* o seletor de arquivos só abre com gesto REAL do usuário: devolve o ponto e o app clica com o mouse (CDP) */
@@ -646,7 +650,7 @@ const FLOW_ATTACH_CLICK = `(() => {
 const FLOW_UPLOAD_ITEM = `(() => {
   const vis = (el) => { const r = el.getBoundingClientRect(); return r.width > 4 && r.height > 4; };
   const label = (el) => ((el.getAttribute('aria-label') || '') + ' ' + (el.textContent || '')).toLowerCase();
-  const opt = [...document.querySelectorAll('[role=menuitem]')].filter(vis).find((e) => /upload|enviar|carregar|do computador|from computer|from device/.test(label(e)));
+  const opt = [...document.querySelectorAll('[role=menuitem], .cdk-overlay-container button')].filter(vis).find((e) => /upload|enviar|carregar|do computador|from computer|from device/.test(label(e)));
   if (!opt) return '';
   const r = opt.getBoundingClientRect();
   return JSON.stringify({ x: r.x + r.width / 2, y: r.y + r.height / 2 });
