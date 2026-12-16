@@ -6,6 +6,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import * as crypto from 'node:crypto';
+import * as url from 'node:url';
 import type { ApiBinding, ApiCategory, Aspect, Binding, ComfyBinding, FlowBinding, HarnessBinding, HarnessConfig, ReasoningEffort, Scene, SceneEffects, StockBinding, Wan2gpBinding } from '../shared/types';
 import { termsText } from '../shared/types';
 import { resolveApiModel } from '../shared/api-models';
@@ -1203,6 +1204,7 @@ const comfyExec = (o: ExecutorOptions): Executor => async (c) => {
   if (c.step.kind === 'video' && c.scene?.shots?.length && side.ref2vFull) {
     const rnode = Object.entries(graph as Record<string, { class_type?: string; inputs?: Record<string, unknown> }>).find(([, n]) => n?.class_type === 'MiniMaxH3ReferenceToVideo');
     if (rnode) {
+      allH3Prompts(c);
       /* clone (refVideo): cenário e objetos vêm do <Video 1> — a foto do cenário puxava a cena para outro lugar/enquadramento (gatos-sapecas-clone s01) */
       const refs = ref2vPictures(c.settings, c.project, c.projectDir, c.scene, { storyboard: (c.step.params as Record<string, unknown> | undefined)?.['storyboardI2v'] !== false && (c.step.params as Record<string, unknown> | undefined)?.['storyboard'] !== false, direct: !!(c.step.params as Record<string, unknown> | undefined)?.['refsDirect'], noSet: !!(c.step.params as Record<string, unknown> | undefined)?.['refVideo'] });
       /* CHARACTER SWAP (LoRA h3_character_swap): só o retrato do personagem novo entra, como <Picture 1> */
@@ -1925,6 +1927,43 @@ SHOT: ${visualPrompt(c)}`;
  * (só um personagem fala; movimentos fora do prompt; cabelo/olhos/roupa). Devolve o motivo da
  * reprovação ou '' quando o clipe está aprovado.
  */
+/**
+ * ARQUIVO DE PROMPTS COMPLETO: antes do 1º clipe, os prompts do MiniMax H3 de TODAS as cenas, de uma vez, em
+ * prompts/h3-prompts.md (referências de cada cena + o prompt inteiro). Feito uma vez por plano de cenas (assinatura
+ * dos planos); cada clipe continua gravando o prompt exato que foi ao modelo em scenes/<id>/clips/h3-prompt.txt.
+ */
+const H3_ALL_DONE = new Set<string>();
+export function allH3Prompts(c: ExecContext): void {
+  try {
+    const scenes = (c.project.scenes ?? []).filter((x) => x.shots?.length);
+    if (!scenes.length) return;
+    const sig = crypto.createHash('sha1').update(JSON.stringify(scenes.map((x) => [x.id, x.durationSec, x.shots, x.wardrobe, x.location, x.part]))).digest('hex').slice(0, 12);
+    const file = path.join(c.projectDir, 'prompts', 'h3-prompts.md');
+    const key = `${c.projectDir}|${sig}`;
+    if (H3_ALL_DONE.has(key)) return;
+    H3_ALL_DONE.add(key);
+    try { if (fs.readFileSync(file, 'utf8').includes(`assinatura: ${sig}`)) return; } catch { /* ainda não existe */ }
+    const sp = c.step.params as Record<string, unknown> | undefined;
+    const out: string[] = [`# Prompts do MiniMax H3 — ${c.project.name}`, '', `${scenes.length} cenas · gerado de uma vez antes dos clipes · assinatura: ${sig}`,
+      'A voz de referência (<Audio N>), quando houver, entra na hora de gerar cada clipe; o prompt exato de cada um fica em scenes/<id>/clips/h3-prompt.txt.', ''];
+    for (const s0 of scenes) {
+      const s1 = { ...s0, shots: [...(s0.shots ?? [])] };
+      const body = nameTheBody(c.project, c.projectDir, s1);
+      if (body) s1.shots = body.shots;
+      const refs = ref2vPictures(c.settings, c.project, c.projectDir, s1, { storyboard: sp?.['storyboardI2v'] !== false && sp?.['storyboard'] !== false, direct: !!sp?.['refsDirect'], noSet: !!sp?.['refVideo'] });
+      const k = Math.min(refs.files.length, 9);
+      const prompt = buildRef2vPrompt({ durationSec: s1.durationSec || 8, shots: talkShots(c.project, s1.id, s1.shots), style: storyStyle(c.project, { video: true }), setting: s1.setting, wardrobe: refs.wardrobe, ages: refs.ages,
+        soundscape: s1.soundscape, music: 'N/A', language: c.project.language, pictures: refs.pictures.slice(0, k), voices: [], identities: refs.identities });
+      out.push(`## ${s1.id} — ${s1.title ?? ''}${s1.part ? ` · Parte ${s1.part}` : ''} · ${s1.durationSec ?? '?'} s`, '',
+        ...refs.pictures.slice(0, k).map((p, i) => `- <Picture ${i + 1}> ${p.role === 'panel' ? 'painel' : p.name} — ${path.relative(c.projectDir, refs.files[i] ?? '').replace(/\\/g, '/') || refs.files[i]}`), '',
+        '```', prompt, '```', '');
+    }
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, out.join('\n'));
+    c.log(`📝 prompts do MiniMax H3 de todas as ${scenes.length} cenas em [prompts/h3-prompts.md](${url.pathToFileURL(file).href})`);
+  } catch (e) { c.log(`⚠ arquivo de prompts não gravado: ${(e as Error).message.slice(0, 160)}`); }
+}
+
 /** Planos da cena com quem cada um fala e para que lado olha (olhar do diálogo no quadrinho/drama). */
 function talkShots(p: ExecContext['project'], sceneId: string, shots: H3Shot[] | undefined): H3Shot[] {
   if (!shots?.length) return shots ?? [];
