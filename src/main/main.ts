@@ -99,6 +99,7 @@ import { loadKitSounds } from './kit-import';
 import { insightsToHtml, insightsToText, readFavoriteChannels, removeFavoriteChannels, reportBaseName, reportsDir, toggleFavoriteChannel, type FavoriteChannel, type InsightMeta } from './research-report';
 import { h3Options, scanH3Loras } from './h3accel';
 import { h3StyleLoras } from '../shared/h3-loras';
+import { exportComfyWorkflows } from './comfy-export';
 import { scanSpecialModels } from './wan2gp-special';
 import { CATEGORY_LABEL, mergeWan2gpModels, scanWan2gpCatalog } from './wan2gp-catalog';
 import { AUDIO_EXT, buildCompilation } from './music-compilation';
@@ -487,6 +488,9 @@ function exportPortableProfile(destParent: string, o: { keepProjects?: boolean }
     channelApis: mapChannelApis(settings.channelApis, (v) => sealPortable(appData, v)) };
   fs.writeFileSync(path.join(appData, 'settings.json'), JSON.stringify(tokenize(out, root), null, 2));
   fs.writeFileSync(path.join(appData, 'anchor.json'), JSON.stringify({ workspace: ws, projectsDir: keepProjects || path.join(ws, 'projects') }, null, 2));
+  /* workflows do ComfyUI que o app usa (os do app + os importados) e a lista de modelos e nós que o ComfyUI do outro PC precisa */
+  try { const ce = exportComfyWorkflows([workflowsDir(), path.join(settings.workspace, 'workflows')], path.join(root, 'comfyui-workflows')); copied.push(`comfyui-workflows (${ce.workflows.length})`); }
+  catch (e) { dumpErr('portable-comfy', e); }
   return { root, copied };
 }
 

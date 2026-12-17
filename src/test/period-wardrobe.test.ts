@@ -51,3 +51,17 @@ test('LoRAs adicionais do H3: realismo/cinema em destaque, sem as de velocidade 
   assert.deepEqual(r.other, ['Retro-Cyberpunk-50s-H3.safetensors']);
   assert.ok(isSpeedLora('minimax_h3_lightx2v_fl2v_turbo_4step_alpha16_v0.1.safetensors') && !isSpeedLora('CinematicMH3-V01.safetensors'));
 });
+
+test('perfil portátil: workflows do ComfyUI + modelos e nós necessários', async () => {
+  const fs = await import('node:fs'); const os = await import('node:os'); const path = await import('node:path');
+  const { exportComfyWorkflows } = await import('../main/comfy-export');
+  const src = fs.mkdtempSync(path.join(os.tmpdir(), 'cw-')), dest = path.join(src, 'out');
+  fs.writeFileSync(path.join(src, 'h3.json'), JSON.stringify({ '1': { class_type: 'UNETLoader', inputs: { unet_name: 'h3_int8.safetensors' } }, '2': { class_type: 'LoraLoaderModelOnly', inputs: { lora_name: 'taomate.safetensors', model: ['1', 0] } }, '3': { class_type: 'PrimitiveStringMultiline', inputs: { value: '{{prompt}}' } } }));
+  fs.writeFileSync(path.join(src, 'h3.map.json'), JSON.stringify({ outputNode: '5' }));
+  fs.writeFileSync(path.join(src, 'wan2gp-x.json'), JSON.stringify({ model_type: 'x', settings: {} }));
+  const r = exportComfyWorkflows([src], dest);
+  assert.deepEqual(r.workflows, ['h3.json']);
+  assert.ok(fs.existsSync(path.join(dest, 'h3.json')) && !fs.existsSync(path.join(dest, 'h3.map.json')) && !fs.existsSync(path.join(dest, 'wan2gp-x.json')));
+  const md = fs.readFileSync(path.join(dest, 'LEIA-ME.md'), 'utf8');
+  assert.ok(md.includes('h3_int8.safetensors') && md.includes('taomate.safetensors') && md.includes('UNETLoader'));
+});
