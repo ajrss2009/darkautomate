@@ -3,7 +3,8 @@ import * as path from 'node:path';
 import { Cdp } from './flow';
 
 /*
- * GURU STUDIO (HubGuru) como gerador de vídeo, no navegador da conta de Automações (o LOGIN é feito pelo usuário).
+ * GURU STUDIO (HubGuru) como gerador de vídeo, no navegador da conta de Automações (o LOGIN é feito pelo usuário uma vez;
+ * se a página deslogar, o app entra de novo sozinho com a senha que o próprio navegador guardou — guruAutoLogin).
  * O app usa a própria página logada: envia as referências e o pedido pelos mesmos endereços que o botão
  * "Gerar Vídeo" da página usa, acompanha o histórico e baixa o clipe pronto. Um pedido por vez (a página bloqueia dois).
  * Padrão: Byte · Seedance 2.5 · 720p · 10 s · até 9 referências · prompt de até 5000 caracteres.
@@ -111,6 +112,62 @@ const sleep = (ms: number, signal?: AbortSignal) => new Promise<void>((res, rej)
   const t = setTimeout(res, ms);
   signal?.addEventListener('abort', () => { clearTimeout(t); rej(new Error('cancelado')); }, { once: true });
 });
+
+export const GURU_LOGIN_URL = 'https://hubguru.ferramentasguru.com/login';
+let guruLoginRun: Promise<boolean> | undefined;
+
+/** Página deslogada: abre o login do HubGuru na aba, clica no e-mail para o navegador preencher a senha que ele guardou
+ *  (o app nunca lê nem digita a senha), clica em "Entrar" e volta ao Guru Studio. true = logou. Cenas em paralelo
+ *  esperam a mesma tentativa em vez de abrir outra. */
+export function guruAutoLogin(cdp: Cdp, session: string, log: (l: string) => void, signal?: AbortSignal): Promise<boolean> {
+  guruLoginRun ??= guruAutoLoginOnce(cdp, session, log, signal).finally(() => { guruLoginRun = undefined; });
+  return guruLoginRun;
+}
+
+async function guruAutoLoginOnce(cdp: Cdp, session: string, log: (l: string) => void, signal?: AbortSignal): Promise<boolean> {
+  const where = () => evalIn<{ href: string; ready: string }>(cdp, session, '({ href: location.href, ready: document.readyState })', 10_000).catch(() => undefined);
+  const point = (el: string) => evalIn<{ x: number; y: number } | null>(cdp, session, `(() => { const e = ${el}; if (!e) return null; e.scrollIntoView({ block: 'center' }); const r = e.getBoundingClientRect(); return r.width ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : null; })()`, 10_000).catch(() => null);
+  const click = async (p: { x: number; y: number }) => { for (const type of ['mousePressed', 'mouseReleased']) await cdp.send('Input.dispatchMouseEvent', { type, x: p.x, y: p.y, button: 'left', clickCount: 1 }, session); };
+  const key = async (k: string, vk: number) => { for (const type of ['rawKeyDown', 'keyUp']) await cdp.send('Input.dispatchKeyEvent', { type, key: k, code: k, windowsVirtualKeyCode: vk }, session); };
+  const EMAIL = `document.querySelector('#emailInput, input[name=email], form input[type=email]')`;
+  const PASS = `document.querySelector('#senhaInput, input[name=senha], form input[type=password]')`;
+  /* só confere se os dois campos têm algo — o valor da senha nunca sai da página */
+  const filled = () => evalIn<boolean>(cdp, session, `(() => { const e = ${EMAIL}, p = ${PASS}; return !!(e && p && e.value.length > 0 && p.value.length > 0); })()`, 10_000).catch(() => false);
+  try {
+    log('Guru Studio: a conta está deslogada — entrando de novo com a senha guardada no navegador da conta');
+    await cdp.send('Page.navigate', { url: GURU_LOGIN_URL }, session);
+    for (let i = 0; i < 40; i++) {
+      const st = await where();
+      if (st?.ready === 'complete' && /hubguru/.test(st.href)) { if (!/\/login/.test(st.href)) return true; break; }
+      await sleep(500, signal);
+    }
+    await sleep(1500, signal);
+    const em = await point(EMAIL);
+    if (!em) { log('Guru Studio: a página de login não tem o campo de e-mail esperado — faça o login em Automações → "Abrir Guru Studio"'); return false; }
+    await click(em); await sleep(900, signal);
+    if (!(await filled())) { await key('ArrowDown', 40); await sleep(500, signal); await key('Enter', 13); await sleep(1500, signal); }
+    if (!(await filled())) { log('Guru Studio: o navegador da conta não tem a senha do HubGuru guardada — faça o login uma vez em Automações → "Abrir Guru Studio" e deixe o navegador salvar a senha'); return false; }
+    const btn = await point(`(${PASS}?.form?.querySelector('[type=submit]') || [...document.querySelectorAll('button[type=submit]')].find((b) => /entrar/i.test(b.innerText || '')))`);
+    if (!btn) { log('Guru Studio: botão "Entrar" não encontrado na página de login'); return false; }
+    await click(btn);
+    for (let i = 0; i < 50; i++) {
+      await sleep(500, signal);
+      const st = await where();
+      if (st?.ready === 'complete' && /hubguru/.test(st.href) && !/\/login/.test(st.href)) {
+        await cdp.send('Page.navigate', { url: GURU_URL }, session);
+        for (let j = 0; j < 40; j++) { await sleep(500, signal); const s2 = await where(); if (s2?.ready === 'complete' && /guru-studio/.test(s2.href)) break; }
+        log('Guru Studio: login feito de novo');
+        return true;
+      }
+    }
+    log('Guru Studio: o login automático não passou da página de login (senha errada ou verificação pedida) — faça o login em Automações → "Abrir Guru Studio"');
+    return false;
+  } catch (e) {
+    if (signal?.aborted) throw e;
+    log(`Guru Studio: login automático falhou: ${(e as Error).message}`);
+    return false;
+  }
+}
 
 interface Sol { id: number; status: string; prompt?: string; resultado_url?: string; erro_mensagem?: string; created_at?: string }
 const LIST = `fetch('/api/solicitacoes?limit=30', { cache: 'no-store' }).then((r) => r.json()).then((j) => (j.solicitacoes || []).map((s) => ({ id: s.id, status: s.status, prompt: String(s.prompt || '').slice(0, 200), resultado_url: s.resultado_url, erro_mensagem: s.erro_mensagem, created_at: s.created_at })))`;
@@ -254,13 +311,22 @@ export async function guruGenerate(job: GuruJob): Promise<string> {
     const open = targetInfos.find((x) => x.type === 'page' && /hubguru\.ferramentasguru\.com\/guru-studio/.test(x.url));
     targetId = open?.targetId ?? (await cdp.send('Target.createTarget', { url: GURU_URL }) as { targetId: string }).targetId;
     const session = (await cdp.send('Target.attachToTarget', { targetId, flatten: true }) as { sessionId: string }).sessionId;
+    let onLogin = false;
     for (let i = 0; i < 60; i++) {
       const st = await evalIn<{ href: string; ready: string }>(cdp, session, '({ href: location.href, ready: document.readyState })').catch(() => undefined);
-      if (st?.ready === 'complete' && /hubguru/.test(st.href)) { if (/\/login/.test(st.href)) throw new Error('a conta não está logada no Guru Studio: em Automações, use "Abrir Guru Studio" e faça o login'); break; }
+      if (st?.ready === 'complete' && /hubguru/.test(st.href)) { onLogin = /\/login/.test(st.href); break; }
       await sleep(500, job.signal);
     }
-    const lim = await evalIn<{ success?: boolean; guru_studio_video?: { remaining?: number; limit?: number } }>(cdp, session, `fetch('/api/solicitacoes/daily-limits', { cache: 'no-store' }).then((r) => r.ok ? r.json() : { success: false })`);
-    if (!lim?.success) throw new Error('a conta não está logada no Guru Studio: em Automações, use "Abrir Guru Studio" e faça o login');
+    type Limits = { success?: boolean; guru_studio_video?: { remaining?: number; limit?: number } };
+    const limits = () => evalIn<Limits>(cdp, session, `fetch('/api/solicitacoes/daily-limits', { cache: 'no-store' }).then((r) => r.ok ? r.json() : { success: false })`);
+    let lim = onLogin ? undefined : await limits().catch(() => undefined);
+    /* deslogado: entra de novo sozinho com a senha que o navegador guardou; só desiste se não der */
+    if (!lim?.success) {
+      const NOT_LOGGED = 'a conta não está logada no Guru Studio: em Automações, use "Abrir Guru Studio" e faça o login';
+      if (!(await guruAutoLogin(cdp, session, job.log, job.signal))) throw new Error(NOT_LOGGED);
+      lim = await limits().catch(() => undefined);
+      if (!lim?.success) throw new Error(NOT_LOGGED);
+    }
     const q = (lim as Record<string, { remaining?: number; limit?: number } | undefined>)[image ? 'guru_studio_image' : 'guru_studio_video'];
     if (q && typeof q.remaining === 'number' && q.remaining <= 0) throw new Error(`Guru Studio: limite diário de ${image ? 'imagens' : 'vídeos'} atingido (${q.limit}) — renova às 00:00 de Brasília`);
 
