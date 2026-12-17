@@ -86,6 +86,9 @@ test('LoRA de cinema padrão (H3电影感V2.0) só nos projetos realistas', asyn
   assert.equal(defaultCineLora(['Minimax H3真实电影质感.safetensors']), undefined);
   assert.equal(CINE_LORA_STRENGTH, 0.85);
   assert.ok(photoRealStyle(storyStyle({ videoStyle: 'Estilo visual: Realista cinematográfico' } as never, { video: true })), 'realista liga');
-  assert.ok(!photoRealStyle(storyStyle({ videoStyle: 'Estilo visual: Niji realista — Niji fotográfico (niji photographic)' } as never, { video: true })), 'Niji não liga');
+  assert.ok(!photoRealStyle(storyStyle({ videoStyle: 'Estilo visual: Niji realista — Niji fotográfico (niji photographic)' } as never, { video: true })), 'o estilo Niji não é foto pura (o executor liga a de cinema no Niji realista à parte)');
+  const ch = await import('../main/characters');
+  const niji = 'Estilo visual: Niji realista — Niji fotográfico (niji photographic): série curta fotorrealista';
+  assert.ok(ch.SEMI_REAL.test(niji) && ch.NIJI_PHOTO.test(niji), 'Niji realista é reconhecido para ligar a LoRA de cinema');
   assert.ok(!photoRealStyle(storyStyle({ videoStyle: 'anime' } as never, { video: true })), 'anime não liga');
 });

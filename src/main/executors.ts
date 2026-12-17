@@ -1192,7 +1192,8 @@ const comfyExec = (o: ExecutorOptions): Executor => async (c) => {
     });
     /* PADRÃO dos projetos realistas: LoRA de cinema H3电影感V2.0 a 0,85 (as marcadas pelo usuário vêm antes e valem com a força delas) */
     const cineOff = ((c.step.params ?? {}) as Record<string, unknown>)['h3CineLora'] === false || pp['h3CineLora'] === false || (b as { cineLora?: boolean }).cineLora === false;
-    const cineWanted = !cineOff && photoRealStyle(storyStyle(c.project, { video: true })) && !/clone|swap|viggle/i.test(`${c.project.skillId ?? ''} ${b.workflow ?? ''}`);
+    /* Niji realista (foto) também (pedido do usuário); o Niji semi-realista fica só com a CROWN */
+    const cineWanted = !cineOff && (photoRealStyle(storyStyle(c.project, { video: true })) || (libChars.SEMI_REAL.test(String(c.project.videoStyle ?? '')) && libChars.NIJI_PHOTO.test(String(c.project.videoStyle ?? '')))) && !/clone|swap|viggle/i.test(`${c.project.skillId ?? ''} ${b.workflow ?? ''}`);
     if ((list.length || cineWanted) && graphFamily(graph as Record<string, { class_type?: string; inputs?: Record<string, unknown> }>) === 'h3') {
       let names: string[] = [];
       try { const info = await client.objectInfo() as Record<string, { input?: { required?: { lora_name?: unknown[] } } }>; const l = info['LoraLoaderModelOnly']?.input?.required?.lora_name?.[0]; if (Array.isArray(l)) names = l as string[]; } catch { /* sem lista: tenta o nome dado */ }
