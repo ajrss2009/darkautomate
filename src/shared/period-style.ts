@@ -60,7 +60,8 @@ export function injectModelLora(graph: Graph, lora: PeriodLora): boolean {
     for (let i = 0; i < 8; i++) { const next = consumers(end).find(([k]) => isLora(k)); if (!next) break; end = next[0]; }
     const users = consumers(end);
     if (!users.length) continue;
-    const nid = `period_lora_${seq++}`;
+    let nid = `period_lora_${seq++}`;
+    while (graph[nid]) nid = `period_lora_${seq++}`;   /* segunda LoRA (época + a do usuário) não sobrescreve a primeira */
     graph[nid] = { class_type: 'LoraLoaderModelOnly', inputs: { lora_name: lora.file, strength_model: lora.strength, model: [end, 0] } };
     for (const [, n] of users) for (const [k, v] of Object.entries(n.inputs ?? {})) if (Array.isArray(v) && String(v[0]) === end && v[1] === 0) n.inputs![k] = [nid, 0];
     changed = true;

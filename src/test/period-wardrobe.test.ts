@@ -22,6 +22,11 @@ test('LoRA de época entra no fim da cadeia (depois da Taomate) e não duplica',
   assert.deepEqual(g['87']!.inputs!['model'], ['period_lora_0', 0]);
   assert.deepEqual(g['period_lora_0']!.inputs!['model'], ['92', 0]);
   assert.equal(injectModelLora(g, { file: 'CinematicMH3-V01.safetensors', strength: 0.5 }), false);
+  /* segunda LoRA (a escolhida pelo usuário, ex.: H3-Icy-real) entra DEPOIS da primeira, sem sobrescrever o nó */
+  assert.ok(injectModelLora(g, { file: 'H3-Icy-real-v1_000004200.safetensors', strength: 0.8 }));
+  assert.deepEqual(g['period_lora_1']!.inputs!['model'], ['period_lora_0', 0]);
+  assert.deepEqual(g['87']!.inputs!['model'], ['period_lora_1', 0]);
+  assert.equal(g['period_lora_0']!.inputs!['lora_name'], 'CinematicMH3-V01.safetensors');
 });
 
 test('figurino por cena: nome ou primeiro nome; um retrato por figurino distinto', () => {

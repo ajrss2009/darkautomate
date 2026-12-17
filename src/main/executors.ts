@@ -1178,6 +1178,26 @@ const comfyExec = (o: ExecutorOptions): Executor => async (c) => {
       if (injectModelLora(graph as Record<string, { class_type?: string; inputs?: Record<string, unknown> }>, { file, strength })) c.log(`estilo ${libChars.NIJI_PHOTO.test(`${c.project.videoStyle ?? ''}`) ? 'Niji realista' : 'Niji semi-realista'}: LoRA ${file} ${strength}`);
     }
   }
+  /* LoRA DE VÍDEO ESCOLHIDA PELO USUÁRIO (ex.: "H3-Icy-real-v1_000004200" para realismo): parâmetro h3Lora da etapa ou do
+     projeto — "arquivo" ou "arquivo:força" ou { file, strength }; várias separadas por vírgula. Só no MiniMax H3 e se existir no ComfyUI. */
+  {
+    const pp = (c.project as { params?: Record<string, unknown> }).params ?? {};
+    const raw = ((c.step.params ?? {}) as Record<string, unknown>)['h3Lora'] ?? pp['h3Lora'];
+    const list: Array<{ file: string; strength: number }> = (Array.isArray(raw) ? raw : typeof raw === 'string' ? raw.split(',') : raw ? [raw] : []).flatMap((x) => {
+      if (typeof x === 'string') { const m = /^\s*(.+?)(?::\s*([\d.]+))?\s*$/.exec(x); return m && m[1] ? [{ file: m[1], strength: Number(m[2]) || 0.8 }] : []; }
+      const o = x as { file?: string; strength?: number }; return o?.file ? [{ file: o.file, strength: Number(o.strength) || 0.8 }] : [];
+    });
+    if (list.length && graphFamily(graph as Record<string, { class_type?: string; inputs?: Record<string, unknown> }>) === 'h3') {
+      let names: string[] = [];
+      try { const info = await client.objectInfo() as Record<string, { input?: { required?: { lora_name?: unknown[] } } }>; const l = info['LoraLoaderModelOnly']?.input?.required?.lora_name?.[0]; if (Array.isArray(l)) names = l as string[]; } catch { /* sem lista: tenta o nome dado */ }
+      for (const l of list) {
+        const want = l.file.replace(/\.safetensors$/i, '').toLowerCase();
+        const file = names.length ? names.find((n) => n.replace(/\.safetensors$/i, '').toLowerCase() === want || n.replace(/\.safetensors$/i, '').toLowerCase().endsWith('/' + want) || n.replace(/\.safetensors$/i, '').toLowerCase().endsWith('\\' + want)) : (/\.safetensors$/i.test(l.file) ? l.file : l.file + '.safetensors');
+        if (!file) c.log(`LoRA de vídeo ${l.file} não está no ComfyUI (models/loras) — segue sem ela`);
+        else if (injectModelLora(graph as Record<string, { class_type?: string; inputs?: Record<string, unknown> }>, { file, strength: l.strength })) c.log(`LoRA de vídeo: ${file} ${l.strength}`);
+      }
+    }
+  }
   /* prompt num nó separado (ex.: "Prompt"/PrimitiveStringMultiline do workflow do usuário): o texto vai para dentro do nó
      MiniMax, para a fala e as referências poderem ser inseridas — o resto do workflow fica idêntico */
   for (const n of Object.values(graph as Record<string, { class_type?: string; inputs?: Record<string, unknown> }>)) {
