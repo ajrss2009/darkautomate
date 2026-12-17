@@ -13,7 +13,7 @@ export function isSpeedLora(name: string): boolean {
 export function isSwapLora(name: string): boolean { return /swap|clone|character[_ -]?swap/i.test(name); }
 /** Realismo / cinema (nome em inglês ou chinês: 真实 = real, 电影 = filme, 质感 = textura). */
 export function isRealCinemaLora(name: string): boolean {
-  return /real(?:ism|istic)?|cinem|film|photo|movie|真实|电影|质感|写实/i.test(name);
+  return /real(?:ism|istic)?|cinem|film|photo|movie|focus|bokeh|\bdof\b|真实|电影|质感|写实/i.test(name);
 }
 /** A LoRA é do MiniMax H3? (o ComfyUI lista as LoRAs de todos os modelos juntas) */
 export function isH3Lora(name: string): boolean { return /h3(?!\d)|minimax/i.test(name); }

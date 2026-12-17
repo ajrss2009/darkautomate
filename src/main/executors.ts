@@ -25,6 +25,7 @@ import { clipDefectScore, judgeClipWith } from './vision';
 import { guruGenerate, guruHealth, guruSeconds, guruNote, guruPageModels, guruPlan, guruPrompt, guruVideoCandidates, guruWants, GURU_AUDIO_VIDEO, GURU_IMAGE_DEFAULT, GURU_MAX_PROMPT, GURU_MAX_REFS, GURU_MODELS, type GuruInputs, type GuruPageModel } from './guru';
 import { graphFamily, injectModelLora, projectPeriod } from '../shared/period-style';
 import { CINE_LORA_STRENGTH, defaultCineLora, photoRealStyle } from '../shared/h3-loras';
+import { depthBlurClip, depthBlurSigma } from './depth-blur';
 import { spawn } from 'node:child_process';
 import { decodeMono, hexColor, isAppVisualizer, visualizerBox, writeVisualizer } from './visualizer';
 import { applyH3Choice, applyHyperflowDefault, h3Family } from './h3accel';
@@ -1187,8 +1188,9 @@ const comfyExec = (o: ExecutorOptions): Executor => async (c) => {
     /* + as marcadas no seletor de executor (ComfyUI · MiniMax H3 → LoRAs adicionais de realismo/cinema) */
     const picked = ((b as { loras?: Array<{ file: string; strength: number }> }).loras ?? []);
     const list: Array<{ file: string; strength: number }> = [...picked, ...(Array.isArray(raw) ? raw : typeof raw === 'string' ? raw.split(',') : raw ? [raw] : [])].flatMap((x) => {
-      if (typeof x === 'string') { const m = /^\s*(.+?)(?::\s*([\d.]+))?\s*$/.exec(x); return m && m[1] ? [{ file: m[1], strength: Number(m[2]) || 0.8 }] : []; }
-      const o = x as { file?: string; strength?: number }; return o?.file ? [{ file: o.file, strength: Number(o.strength) || 0.8 }] : [];
+      /* força NEGATIVA vale (ex.: MMH3-FocusSlider-V1:-4 = pouca profundidade de campo, fundo desfocado) */
+      if (typeof x === 'string') { const m = /^\s*(.+?)(?::\s*(-?[\d.]+))?\s*$/.exec(x); const v = Number(m?.[2]); return m && m[1] ? [{ file: m[1], strength: m[2] !== undefined && Number.isFinite(v) && v !== 0 ? v : 0.8 }] : []; }
+      const o = x as { file?: string; strength?: number }; const v = Number(o?.strength); return o?.file ? [{ file: o.file, strength: Number.isFinite(v) && v !== 0 ? v : 0.8 }] : [];
     });
     /* PADRÃO dos projetos realistas: LoRA de cinema H3电影感V2.0 a 0,85 (as marcadas pelo usuário vêm antes e valem com a força delas) */
     const cineOff = ((c.step.params ?? {}) as Record<string, unknown>)['h3CineLora'] === false || pp['h3CineLora'] === false || (b as { cineLora?: boolean }).cineLora === false;
@@ -1670,6 +1672,12 @@ const comfyExec = (o: ExecutorOptions): Executor => async (c) => {
     fs.writeFileSync(path.join(c.sceneDir, 'clips', 'loop.json'), JSON.stringify({
       workflow: b.workflow, firstFrame: first ? frameLabel(first) : 'scene image', lastFrame: last ? frameLabel(last) : 'scene image', at: new Date().toISOString(),
     }, null, 2));
+  }
+  /* OPÇÃO DESFOQUE DO FUNDO (executor ComfyUI · MiniMax H3, ou depthBlur na etapa/projeto): profundidade (Depth Anything 3) + ffmpeg */
+  if (c.step.kind === 'video' && graphFamily(graph as Record<string, { class_type?: string; inputs?: Record<string, unknown> }>) === 'h3') {
+    const pp = (c.project as { params?: Record<string, unknown> }).params ?? {};
+    const sigma = depthBlurSigma((b as { depthBlur?: unknown }).depthBlur ?? ((c.step.params ?? {}) as Record<string, unknown>)['depthBlur'] ?? pp['depthBlur']);
+    if (sigma > 0 && fs.existsSync(finalDest)) await depthBlurClip({ client, serverUrl: server.url, clip: finalDest, sigma, ffmpeg: c.settings.ffmpeg, ffprobe: c.settings.ffprobe, signal: c.signal, log: c.log });
   }
   if (server.freeAfter) await client.freeMemory();
   return { files: [finalDest] };

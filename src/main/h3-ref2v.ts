@@ -450,10 +450,12 @@ export function shotLens(framing?: string): string {
   const f = String(framing ?? '').toLowerCase();
   if (!f) return '';
   if (/extreme close|insert|detail|macro/.test(f)) return 'a 100mm macro lens at f/2.8';
-  if (/medium close|mcu/.test(f)) return 'a 50mm lens at f/2';
-  if (/close/.test(f)) return 'an 85mm lens at f/1.8';
-  if (/wide|establishing|long shot|full shot|extreme long/.test(f)) return 'a 24mm lens at f/4';
-  if (/medium|two-?shot|over.?the.?shoulder|cowboy|waist/.test(f)) return 'a 35mm lens at f/2.8';
+  /* fundo desfocado como no Guru (pedido do usuário): lentes abertas e o fundo dito fora de foco — f/2.8 no plano a dois deixava a fachada nítida */
+  const soft = ', the background softly out of focus';
+  if (/medium close|mcu/.test(f)) return 'a 50mm lens at f/1.4' + soft;
+  if (/close/.test(f)) return 'an 85mm lens at f/1.4' + soft;
+  if (/wide|establishing|long shot|full shot|extreme long/.test(f)) return 'a 35mm lens at f/2, the far background gently soft';
+  if (/medium|two-?shot|over.?the.?shoulder|cowboy|waist/.test(f)) return 'a 50mm lens at f/1.4, the people sharp' + soft;
   return '';
 }
 

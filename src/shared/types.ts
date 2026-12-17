@@ -56,6 +56,8 @@ export interface ComfyBinding {
   outputNode?: string;
   /** LoRAs ADICIONAIS de estilo (MiniMax H3: realismo/cinema), escolhidas no seletor; as de velocidade já vêm no workflow */
   loras?: Array<{ file: string; strength: number }>;
+  /** MiniMax H3: desfoca o fundo depois da geração pela profundidade (Depth Anything 3 + ffmpeg); ausente = desligado */
+  depthBlur?: 'suave' | 'medio' | 'forte';
 }
 /** Wan2GP via API Python (shared.api). template = arquivo em workflows/ com {model_type, settings, output}. */
 export interface Wan2gpBinding { type: 'wan2gp'; template: string; refAudio?: string }

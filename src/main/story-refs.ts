@@ -70,7 +70,7 @@ function storyStyleBase(p: Pick<Project, 'videoStyle' | 'skill' | 'idea'>): stri
   if (/cartoon|2d/.test(s)) return 'Cinematic 2D cartoon animation style, bold outlines, flat colors, consistent character design, never photorealistic';
   if (/\b3d\b|\bcgi?\b/.test(s)) return 'Cinematic 3D CG animation style, stylized characters, soft global illumination, never photorealistic';
   /* CINEMATOGRÁFICO: lente e luz de set de filmagem; a luz segue o LUGAR (citar janela, abajur ou velas — mesmo com "só em interiores" — levava a cena externa para dentro da casa). O antigo "rich color grading" deixava a luz HDR, saturada e com cara de IA (s25 ressuscitei) */
-  return 'Cinematic live-action film still, photorealistic, shot on a cinema camera with prime lenses, soft motivated natural light coming from the location itself, with a soft directional key light, gentle falloff and soft shadows, low contrast, subtle film grain, muted natural color palette, realistic skin texture with fine pores, shallow depth of field with creamy bokeh; never HDR, never oversaturated, never glossy or airbrushed';
+  return 'Cinematic live-action film still, photorealistic, shot on a cinema camera with prime lenses, soft motivated natural light coming from the location itself, with a soft directional key light, gentle falloff and soft shadows, low contrast, subtle film grain, muted natural color palette, realistic skin texture with fine pores, shallow depth of field: the people in sharp focus and the background melting into soft blur with creamy bokeh; never HDR, never oversaturated, never glossy or airbrushed';
 }
 
 const fileHash = (f: string) => createHash('sha1').update(fs.readFileSync(f)).digest('hex');

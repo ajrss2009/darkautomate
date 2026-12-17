@@ -92,3 +92,29 @@ test('LoRA de cinema padrão (H3电影感V2.0) só nos projetos realistas', asyn
   assert.ok(ch.SEMI_REAL.test(niji) && ch.NIJI_PHOTO.test(niji), 'Niji realista é reconhecido para ligar a LoRA de cinema');
   assert.ok(!photoRealStyle(storyStyle({ videoStyle: 'anime' } as never, { video: true })), 'anime não liga');
 });
+
+test('fundo desfocado: lentes abertas e o fundo dito fora de foco', async () => {
+  const { shotLens } = await import('../main/h3-ref2v');
+  assert.match(shotLens('two-shot'), /50mm lens at f\/1\.4[\s\S]*background softly out of focus/);
+  assert.match(shotLens('close-up'), /85mm lens at f\/1\.4/);
+  assert.match(shotLens('wide shot'), /35mm lens at f\/2/);
+});
+
+test('opção desfoque do fundo: níveis, modelo e filtro', async () => {
+  const { depthBlurSigma, pickDepthModel, depthBlurFilter, depthGraph } = await import('../main/depth-blur');
+  assert.equal(depthBlurSigma(undefined), 0);
+  assert.equal(depthBlurSigma('médio'), 9);
+  assert.equal(depthBlurSigma('forte'), 14);
+  assert.equal(depthBlurSigma(true), 9);
+  assert.equal(pickDepthModel(['depth_anything_3_mono_large.safetensors', 'depth_anything_3_small.safetensors']), 'depth_anything_3_small.safetensors');
+  assert.equal(pickDepthModel(['outro.safetensors']), undefined);
+  assert.match(depthBlurFilter(1376, 768, 9), /gblur=sigma=9\[bl\];\[bl\]\[a\]\[m\]maskedmerge/);
+  assert.match(depthBlurFilter(688, 384, 9), /sigma=4\.5\[bl\]/);
+  const g = depthGraph('C:/x/clip.mp4', 'depth_anything_3_small.safetensors', 24) as Record<string, { class_type: string }>;
+  assert.deepEqual(Object.values(g).map((n) => n.class_type), ['VHS_LoadVideoPath', 'LoadDA3Model', 'DA3Inference', 'DA3Render', 'VHS_VideoCombine']);
+});
+
+test('FocusSlider: aparece entre as de cinema', async () => {
+  const { h3StyleLoras } = await import('../shared/h3-loras');
+  assert.ok(h3StyleLoras(['MMH3-FocusSlider-V1.safetensors']).real.includes('MMH3-FocusSlider-V1.safetensors'));
+});

@@ -15,7 +15,7 @@ assert.equal(composeVideoStyle('anime', 'Estilo visual: cartoon 2D'), 'Estilo vi
 
 /* o estilo de cada opção é reconhecido do jeito certo (vídeo do H3 e retratos) */
 const want: Record<string, [string, RegExp]> = {
-  'realista': ['photo', /live-action, photorealistic/],
+  'realista': ['photo', /live-action film still, photorealistic[\s\S]*shallow depth of field/],
   'microdrama-realista': ['niji', /Niji realistic aesthetic/],
   'niji-realista': ['niji', /Niji aesthetic[\s\S]*porcelain skin/],
   'anime': ['anime', /2D anime style/],

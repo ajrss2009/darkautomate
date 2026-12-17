@@ -231,16 +231,27 @@ async function previewApiVoice(ctx: PickerCtx | undefined, b: Binding, btn: HTML
 }
 
 /** Lista de LoRAs de estilo do MiniMax H3 (marcar = usar; força 0,1–1,5). Carrega do servidor ComfyUI do executor. */
+/** Opção do H3: desfocar o fundo depois da geração (pessoas nítidas, fundo desfocado como lente aberta). */
+function h3BlurOption(b: Extract<Binding, { type: 'comfyui' }>, onChange: () => void): HTMLElement {
+  const sel = h('select', { 'data-field': 'h3-depth-blur', title: 'Depois de gerar, o Depth Anything 3 (ComfyUI, models/geometry_estimation) mede a distância de cada ponto e o ffmpeg desfoca o que está longe. Uns 1,5 min a mais por cena; o original fica em clips/clip.nitido.mp4.' },
+    h('option', { value: '' }, 'desligado'), h('option', { value: 'suave' }, 'suave'), h('option', { value: 'medio' }, 'médio'), h('option', { value: 'forte' }, 'forte')) as HTMLSelectElement;
+  sel.value = b.depthBlur ?? '';
+  sel.addEventListener('change', () => { if (sel.value) b.depthBlur = sel.value as 'suave' | 'medio' | 'forte'; else delete b.depthBlur; onChange(); });
+  return h('label', { class: 'row small pdetail' }, h('span', { class: 'grow' }, '🌫 Desfoque do fundo (pela profundidade, depois de gerar)'), sel);
+}
+
 function h3LoraPicker(b: Extract<Binding, { type: 'comfyui' }>, ctx: PickerCtx, onChange: () => void): HTMLElement {
   const box = h('div', { class: 'pdetail h3loras', 'data-field': 'h3-loras' }, h('span', { class: 'muted' }, 'Carregando as LoRAs do ComfyUI…'));
   const row = (file: string): HTMLElement => {
     const cur = b.loras?.find((l) => l.file === file);
     const cb = h('input', { type: 'checkbox', 'data-lora': file }) as HTMLInputElement; cb.checked = !!cur;
-    const st = h('input', { type: 'number', class: 'num', min: '0.1', max: '1.5', step: '0.05', title: 'Força da LoRA' }) as HTMLInputElement;
-    st.value = String(cur?.strength ?? 0.8); st.disabled = !cur;
+    /* sliders (ex.: FocusSlider): força de -6 a +6 — negativa vale */
+    const slider = /slider/i.test(file);
+    const st = h('input', { type: 'number', class: 'num', min: slider ? '-8' : '0.1', max: slider ? '8' : '1.5', step: slider ? '0.5' : '0.05', title: slider ? 'Força do slider (negativa e positiva valem; FocusSlider: -4 = fundo desfocado)' : 'Força da LoRA' }) as HTMLInputElement;
+    st.value = String(cur?.strength ?? (slider ? -4 : 0.8)); st.disabled = !cur;
     const sync = () => {
       const rest = (b.loras ?? []).filter((l) => l.file !== file);
-      const v = Math.min(1.5, Math.max(0.1, Number(st.value) || 0.8));
+      const v = slider ? Math.min(8, Math.max(-8, Number(st.value) || -4)) : Math.min(1.5, Math.max(0.1, Number(st.value) || 0.8));
       b.loras = cb.checked ? [...rest, { file, strength: v }] : rest;
       if (!b.loras.length) delete b.loras;
       st.disabled = !cb.checked; onChange();
@@ -274,7 +285,7 @@ function detailFields(b: Binding, cat: ExecutorCategory, catalog: Catalog, onCha
     return h('label', { class: 'pdetail' }, 'Modelo', sel, models.length ? null : h('span', { class: 'muted' }, 'Carregue modelos em Configurações → Provedores.'));
   }
   /* ComfyUI · MiniMax H3: LoRAs ADICIONAIS de estilo (realismo/cinema em destaque). As de velocidade já estão no workflow. */
-  if (b.type === 'comfyui' && cat === 'video' && /minimax-h3/i.test(b.workflow) && ctx) return h3LoraPicker(b, ctx, onChange);
+  if (b.type === 'comfyui' && cat === 'video' && /minimax-h3/i.test(b.workflow) && ctx) return h('div', {}, h3BlurOption(b, onChange), h3LoraPicker(b, ctx, onChange));
   if (b.type === 'api') {
     const a = catalog.apis.find((x) => x.provider === b.provider);
     const models = a ? apiModels(a, cat) : [];
