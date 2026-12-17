@@ -4,6 +4,7 @@ import { EFFORT_OPTIONS, harnessOffersEffort } from '../shared/effort';
 import { CATEGORIES, CATEGORY_INFO, CATEGORY_OF, ROLES, ROLE_INFO, ROLE_OF, applyExecutorProfile, applyStepBindings, balanceRoles, downstreamSteps, profileSkips, setStepHead, stepTargets, type StepRole } from '../shared/profiles';
 import { askConfirm, showMessage } from './dialogs';
 import { modelName, reserveChain } from '../shared/exec-names';
+import { loraLabel } from '../shared/h3-loras';
 
 /*
  * Janelas modais ilustradas para escolher QUEM executa cada parte do vídeo:
@@ -134,7 +135,7 @@ export function bindingArt(b: Binding): { icon: string; title: string; sub: stri
     case 'harness': { const a = HARNESS_ART[b.harness] ?? { icon: '🤖', name: b.harness, where: 'local/nuvem' }; return { icon: a.icon, title: a.name, sub: b.model && b.model !== 'auto' ? b.model : 'modelo padrão', where: a.where }; }
     case 'comfyui': {
       const m = templateMeta.get(b.workflow), name = modelName(b.workflow, m?.label);
-      return { icon: '🖥️', title: name ? `ComfyUI · ${name}` : 'ComfyUI', sub: b.workflow.replace(/\.json$/, ''), where: 'GPU local' };
+      return { icon: '🖥️', title: name ? `ComfyUI · ${name}` : 'ComfyUI', sub: b.workflow.replace(/\.json$/, '') + (b.loras?.length ? ` · + ${b.loras.map((l) => loraLabel(l.file)).join(', ')}` : ''), where: 'GPU local' };
     }
     case 'wan2gp': {
       const m = templateMeta.get(b.template), name = modelName(b.template, m?.label, m?.modelType);
@@ -229,6 +230,37 @@ async function previewApiVoice(ctx: PickerCtx | undefined, b: Binding, btn: HTML
   finally { btn.removeAttribute('disabled'); }
 }
 
+/** Lista de LoRAs de estilo do MiniMax H3 (marcar = usar; força 0,1–1,5). Carrega do servidor ComfyUI do executor. */
+function h3LoraPicker(b: Extract<Binding, { type: 'comfyui' }>, ctx: PickerCtx, onChange: () => void): HTMLElement {
+  const box = h('div', { class: 'pdetail h3loras', 'data-field': 'h3-loras' }, h('span', { class: 'muted' }, 'Carregando as LoRAs do ComfyUI…'));
+  const row = (file: string): HTMLElement => {
+    const cur = b.loras?.find((l) => l.file === file);
+    const cb = h('input', { type: 'checkbox', 'data-lora': file }) as HTMLInputElement; cb.checked = !!cur;
+    const st = h('input', { type: 'number', class: 'num', min: '0.1', max: '1.5', step: '0.05', title: 'Força da LoRA' }) as HTMLInputElement;
+    st.value = String(cur?.strength ?? 0.8); st.disabled = !cur;
+    const sync = () => {
+      const rest = (b.loras ?? []).filter((l) => l.file !== file);
+      const v = Math.min(1.5, Math.max(0.1, Number(st.value) || 0.8));
+      b.loras = cb.checked ? [...rest, { file, strength: v }] : rest;
+      if (!b.loras.length) delete b.loras;
+      st.disabled = !cb.checked; onChange();
+    };
+    cb.addEventListener('change', sync); st.addEventListener('change', sync);
+    return h('label', { class: 'row small', title: file }, cb, h('span', { class: 'grow' }, loraLabel(file)), st);
+  };
+  void (async () => {
+    try {
+      const r = await ctx.forge['comfyLoras'](b.server) as { real: string[]; other: string[]; error?: string };
+      if (r.error && !r.real.length && !r.other.length) { box.replaceChildren(h('span', { class: 'muted' }, `LoRAs adicionais: ${r.error}`)); return; }
+      box.replaceChildren(
+        h('div', { class: 'muted small' }, '🎞 LoRAs adicionais — realismo e cinema (as de velocidade já estão no workflow):'),
+        ...(r.real.length ? r.real.map(row) : [h('span', { class: 'muted small' }, 'Nenhuma LoRA de realismo/cinema do H3 em models/loras.')]),
+        ...(r.other.length ? [h('details', {}, h('summary', { class: 'muted small' }, `Outras LoRAs de estilo do H3 (${r.other.length})`), ...r.other.map(row))] : []));
+    } catch (e) { box.replaceChildren(h('span', { class: 'muted' }, `LoRAs adicionais: ${(e as Error).message}`)); }
+  })();
+  return box;
+}
+
 /** Seletor de modelo/voz do executor escolhido (harness e API). */
 function detailFields(b: Binding, cat: ExecutorCategory, catalog: Catalog, onChange: () => void, ctx?: PickerCtx): HTMLElement | null {
   if (b.type === 'harness' && b.harness !== 'auto') {
@@ -240,6 +272,8 @@ function detailFields(b: Binding, cat: ExecutorCategory, catalog: Catalog, onCha
     sel.addEventListener('change', () => { if (sel.value) b.model = sel.value; else delete b.model; onChange(); });
     return h('label', { class: 'pdetail' }, 'Modelo', sel, models.length ? null : h('span', { class: 'muted' }, 'Carregue modelos em Configurações → Provedores.'));
   }
+  /* ComfyUI · MiniMax H3: LoRAs ADICIONAIS de estilo (realismo/cinema em destaque). As de velocidade já estão no workflow. */
+  if (b.type === 'comfyui' && cat === 'video' && /minimax-h3/i.test(b.workflow) && ctx) return h3LoraPicker(b, ctx, onChange);
   if (b.type === 'api') {
     const a = catalog.apis.find((x) => x.provider === b.provider);
     const models = a ? apiModels(a, cat) : [];

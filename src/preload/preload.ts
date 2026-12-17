@@ -26,6 +26,7 @@ contextBridge.exposeInMainWorld('forge', {
   portableOpen: () => call('portable:open'),
   detectHarnesses: () => call('harness:detect'),
   pingComfy: (id: string, url?: string) => call('comfy:ping', id, url),
+  comfyLoras: (id: string) => call('comfy:loras', id),
   catalog: () => call('catalog:get'),
   listRoutes: () => call('route:list'),
   saveLibRoute: (r: unknown) => call('route:save', r),

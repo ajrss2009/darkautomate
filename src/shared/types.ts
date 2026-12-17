@@ -54,6 +54,8 @@ export interface ComfyBinding {
   refAudio?: string;         // áudio local de referência (clonagem de voz) -> {{ref_audio}}
   mapping?: Record<string, string>; // "nodeId.inputs.campo" -> variável
   outputNode?: string;
+  /** LoRAs ADICIONAIS de estilo (MiniMax H3: realismo/cinema), escolhidas no seletor; as de velocidade já vêm no workflow */
+  loras?: Array<{ file: string; strength: number }>;
 }
 /** Wan2GP via API Python (shared.api). template = arquivo em workflows/ com {model_type, settings, output}. */
 export interface Wan2gpBinding { type: 'wan2gp'; template: string; refAudio?: string }

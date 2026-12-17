@@ -1178,12 +1178,14 @@ const comfyExec = (o: ExecutorOptions): Executor => async (c) => {
       if (injectModelLora(graph as Record<string, { class_type?: string; inputs?: Record<string, unknown> }>, { file, strength })) c.log(`estilo ${libChars.NIJI_PHOTO.test(`${c.project.videoStyle ?? ''}`) ? 'Niji realista' : 'Niji semi-realista'}: LoRA ${file} ${strength}`);
     }
   }
-  /* LoRA DE VÍDEO ESCOLHIDA PELO USUÁRIO (ex.: "H3-Icy-real-v1_000004200" para realismo): parâmetro h3Lora da etapa ou do
+  /* LoRAs DE VÍDEO ESCOLHIDAS PELO USUÁRIO (seletor de executor, ou ex.: "H3-Icy-real-v1_000004200" para realismo): parâmetro h3Lora da etapa ou do
      projeto — "arquivo" ou "arquivo:força" ou { file, strength }; várias separadas por vírgula. Só no MiniMax H3 e se existir no ComfyUI. */
   {
     const pp = (c.project as { params?: Record<string, unknown> }).params ?? {};
     const raw = ((c.step.params ?? {}) as Record<string, unknown>)['h3Lora'] ?? pp['h3Lora'];
-    const list: Array<{ file: string; strength: number }> = (Array.isArray(raw) ? raw : typeof raw === 'string' ? raw.split(',') : raw ? [raw] : []).flatMap((x) => {
+    /* + as marcadas no seletor de executor (ComfyUI · MiniMax H3 → LoRAs adicionais de realismo/cinema) */
+    const picked = ((b as { loras?: Array<{ file: string; strength: number }> }).loras ?? []);
+    const list: Array<{ file: string; strength: number }> = [...picked, ...(Array.isArray(raw) ? raw : typeof raw === 'string' ? raw.split(',') : raw ? [raw] : [])].flatMap((x) => {
       if (typeof x === 'string') { const m = /^\s*(.+?)(?::\s*([\d.]+))?\s*$/.exec(x); return m && m[1] ? [{ file: m[1], strength: Number(m[2]) || 0.8 }] : []; }
       const o = x as { file?: string; strength?: number }; return o?.file ? [{ file: o.file, strength: Number(o.strength) || 0.8 }] : [];
     });

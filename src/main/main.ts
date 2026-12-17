@@ -98,6 +98,7 @@ import { fileResponse } from './media-range';
 import { loadKitSounds } from './kit-import';
 import { insightsToHtml, insightsToText, readFavoriteChannels, removeFavoriteChannels, reportBaseName, reportsDir, toggleFavoriteChannel, type FavoriteChannel, type InsightMeta } from './research-report';
 import { h3Options, scanH3Loras } from './h3accel';
+import { h3StyleLoras } from '../shared/h3-loras';
 import { scanSpecialModels } from './wan2gp-special';
 import { CATEGORY_LABEL, mergeWan2gpModels, scanWan2gpCatalog } from './wan2gp-catalog';
 import { AUDIO_EXT, buildCompilation } from './music-compilation';
@@ -2943,6 +2944,17 @@ function registerIpc() {
   h('comfy:ping', async (id: string, url?: string) => {
     const srv = url ? { id: 'tmp', url } : settings.comfyServers.find((s) => s.id === id);
     return srv ? new ComfyClient(srv).ping() : { ok: false, error: 'servidor não encontrado' };
+  });
+
+  /* LoRAs de estilo do MiniMax H3 no servidor (seletor de executor): realismo/cinema primeiro; sem as de velocidade */
+  h('comfy:loras', async (id: string) => {
+    const srv = settings.comfyServers.find((s) => s.id === id) ?? settings.comfyServers[0];
+    if (!srv) return { real: [], other: [], error: 'servidor ComfyUI não configurado' };
+    try {
+      const info = await new ComfyClient(srv).objectInfo() as Record<string, { input?: { required?: { lora_name?: unknown[] } } }>;
+      const l = info['LoraLoaderModelOnly']?.input?.required?.lora_name?.[0];
+      return h3StyleLoras(Array.isArray(l) ? l as string[] : []);
+    } catch (e) { return { real: [], other: [], error: `ComfyUI fora do ar (${(e as Error).message})` }; }
   });
 
   const wan = () => {

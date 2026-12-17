@@ -39,3 +39,15 @@ test('figurino por cena: nome ou primeiro nome; um retrato por figurino distinto
   assert.notEqual(outfitFile('/p', 'Susan Page', 'a'), outfitFile('/p', 'Susan Page', 'b'));
   assert.equal(outfitFile('/p', 'Susan Page', 'Pale blue  hospital gown'), outfitFile('/p', 'Susan Page', 'pale blue hospital gown'));
 });
+
+test('LoRAs adicionais do H3: realismo/cinema em destaque, sem as de velocidade nem as de troca', async () => {
+  const { h3StyleLoras, isSpeedLora } = await import('../shared/h3-loras');
+  const names = ['CinematicMH3-V01.safetensors', 'H3-Icy-real-v1_000004200.safetensors', 'MMH3-RealismSlider-V1.safetensors', 'Minimax H3真实电影质感.safetensors',
+    'h3-realism-people-t2v-i2v-r2v.safetensors', 'Retro-Cyberpunk-50s-H3.safetensors', 'minimax_h3_taomate_3step_lora_avg_rank_19_bf16.safetensors',
+    'MiniMax-H3-Ref2VA-Acc-8Step.safetensors', 'minimax_h3_turbo_v4_step600_ema_pruned_comfyui.safetensors', 'pi_h3_1_5_4step_dwd_adapter_int8_convrot.safetensors',
+    'h3_character_swap_v1.5.safetensors', 'flux-realism.safetensors'];
+  const r = h3StyleLoras(names);
+  assert.deepEqual(r.real, ['CinematicMH3-V01.safetensors', 'H3-Icy-real-v1_000004200.safetensors', 'MMH3-RealismSlider-V1.safetensors', 'Minimax H3真实电影质感.safetensors', 'h3-realism-people-t2v-i2v-r2v.safetensors']);
+  assert.deepEqual(r.other, ['Retro-Cyberpunk-50s-H3.safetensors']);
+  assert.ok(isSpeedLora('minimax_h3_lightx2v_fl2v_turbo_4step_alpha16_v0.1.safetensors') && !isSpeedLora('CinematicMH3-V01.safetensors'));
+});
