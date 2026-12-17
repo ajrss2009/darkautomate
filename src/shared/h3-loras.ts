@@ -18,6 +18,20 @@ export function isRealCinemaLora(name: string): boolean {
 /** A LoRA é do MiniMax H3? (o ComfyUI lista as LoRAs de todos os modelos juntas) */
 export function isH3Lora(name: string): boolean { return /h3(?!\d)|minimax/i.test(name); }
 
+/**
+ * LoRA DE CINEMA PADRÃO dos projetos realistas no MiniMax H3 (pedido do usuário, teste s25 ressuscitei): "H3电影感V2.0"
+ * (Minimax H3 Cinematic V2, força 0,85 recomendada pelo autor). Mantém os cortes entre planos e não travou (190 s).
+ * Desliga com h3CineLora: false na etapa/projeto ou cineLora: false no executor. Devolve o arquivo instalado ou undefined.
+ */
+export const CINE_LORA_STRENGTH = 0.85;
+export function defaultCineLora(names: string[]): string | undefined {
+  return names.find((n) => /电影感\s*V?2|cinematic[\s_-]*v2/i.test(n) && !isSpeedLora(n));
+}
+/** Estilo de vídeo é foto/live-action (não Niji, anime, cartoon, 3D)? Recebe o texto de estilo em inglês do H3. */
+export function photoRealStyle(style: string): boolean {
+  return /photoreal|live-action/i.test(style) && !/niji|porcelain|semi-?real|anime|cartoon|3d cg/i.test(style);
+}
+
 /** Lista do seletor: realismo/cinema primeiro, depois as outras de estilo do H3. */
 export function h3StyleLoras(names: string[]): { real: string[]; other: string[] } {
   const ok = names.filter((n) => isH3Lora(n) && !isSpeedLora(n) && !isSwapLora(n));

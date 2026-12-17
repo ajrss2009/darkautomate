@@ -78,3 +78,14 @@ test('lugar da cena: externo/interno explícito no texto (mansion entrance virav
   assert.match(t, /^Outdoors, outside the building/); assert.match(t, /mansion entrance/);
   assert.equal(sceneSettingText(p, { location: 'Mansão', setting: 'x' }), 'x');
 });
+
+test('LoRA de cinema padrão (H3电影感V2.0) só nos projetos realistas', async () => {
+  const { defaultCineLora, photoRealStyle, CINE_LORA_STRENGTH } = await import('../shared/h3-loras');
+  const { storyStyle } = await import('../main/story-refs');
+  assert.equal(defaultCineLora(['minimax_h3_taomate_3step_lora_avg_rank_19_bf16.safetensors', 'H3电影感V2.0.safetensors', 'Minimax H3真实电影质感.safetensors']), 'H3电影感V2.0.safetensors');
+  assert.equal(defaultCineLora(['Minimax H3真实电影质感.safetensors']), undefined);
+  assert.equal(CINE_LORA_STRENGTH, 0.85);
+  assert.ok(photoRealStyle(storyStyle({ videoStyle: 'Estilo visual: Realista cinematográfico' } as never, { video: true })), 'realista liga');
+  assert.ok(!photoRealStyle(storyStyle({ videoStyle: 'Estilo visual: Niji realista — Niji fotográfico (niji photographic)' } as never, { video: true })), 'Niji não liga');
+  assert.ok(!photoRealStyle(storyStyle({ videoStyle: 'anime' } as never, { video: true })), 'anime não liga');
+});

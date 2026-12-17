@@ -254,6 +254,7 @@ function h3LoraPicker(b: Extract<Binding, { type: 'comfyui' }>, ctx: PickerCtx, 
       if (r.error && !r.real.length && !r.other.length) { box.replaceChildren(h('span', { class: 'muted' }, `LoRAs adicionais: ${r.error}`)); return; }
       box.replaceChildren(
         h('div', { class: 'muted small' }, '🎞 LoRAs adicionais — realismo e cinema (as de velocidade já estão no workflow):'),
+        h('div', { class: 'muted small' }, 'Nos projetos realistas a H3电影感V2.0 (0,85) já entra por padrão; marque-a aqui só para mudar a força.'),
         ...(r.real.length ? r.real.map(row) : [h('span', { class: 'muted small' }, 'Nenhuma LoRA de realismo/cinema do H3 em models/loras.')]),
         ...(r.other.length ? [h('details', {}, h('summary', { class: 'muted small' }, `Outras LoRAs de estilo do H3 (${r.other.length})`), ...r.other.map(row))] : []));
     } catch (e) { box.replaceChildren(h('span', { class: 'muted' }, `LoRAs adicionais: ${(e as Error).message}`)); }

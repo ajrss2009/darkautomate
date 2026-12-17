@@ -24,6 +24,7 @@ import * as ff from './ffmpeg';
 import { clipDefectScore, judgeClipWith } from './vision';
 import { guruGenerate, guruHealth, guruSeconds, guruNote, guruPageModels, guruPlan, guruPrompt, guruVideoCandidates, guruWants, GURU_AUDIO_VIDEO, GURU_IMAGE_DEFAULT, GURU_MAX_PROMPT, GURU_MAX_REFS, GURU_MODELS, type GuruInputs, type GuruPageModel } from './guru';
 import { graphFamily, injectModelLora, projectPeriod } from '../shared/period-style';
+import { CINE_LORA_STRENGTH, defaultCineLora, photoRealStyle } from '../shared/h3-loras';
 import { spawn } from 'node:child_process';
 import { decodeMono, hexColor, isAppVisualizer, visualizerBox, writeVisualizer } from './visualizer';
 import { applyH3Choice, applyHyperflowDefault, h3Family } from './h3accel';
@@ -1189,9 +1190,15 @@ const comfyExec = (o: ExecutorOptions): Executor => async (c) => {
       if (typeof x === 'string') { const m = /^\s*(.+?)(?::\s*([\d.]+))?\s*$/.exec(x); return m && m[1] ? [{ file: m[1], strength: Number(m[2]) || 0.8 }] : []; }
       const o = x as { file?: string; strength?: number }; return o?.file ? [{ file: o.file, strength: Number(o.strength) || 0.8 }] : [];
     });
-    if (list.length && graphFamily(graph as Record<string, { class_type?: string; inputs?: Record<string, unknown> }>) === 'h3') {
+    /* PADRÃO dos projetos realistas: LoRA de cinema H3电影感V2.0 a 0,85 (as marcadas pelo usuário vêm antes e valem com a força delas) */
+    const cineOff = ((c.step.params ?? {}) as Record<string, unknown>)['h3CineLora'] === false || pp['h3CineLora'] === false || (b as { cineLora?: boolean }).cineLora === false;
+    const cineWanted = !cineOff && photoRealStyle(storyStyle(c.project, { video: true })) && !/clone|swap|viggle/i.test(`${c.project.skillId ?? ''} ${b.workflow ?? ''}`);
+    if ((list.length || cineWanted) && graphFamily(graph as Record<string, { class_type?: string; inputs?: Record<string, unknown> }>) === 'h3') {
       let names: string[] = [];
       try { const info = await client.objectInfo() as Record<string, { input?: { required?: { lora_name?: unknown[] } } }>; const l = info['LoraLoaderModelOnly']?.input?.required?.lora_name?.[0]; if (Array.isArray(l)) names = l as string[]; } catch { /* sem lista: tenta o nome dado */ }
+      const cine = cineWanted ? defaultCineLora(names) : undefined;
+      if (cine) list.push({ file: cine, strength: CINE_LORA_STRENGTH });
+      else if (cineWanted && names.length) c.log('LoRA de cinema padrão (H3电影感V2.0) não está no ComfyUI (models/loras) — segue sem ela');
       for (const l of list) {
         const want = l.file.replace(/\.safetensors$/i, '').toLowerCase();
         const file = names.length ? names.find((n) => n.replace(/\.safetensors$/i, '').toLowerCase() === want || n.replace(/\.safetensors$/i, '').toLowerCase().endsWith('/' + want) || n.replace(/\.safetensors$/i, '').toLowerCase().endsWith('\\' + want)) : (/\.safetensors$/i.test(l.file) ? l.file : l.file + '.safetensors');
