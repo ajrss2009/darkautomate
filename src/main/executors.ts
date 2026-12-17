@@ -1454,9 +1454,38 @@ const comfyExec = (o: ExecutorOptions): Executor => async (c) => {
     const piSteps = Number(sp0['storyboardSteps']) === 2 ? 2 : 4;
     const piAdapter = String(sp0['storyboardPiAdapter'] ?? `pi_h3_1_5_${piSteps}step_dwd_adapter_int8_convrot.safetensors`);
     const piWf = resolveWorkflowPath(o.workflowsDir, c.settings, 'minimax-h3-pih3-fl2v.json');
-    const usePi = sp0['storyboardEngine'] !== 'lightx2v' && fs.existsSync(piWf) && await client.hasNode('Load LakonLab Adapter', 'adapter_name', piAdapter);
+    /* PADRÃO: Taomate FL2VA (LoRA Taomate de 3 passos, só o 1º quadro) — bem mais leve que a LoRA turbo de 8 passos, que
+       numa placa de 12 GB ficava minutos em "Model Initializing" e estourava a memória. storyboardEngine: 'pi' ou 'lightx2v' volta aos antigos. */
+    const engine = String(sp0['storyboardEngine'] ?? 'taomate');
+    const taoWf = resolveWorkflowPath(o.workflowsDir, c.settings, 'minimax-h3-taomate-fl2va.json');
+    const useTao = engine === 'taomate' && fs.existsSync(taoWf);
+    const usePi = !useTao && engine !== 'lightx2v' && fs.existsSync(piWf) && await client.hasNode('Load LakonLab Adapter', 'adapter_name', piAdapter);
     const flf = usePi ? piWf : resolveWorkflowPath(o.workflowsDir, c.settings, 'minimax-h3-flf.json');
-    if (fs.existsSync(flf)) {
+    if (useTao) {
+      const g3 = JSON.parse(fs.readFileSync(taoWf, 'utf8')) as Record<string, { class_type: string; inputs: Record<string, unknown> }>;
+      const w0 = Number(vars['width']) || 768, h0 = Number(vars['height']) || 1376;
+      /* 1 MP, como o ResolutionSelector do workflow (16:9 → 1376×768) */
+      const sc = Math.sqrt(1.048576e6 / (w0 * h0)), r32 = (n: number) => Math.max(256, Math.round((n * sc) / 32) * 32);
+      const W = r32(w0), H = r32(h0);
+      const keepLight = !c.project.visualStyle || /realis|live|foto|photo|cinem/i.test(String(c.project.visualStyle));
+      const style0 = keepLight ? 'Live-action, photorealistic, natural light: the lighting, light direction, color temperature, contrast and exposure stay exactly as in the first frame for the whole video, like the original footage; no added color grading, no HDR look.' : storyStyle(c.project);
+      const prompt0 = buildRef2vPrompt({ durationSec: Number(vars['seconds']) || c.scene.durationSec || 5, style: style0,
+        setting: undefined, shots: scrubOldSet((originalContinuous(c) ? continuousShots(c.scene.shots ?? []) : c.scene.shots ?? []).map((x) => ({ ...x, action: stripWardrobe(x.action ?? '') }))),
+        soundscape: c.scene.soundscape, music: 'N/A', language: c.project.language, pictures: [] } as never);
+      const prompt = prompt0.replace('integrated_multimodal_description:', 'integrated_multimodal_description: The video starts exactly on the given first frame: the same framing, camera angle, distance, character positions and set; every character keeps exactly the look it has in that frame. Nothing new appears on any character during the clip.');
+      const fill: Record<string, unknown> = { '{{first_frame}}': await client.upload(sbKeyframe), '{{seconds}}': Number(vars['seconds']) || c.scene.durationSec || 5,
+        '{{seed}}': Number(vars['seed']) || 1, '{{width}}': W, '{{height}}': H };
+      for (const n of Object.values(g3)) for (const [k, v] of Object.entries(n.inputs ?? {})) {
+        if (typeof v !== 'string') continue;
+        if (v in fill) n.inputs[k] = fill[v];
+        else if (v.includes('{{prompt}}')) n.inputs[k] = prompt;
+      }
+      for (const k of Object.keys(graph as object)) delete (graph as Record<string, unknown>)[k];
+      Object.assign(graph as object, g3);
+      outputNode = String(JSON.parse(fs.readFileSync(taoWf.replace(/\.json$/, '.map.json'), 'utf8') || '{}').outputNode ?? '5');
+      if (c.sceneDir) { fs.mkdirSync(path.join(c.sceneDir, 'clips'), { recursive: true }); fs.writeFileSync(path.join(c.sceneDir, 'clips', 'h3-prompt.txt'), prompt); }
+      c.log(`storyboard do original: H3 Taomate a partir do quadro-chave (${W}x${H}, LoRA Taomate 3 passos — leve)`);
+    } else if (fs.existsSync(flf)) {
       const g2 = JSON.parse(fs.readFileSync(flf, 'utf8')) as Record<string, { class_type: string; inputs: Record<string, unknown> }>;
       /* ÚLTIMO QUADRO do storyboard: o pi-H3 FL2V termina nele (o plano chega onde o original chega); sem ele, só o 1º */
       const lastOwn = c.scene.lastFrame ? (path.isAbsolute(c.scene.lastFrame) ? c.scene.lastFrame : path.join(c.projectDir, c.scene.lastFrame)) : '';
