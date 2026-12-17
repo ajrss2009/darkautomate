@@ -27,6 +27,31 @@ const IMG = /\.(png|jpe?g|webp)$/i;
 const norm = (t: string) => t.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 const WARDROBE = /dress|suit|shirt|coat|blouse|skirt|hat|cap|tie|jacket|vest|jeans|apron|gown|sweater|uniform|trousers|pants|cardigan|robe|tuxedo|fur|scarf|glove|boots|shoes|blazer|armor|armour|bandana|goggles|helmet|cape|belt|necklace|earring|choker|pearl/i;
 
+/**
+ * DENTRO OU FORA: "mansion entrance" sozinho virava o saguão de entrada (s25 ressuscitei, cenário "Entrada e Exterior").
+ * Pelo nome e pela descrição do cenário da cena, diz em texto se é externo ou interno. Função pura.
+ */
+const OUTSIDE = /\b(exterior|externa?s?|fachada|jardi[mn]s?|quintal|p[áa]tio|rua|avenida|cal[çc]ada|pra[çc]a|parque|floresta|bosque|mata|campo|fazenda|praia|estrada|port[ãa]o|varanda externa|telhado|cemit[ée]rio|outdoors?|outside|garden|yard|street|road|courtyard|facade|forest|woods|beach|field|park|rooftop|graveyard|cemetery|driveway|gates?)\b/i;
+const INSIDE = /\b(interior|interna?s?|sala|quarto|cozinha|banheiro|escrit[óo]rio|saguão|hall|corredor|por[ãa]o|s[óo]t[ãa]o|oficina|biblioteca|capela|igreja|loja|indoors?|inside|room|bedroom|kitchen|office|corridor|hallway|basement|attic|workshop|library|chapel|church|shop)\b/i;
+export function placeHint(location?: string, look?: string, setting?: string): 'outdoors' | 'indoors' | undefined {
+  const name = location ?? '';
+  if (OUTSIDE.test(name) && !INSIDE.test(name.replace(/\bentrada\b/gi, ''))) return 'outdoors';
+  if (INSIDE.test(name) && !OUTSIDE.test(name)) return 'indoors';
+  const txt = `${look ?? ''} ${setting ?? ''}`;
+  if (OUTSIDE.test(txt) && !INSIDE.test(txt)) return 'outdoors';
+  if (INSIDE.test(txt) && !OUTSIDE.test(txt)) return 'indoors';
+  return undefined;
+}
+/** Texto do lugar da cena para o prompt de vídeo, com "do lado de fora / dentro" explícito quando o cenário diz. */
+export function sceneSettingText(p: { characters?: Array<{ name?: string; look?: string; entity?: string }> }, s: { setting?: string; location?: string }): string | undefined {
+  const loc = (p.characters ?? []).find((x) => x.entity === 'location' && x.name && s.location && x.name.trim().toLowerCase() === s.location.trim().toLowerCase());
+  const where = placeHint(s.location, loc?.look, s.setting);
+  const base = (s.setting ?? '').trim().replace(/[.\s]+$/, '');
+  if (!where) return s.setting;
+  const tag = where === 'outdoors' ? 'Outdoors, outside the building under the open sky, never inside' : 'Indoors, inside the room';
+  return base ? `${tag}: ${base}.` : `${tag}.`;
+}
+
 /** Estilo visual do projeto em inglês (abre o [Shot 1] e as referências). */
 export function storyStyle(p: Pick<Project, 'videoStyle' | 'skill' | 'idea'> & Partial<Pick<Project, 'period' | 'scenes'>>, o: { video?: boolean } = {}): string {
   /* vídeo do H3: estilo curto do The Boss (o texto de época fica só nos retratos) */
@@ -44,7 +69,8 @@ function storyStyleBase(p: Pick<Project, 'videoStyle' | 'skill' | 'idea'>): stri
   if (/\banime\b|\bmanga\b/.test(s)) return 'Cinematic modern 2D anime style, clean line art, cel shading, consistent character design, never photorealistic';
   if (/cartoon|2d/.test(s)) return 'Cinematic 2D cartoon animation style, bold outlines, flat colors, consistent character design, never photorealistic';
   if (/\b3d\b|\bcgi?\b/.test(s)) return 'Cinematic 3D CG animation style, stylized characters, soft global illumination, never photorealistic';
-  return 'Cinematic live-action, photorealistic, shallow depth of field, natural film grain, rich color grading';
+  /* CINEMATOGRÁFICO: lente e luz de set de filmagem; a luz segue o LUGAR (citar janela, abajur ou velas — mesmo com "só em interiores" — levava a cena externa para dentro da casa). O antigo "rich color grading" deixava a luz HDR, saturada e com cara de IA (s25 ressuscitei) */
+  return 'Cinematic live-action film still, photorealistic, shot on a cinema camera with prime lenses, soft motivated natural light coming from the location itself, with a soft directional key light, gentle falloff and soft shadows, low contrast, subtle film grain, muted natural color palette, realistic skin texture with fine pores, shallow depth of field with creamy bokeh; never HDR, never oversaturated, never glossy or airbrushed';
 }
 
 const fileHash = (f: string) => createHash('sha1').update(fs.readFileSync(f)).digest('hex');

@@ -309,13 +309,16 @@ export function buildRef2vPrompt(spec: H3SceneSpec): string {
   if (phone.length) head.push(`This is a telephone call: ${phone.join(' and ')} are in different places, far apart, each holding the handset of a corded landline telephone to the ear. Every shot shows ONLY the person who is talking, alone in their own place; ${phone.join(' and ')} are never in the same frame or the same room, never side by side, and there is no split screen. The cuts go back and forth between the two places.`);
   else if (shots.length > 1) head.push('Every shot happens in the same place: the same walls, windows, furniture, decoration and light continue across the cuts, only seen from a new angle.');
 
+  const photoStyle = /photoreal|live-action/i.test(String(spec.style ?? ''));
   const parts: string[] = [];
   shots.forEach((s, i) => {
     const bits: string[] = [];
     const fr = flat(s.framing);
     const framing = fr && !/^(a|an|the)\s/i.test(fr) ? `${/^[aeiou]/i.test(fr) ? 'an' : 'a'} ${fr}` : fr;
     const cam = flat(s.camera);
-    const frame = [framing, cam && !/^the camera/i.test(cam) ? `the camera ${cam}` : cam].filter(Boolean).join(', ');
+    /* LENTE por enquadramento (só no estilo fotográfico): close 85 mm, plano médio-fechado 50 mm, plano médio/a dois 35 mm, geral 24 mm */
+    const lens = photoStyle ? shotLens(s.framing) : '';
+    const frame = [framing && lens ? `${framing} on ${lens}` : framing, cam && !/^the camera/i.test(cam) ? `the camera ${cam}` : cam].filter(Boolean).join(', ');
     if (i === 0) bits.push(`[Shot 1] ${head.join(' ')} ${frame ? sentence(frame.charAt(0).toUpperCase() + frame.slice(1)) : ''}`.trim());
     else {
       const how = s.transition && /dissolve|fade|wipe/i.test(s.transition) ? `the shot transitions with a ${flat(s.transition)} to` : CUT_PHRASES[i % CUT_PHRASES.length];
@@ -442,6 +445,18 @@ export function fuseEmptyDialogue(shots: H3Shot[]): H3Shot[] {
  * falante da cena → o falante das cenas vizinhas. Lado: eixo fixo do par na história — quem fala primeiro na história
  * fica à esquerda e olha para a direita. Função pura.
  */
+/** Lente de cinema para o enquadramento do plano (função pura). */
+export function shotLens(framing?: string): string {
+  const f = String(framing ?? '').toLowerCase();
+  if (!f) return '';
+  if (/extreme close|insert|detail|macro/.test(f)) return 'a 100mm macro lens at f/2.8';
+  if (/medium close|mcu/.test(f)) return 'a 50mm lens at f/2';
+  if (/close/.test(f)) return 'an 85mm lens at f/1.8';
+  if (/wide|establishing|long shot|full shot|extreme long/.test(f)) return 'a 24mm lens at f/4';
+  if (/medium|two-?shot|over.?the.?shoulder|cowboy|waist/.test(f)) return 'a 35mm lens at f/2.8';
+  return '';
+}
+
 /** TELEFONEMA (telefone fixo de fio da HQ): duas ou mais pessoas falando ao telefone na mesma cena. */
 const PHONE = /\b(?:tele?phones?|phones?|handsets?|receivers?|rotary|landline|dial(?:s|ing|ed)?|on the line|phone call|calls? on the)\b/i;
 export function phoneCallSpeakers(shots: H3Shot[]): string[] {

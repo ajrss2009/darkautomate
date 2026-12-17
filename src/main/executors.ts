@@ -71,7 +71,7 @@ import { REMIX_SINGLE_PASS_MAX, linesIn, remixBlocks, remixPace, remixTargets, r
 import { analysisMdPath, analysisPrompt, measureReference, measuresText, readAnalysis } from './remix-analysis';
 import { buildRef2vPrompt, distantShot, closeShotsForBody, shotAddressees, type H3Shot } from './h3-ref2v';
 import { originalShotFrame } from './story-refs';
-import { castInShots, cloneCharacterRef, libraryRefsTool, nameTheBody, projectSeed, ref2vPictures, speechScore, storyStyle, voiceRefFile } from './story-refs';
+import { castInShots, cloneCharacterRef, libraryRefsTool, nameTheBody, projectSeed, ref2vPictures, sceneSettingText, speechScore, storyStyle, voiceRefFile } from './story-refs';
 import { singleViewOf } from './sheet-crop';
 import * as libChars from './characters';
 /* referências já salvas na Biblioteca nesta execução (cenas em paralelo não repetem a cópia) */
@@ -1375,7 +1375,7 @@ const comfyExec = (o: ExecutorOptions): Executor => async (c) => {
       inputs['prompt'] = buildRef2vPrompt({
         /* v2v: fala e som vêm do <Video 1> — nada de fala nova no prompt */
         durationSec: Number(vars['seconds']) || c.scene.durationSec || 8, shots: v2vClip ? v2vShots(c) : talkShots(c.project, c.scene.id, c.scene.shots), style: storyStyle(c.project, { video: true }),
-        setting: c.scene.setting, wardrobe: refs.wardrobe, ages: refs.ages, soundscape: c.scene.soundscape, music: 'N/A',
+        setting: sceneSettingText(c.project as never, c.scene), wardrobe: refs.wardrobe, ages: refs.ages, soundscape: c.scene.soundscape, music: 'N/A',
         language: c.project.language, pictures: refs.pictures.slice(0, k), voices, identities: refs.identities, sourceVideo: !!v2vClip,
       });
       if (charSwap) {
@@ -1974,7 +1974,7 @@ export function allH3Prompts(c: ExecContext): void {
       if (body) s1.shots = body.shots;
       const refs = ref2vPictures(c.settings, c.project, c.projectDir, s1, { storyboard: sp?.['storyboardI2v'] !== false && sp?.['storyboard'] !== false, direct: !!sp?.['refsDirect'], noSet: !!sp?.['refVideo'] });
       const k = Math.min(refs.files.length, 9);
-      const prompt = buildRef2vPrompt({ durationSec: s1.durationSec || 8, shots: talkShots(c.project, s1.id, s1.shots), style: storyStyle(c.project, { video: true }), setting: s1.setting, wardrobe: refs.wardrobe, ages: refs.ages,
+      const prompt = buildRef2vPrompt({ durationSec: s1.durationSec || 8, shots: talkShots(c.project, s1.id, s1.shots), style: storyStyle(c.project, { video: true }), setting: sceneSettingText(c.project as never, s1), wardrobe: refs.wardrobe, ages: refs.ages,
         soundscape: s1.soundscape, music: 'N/A', language: c.project.language, pictures: refs.pictures.slice(0, k), voices: [], identities: refs.identities });
       out.push(`## ${s1.id} — ${s1.title ?? ''}${s1.part ? ` · Parte ${s1.part}` : ''} · ${s1.durationSec ?? '?'} s`, '',
         ...refs.pictures.slice(0, k).map((p, i) => `- <Picture ${i + 1}> ${p.role === 'panel' ? 'painel' : p.name} — ${path.relative(c.projectDir, refs.files[i] ?? '').replace(/\\/g, '/') || refs.files[i]}`), '',
@@ -2681,9 +2681,9 @@ async function guruExec(c: ExecContext): Promise<ExecResult> {
       for (const [i, f0] of refs.files.slice(0, n).entries()) {
         images.push(refs.pictures[i]?.role === 'character' && !/--(?:folha(?:--frente|--costas)?|rosto)\.png$/i.test(f0) ? await singleViewOf(c.settings.ffmpeg, f0, path.join(c.projectDir, 'cache', 'ref-vista-unica'), c.log) : f0);
       }
-      prompt = buildRef2vPrompt({ durationSec: seconds, shots: talkShots(c.project, scene.id, scene.shots), style: storyStyle(c.project, { video: true }), setting: scene.setting, wardrobe: refs.wardrobe, ages: refs.ages,
+      prompt = buildRef2vPrompt({ durationSec: seconds, shots: talkShots(c.project, scene.id, scene.shots), style: storyStyle(c.project, { video: true }), setting: sceneSettingText(c.project as never, scene), wardrobe: refs.wardrobe, ages: refs.ages,
         soundscape: scene.soundscape, music: 'N/A', language: c.project.language, pictures: refs.pictures.slice(0, n), voices: [], identities: refs.identities });
-      promptNoPics = buildRef2vPrompt({ durationSec: seconds, shots: talkShots(c.project, scene.id, scene.shots), style: storyStyle(c.project, { video: true }), setting: scene.setting, wardrobe: refs.wardrobe, ages: refs.ages,
+      promptNoPics = buildRef2vPrompt({ durationSec: seconds, shots: talkShots(c.project, scene.id, scene.shots), style: storyStyle(c.project, { video: true }), setting: sceneSettingText(c.project as never, scene), wardrobe: refs.wardrobe, ages: refs.ages,
         soundscape: scene.soundscape, music: 'N/A', language: c.project.language, pictures: [], voices: [], identities: refs.identities });
       c.log(`Guru Studio: ${scene.shots.length} plano(s), ${n} referência(s) (${refs.pictures.slice(0, n).map((p) => p.role === 'panel' ? 'painel' : p.name).join(', ') || 'nenhuma'})`);
     } else {

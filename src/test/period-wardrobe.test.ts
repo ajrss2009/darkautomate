@@ -65,3 +65,16 @@ test('perfil portátil: workflows do ComfyUI + modelos e nós necessários', asy
   const md = fs.readFileSync(path.join(dest, 'LEIA-ME.md'), 'utf8');
   assert.ok(md.includes('h3_int8.safetensors') && md.includes('taomate.safetensors') && md.includes('UNETLoader'));
 });
+
+test('lugar da cena: externo/interno explícito no texto (mansion entrance virava saguão)', async () => {
+  const { placeHint, sceneSettingText } = await import('../main/story-refs');
+  assert.equal(placeHint('Entrada e Exterior da Mansão Rhineland'), 'outdoors');
+  assert.equal(placeHint('Sala de Estar da Mansão Rhineland'), 'indoors');
+  assert.equal(placeHint('Oficina de Velas'), 'indoors');
+  assert.equal(placeHint('Mansão Rhineland', 'Fachada de pedra clara, arbustos e portões'), 'outdoors');
+  assert.equal(placeHint('Mansão'), undefined);
+  const p = { characters: [{ name: 'Entrada e Exterior da Mansão Rhineland', look: 'Fachada vitoriana', entity: 'location' }] };
+  const t = sceneSettingText(p, { location: 'Entrada e Exterior da Mansão Rhineland', setting: 'Light-stone Victorian mansion entrance with soft diffused daylight.' })!;
+  assert.match(t, /^Outdoors, outside the building/); assert.match(t, /mansion entrance/);
+  assert.equal(sceneSettingText(p, { location: 'Mansão', setting: 'x' }), 'x');
+});
