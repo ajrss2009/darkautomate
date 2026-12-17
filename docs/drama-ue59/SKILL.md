@@ -16,7 +16,7 @@ freeform: false
 engine:
   unreal: "5.9"            # mínimo: 5.9 Preview (AnimGenOffline + Kimodo); 5.8 roda em modo degradado (corpo por biblioteca de animações)
   requiredPlugins: [PythonScriptPlugin, MovieRenderPipeline, MetaHuman, MetaHumanAnimator, AnimGenOffline, Kimodo, LevelSequenceEditor, UnrealMCP]
-reviewCriteria: "Hook nos 3 primeiros segundos; um plano por fala com só quem fala em quadro (ou plano a dois/por cima do ombro marcado); planos de 1 a 6 s; câmera e lente coerentes com o enquadramento pedido; regra dos 180° respeitada no plano/contraplano; lip sync sem atraso (> 2 quadros é falha); corpo sem deslize de pés, sem interpenetração com cenário/outro ator; olhar (eyeline) para o interlocutor; figurino e cenário idênticos entre planos; fala pt-BR natural (~20 palavras por 10 s, máx. 27); sem texto na imagem."
+reviewCriteria: "Hook nos 3 primeiros segundos; um plano por fala (quem escuta pode estar no quadro: plano a dois/por cima do ombro; só no telefonema cada um sozinho); planos de 1 a 6 s; câmera e lente coerentes com o enquadramento pedido; regra dos 180° respeitada no plano/contraplano; lip sync sem atraso (> 2 quadros é falha); corpo sem deslize de pés, sem interpenetração com cenário/outro ator; olhar (eyeline) para o interlocutor; figurino e cenário idênticos entre planos; fala pt-BR natural (~20 palavras por 10 s, máx. 27); sem texto na imagem."
 outputStyle: |-
   🎬 Drama com atores 3D (MetaHuman) · Unreal Engine 5.9
   🎭 Rosto pelo áudio (MetaHuman Animator) · corpo por IA (Kimodo)
@@ -42,7 +42,7 @@ O que o harness entrega é **texto estruturado** (roteiro, bíblia, plano de cen
 
 ### Regras de encenação (valem para todas as etapas)
 
-- **Um plano por fala**, só quem fala em quadro (close ou plano médio); reação em plano próprio; plano a dois e por cima do ombro para respirar. Planos de 1 a 6 s.
+- **Um plano por fala** (close, plano médio, plano a dois ou por cima do ombro — quem escuta pode estar no quadro; só no telefonema cada um sozinho); reação em plano próprio; plano a dois e por cima do ombro para respirar. Planos de 1 a 6 s.
 - **Eixo de 180°**: dois atores conversando ficam sempre do mesmo lado da linha imaginária; o contraplano inverte a câmera, não o ator.
 - **Marcações**: cada ator tem marcas nomeadas no cenário (`mark_A`, `mark_B`…). Movimento = ir de uma marca a outra por uma trajetória.
 - **Ação do corpo em texto curto e físico** (INGLÊS, verbo + modo + direção): "walks slowly to the window and stops, looking down", "crosses arms and turns away". Nada abstrato ("sente tristeza"); emoção vai no rosto/voz.

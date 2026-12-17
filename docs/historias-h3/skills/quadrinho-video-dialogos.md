@@ -13,7 +13,7 @@ scriptEnding: conclusion
 multiVoice: true
 musicVideo: false
 freeform: false
-reviewCriteria: "Hook visual nos 3 primeiros segundos; planos de 1 a 6 s (mediana 2–4 s); um plano por fala com só quem fala em quadro; falas de 5–12 palavras e ~20 palavras por 10 s (máx. 27); nenhum personagem duplicado/clonado no quadro; rosto, cabelo, idade e cores da roupa iguais em todas as cenas; ordem dos painéis respeitada; sem narrador; sem texto na imagem; fala em pt-BR sem trocar de idioma; final em gancho ou desfecho do quadrinho."
+reviewCriteria: "Hook visual nos 3 primeiros segundos; planos de 1 a 6 s (mediana 2–4 s); um plano por fala (quem escuta pode estar no quadro; só no telefonema cada um sozinho); falas de 5–12 palavras e ~20 palavras por 10 s (máx. 27); nenhum personagem duplicado/clonado no quadro; rosto, cabelo, idade e cores da roupa iguais em todas as cenas; ordem dos painéis respeitada; sem narrador; sem texto na imagem; fala em pt-BR sem trocar de idioma; final em gancho ou desfecho do quadrinho."
 outputStyle: |-
   📚 HQ → curta realista falado (pt-BR) · sem narrador
   🪝 Hook visual em 3 s · planos de 2–4 s · um plano por fala
@@ -35,7 +35,7 @@ Contrato da adaptação:
 ### Ritmo e linguagem (medidos em dramas de referência com 0,2 a 5 milhões de views)
 
 - **Planos**: mediana de **2 a 4 s** (dramas com IA de melhor desempenho: 1,8 s, 2,0 s e 3,9 s). Insert/detalhe de **1 a 1,5 s**; plano de situação de **3 a 6 s**; **nenhum plano acima de 6 s**. Cerca de 15 a 25 planos por minuto.
-- **Gramática**: plano de situação curto → **plano/contraplano** em close ou plano médio, **um plano por fala, só quem fala em quadro**; reação do outro personagem num novo plano; plano por cima do ombro e plano a dois de vez em quando; insert do objeto da trama (dinheiro, carteira, anel, carta, relógio).
+- **Gramática**: plano de situação curto → **plano/contraplano** em close ou plano médio, **um plano por fala**; quem fala pode dividir o quadro com quem escuta (plano a dois, por cima do ombro, os dois de perfil frente a frente) — **só quem fala sozinho em quadro APENAS no telefonema** (regra abaixo); reação do outro personagem num novo plano; plano por cima do ombro e plano a dois de vez em quando; insert do objeto da trama (dinheiro, carteira, anel, carta, relógio).
 - **Telefonema** (telefone fixo de fio, celular, interfone): cada interlocutor está no SEU lugar. Faça **um plano para cada um**, só quem fala em quadro, com o fone no ouvido, cortando de um lugar para o outro; os dois **nunca** aparecem no mesmo plano nem na mesma sala, e sem tela dividida. Na ação em inglês, escreva o telefone ("holding the corded telephone handset") e o lugar de cada um.
 - **Hook**: a cena 1 abre nos **3 primeiros segundos** com um detalhe visual de conflito que funciona sem som (mão, objeto, porta, olhar de choque) e logo a fala mais forte. Nada de apresentação.
 - **Fala**: falas de **5 a 12 palavras**, frases curtas e naturais; **cerca de 20 palavras a cada 10 s** (nunca mais de 27); fala em ~60 % do tempo, pausas de ~0,5 s entre falas; nem todo plano tem fala (reação, insert).

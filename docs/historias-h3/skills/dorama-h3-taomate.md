@@ -13,7 +13,7 @@ scriptEnding: next
 multiVoice: true
 musicVideo: false
 freeform: false
-reviewCriteria: "Hook visual nos 3 primeiros segundos; três golpes no protagonista nos primeiros 30 s; um pico emocional a cada 15–30 s; virada clara; últimos 5 s com UMA pergunta de gancho; um plano por fala com só quem fala em quadro (9:16, rosto centralizado); planos de 1 a 6 s; falas de 5–12 palavras (~20 palavras por 10 s, máx. 27); nenhum clone; elenco e figurino iguais em todas as cenas; fala pt-BR natural; sem texto na imagem."
+reviewCriteria: "Hook visual nos 3 primeiros segundos; três golpes no protagonista nos primeiros 30 s; um pico emocional a cada 15–30 s; virada clara; últimos 5 s com UMA pergunta de gancho; um plano por fala (quem escuta pode estar no quadro; só no telefonema cada um sozinho) (9:16, rosto centralizado); planos de 1 a 6 s; falas de 5–12 palavras (~20 palavras por 10 s, máx. 27); nenhum clone; elenco e figurino iguais em todas as cenas; fala pt-BR natural; sem texto na imagem."
 outputStyle: |-
   📱 Dorama vertical 9:16 · pt-BR original
   🪝 Hook em 3 s · 3 golpes em 30 s · virada · gancho final
