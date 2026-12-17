@@ -62,6 +62,23 @@ export function guruAspect(aspect = '16:9'): string {
   return ok.reduce((a, b) => { const ra = a.split(':').map(Number), rb = b.split(':').map(Number); return Math.abs(ra[0]! / ra[1]! - r) <= Math.abs(rb[0]! / rb[1]! - r) ? a : b; });
 }
 
+/**
+ * Caixa em que a referência cabe ANTES de ir ao Guru: os modelos recusam imagem estreita ou larga demais
+ * ("One of your images is too narrow or too wide", proporção aceita ~0,4–2,5) e imagem pequena demais.
+ * Devolve null se a imagem já serve; senão a tela (w×h) onde ela vai inteira, centrada, com borda.
+ * Função pura e sem dependências: o texto dela roda também dentro da página do Guru.
+ */
+export function guruFitBox(w: number, h: number, min = 0.5, max = 2, minSide = 360): { w: number; h: number; scale: number } | null {
+  if (!(w > 0 && h > 0)) return null;
+  const r = w / h;
+  let bw = w, bh = h;
+  if (r < min) bw = Math.ceil(h * min);
+  else if (r > max) bh = Math.ceil(w / max);
+  const scale = Math.min(bw, bh) < minSide ? minSide / Math.min(bw, bh) : 1;
+  if (bw === w && bh === h && scale === 1) return null;
+  return { w: Math.round(bw * scale), h: Math.round(bh * scale), scale };
+}
+
 /** Duração aceita mais próxima da pedida. */
 export function guruSeconds(want: number | undefined, m: GuruModel): number {
   const w = Number(want) || 10;
@@ -290,22 +307,40 @@ export async function guruGenerate(job: GuruJob): Promise<string> {
       const url = await evalIn<string>(cdp, session, `(async () => {
         const b64 = ${JSON.stringify(b64)}, type = ${JSON.stringify(type)}, name = ${JSON.stringify(path.basename(f))};
         const bin = atob(b64); const arr = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
-        const blob = new Blob([arr], { type });
+        let blob = new Blob([arr], { type }), b64s = b64, typ = type, fixed = '';
         try {
-          const sr = await fetch('/api/upload-media/sign', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ filename: name, contentType: type, mediaType: 'image', size: blob.size, prefix: 'studio-img' }) });
+          /* proporção/tamanho fora do que os modelos aceitam: a imagem vai inteira numa tela com borda (sem cortar nada) */
+          const fit = ${guruFitBox.toString()};
+          const bmp = await createImageBitmap(blob);
+          const box = fit(bmp.width, bmp.height);
+          if (box) {
+            const cv = document.createElement('canvas'); cv.width = box.w; cv.height = box.h;
+            const cx = cv.getContext('2d'); cx.fillStyle = '#000'; cx.fillRect(0, 0, box.w, box.h);
+            const dw = Math.round(bmp.width * box.scale), dh = Math.round(bmp.height * box.scale);
+            cx.drawImage(bmp, Math.round((box.w - dw) / 2), Math.round((box.h - dh) / 2), dw, dh);
+            blob = await new Promise((ok) => cv.toBlob(ok, 'image/png')); typ = 'image/png';
+            const du = cv.toDataURL('image/png'); b64s = du.slice(du.indexOf(',') + 1);
+            fixed = bmp.width + 'x' + bmp.height + '→' + box.w + 'x' + box.h;
+          }
+        } catch (e) { /* sem decodificar: vai como está */ }
+        const fixTag = fixed ? '#fit:' + fixed + '#' : '';
+        try {
+          const sr = await fetch('/api/upload-media/sign', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ filename: name, contentType: typ, mediaType: 'image', size: blob.size, prefix: 'studio-img' }) });
           const sd = await sr.json();
           if (!sr.ok || !sd.success || !sd.uploadUrl || !sd.publicUrl) throw new Error(sd && sd.error || 'sem assinatura');
-          const pr = await fetch(sd.uploadUrl, { method: 'PUT', headers: { 'Content-Type': sd.contentType || type }, body: blob });
+          const pr = await fetch(sd.uploadUrl, { method: 'PUT', headers: { 'Content-Type': sd.contentType || typ }, body: blob });
           if (!pr.ok) throw new Error('envio ' + pr.status);
-          return sd.publicUrl;
+          return fixTag + sd.publicUrl;
         } catch (e) {
-          const ur = await fetch('/api/upload-image', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ image: 'data:' + type + ';base64,' + b64, filename: name, prefix: 'studio-img' }) });
+          const ur = await fetch('/api/upload-image', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ image: 'data:' + typ + ';base64,' + b64s, filename: name, prefix: 'studio-img' }) });
           const ud = await ur.json();
-          if (ur.ok && ud && ud.url) return ud.url;
+          if (ur.ok && ud && ud.url) return fixTag + ud.url;
           throw new Error('referência ' + name + ' não foi enviada: ' + (e && e.message || e));
         }
       })()`, 180_000);
-      urls.push(url);
+      const fm = /^#fit:([^#]+)#/.exec(url);
+      if (fm) job.log(`Guru Studio: ${path.basename(f)} fora da proporção aceita pelos modelos (${fm[1]}) — enviada inteira com borda`);
+      urls.push(fm ? url.slice(fm[0].length) : url);
     }
     if (urls.length) job.log(job.frames ? `Guru Studio: ${urls.length === 2 ? '1º e último quadro enviados' : '1º quadro enviado'}` : `Guru Studio: ${urls.length} referência(s) enviada(s)`);
     const frameUrls = job.frames ? { inicio: urls[0], fim: urls[1] } : undefined;

@@ -450,6 +450,12 @@ console.log('drama-extras tests: OK');
   const m = g.GURU_MODELS['seedance-2-5']!;
   assert.ok(g.guruSeconds(10, m) === 10 && g.guruSeconds(8, m) === 10 && g.guruSeconds(undefined, m) === 10);
   assert.ok(g.guruSeconds(6, m) === 10 && g.guruSeconds(5, m) === 5 && g.guruSeconds(4, m) === 5, 'arredonda para cima: a cena de 6 s não vira 5 s');
+  /* referência estreita/larga demais ou pequena demais vai inteira numa tela com borda */
+  assert.ok(g.guruFitBox(1280, 720) === null && g.guruFitBox(720, 1280) === null, 'proporção normal vai como está');
+  const tall = g.guruFitBox(300, 1400)!; assert.ok(tall && tall.w / tall.h >= 0.5 - 1e-3 && tall.h >= 1400, 'painel estreito ganha borda dos lados: ' + JSON.stringify(tall));
+  const wide = g.guruFitBox(3000, 600)!; assert.ok(wide && wide.w / wide.h <= 2 + 1e-3 && wide.w >= 3000, 'faixa larga ganha borda em cima/embaixo: ' + JSON.stringify(wide));
+  const tiny = g.guruFitBox(200, 200)!; assert.ok(tiny && tiny.w >= 360 && tiny.h >= 360, 'imagem pequena é ampliada');
+  assert.ok(new Function('return (' + g.guruFitBox.toString() + ')')()(300, 1400).w === tall.w, 'o texto da função roda sozinho na página');
   const pl = g.guruPayload('x', ['u1', 'u2'], m, '9:16', 10) as { modelo: string; imagens: string[]; configuracoes: Record<string, unknown> };
   assert.ok(pl.modelo === 'byte_ai' && pl.imagens.length === 2 && pl.configuracoes['studio_model_id'] === 'byte-seedance-2-5' && pl.configuracoes['duration'] === 10 && pl.configuracoes['aspect_ratio'] === '9:16' && pl.configuracoes['generationType'] === 'ELEMENTOS_REFERENCE');
   assert.ok(g.GURU_MAX_REFS === 9);
