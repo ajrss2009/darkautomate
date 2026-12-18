@@ -391,7 +391,9 @@ export function h3SpeechMinRule(p: Pick<Project, 'h3Speech' | 'h3SpeechMode' | '
  */
 export function usesRef2vShots(p: Pick<Project, 'route'>): boolean {
   return !!p.route?.steps?.some((s) => s.enabled !== false && s.kind === 'video'
-    && s.bindings.some((b) => b.type === 'comfyui' && /minimax-h3-taomate-ref2v/i.test(String(b.workflow ?? ''))));
+    && s.bindings.some((b) => (b.type === 'comfyui' && /minimax-h3-taomate-ref2v/i.test(String(b.workflow ?? '')))
+      /* Guru Studio: o vídeo sai dos planos (prompt ref2v + painel/retratos) — sem planos o plano vinha pobre (parte 1 do Ressuscitei) */
+      || (b.type === 'flow' && (b as { site?: string }).site === 'guru')));
 }
 
 /**

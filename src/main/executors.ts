@@ -2613,31 +2613,6 @@ async function storyboardKeyframe(c: ExecContext, o: ExecutorOptions, orig: stri
      (natal s006, 5 tentativas). A cena fica SEM quadros de storyboard e o vídeo sai pelo MiniMax H3 Taomate com o retrato
      do personagem como identidade e o plano original só como guia (aprovado pelo usuário). storyboardBigFaceRef2v: false desliga */
   const h3img = frameSwapUsesH3Image(sp, fs.existsSync(resolveWorkflowPath(o.workflowsDir, c.settings, 'minimax-h3-image-edit.json')));
-  if (h3img) {
-    const swap = cast.map((x, i) => ({ x, t: map[i] })).filter((y): y is { x: typeof cast[number]; t: string } => !!y.t);
-    const pics = swap.map((y) => y.x.f!);
-    const lines = swap.map((y, i) => objects.includes(y.x as never)
-      ? `- Replace ${y.t} with the object from <Picture ${i + 2}> (${y.x.p.name}); hands and fingers stay exactly as they are.`
-      : `- Replace ${y.t} with the person from <Picture ${i + 2}> (${y.x.p.name}${look(y.x.p.name) ? `: ${look(y.x.p.name).slice(0, 200)}` : ''}): exactly that face, facial features, apparent age, skin tone, hair color and hairstyle, and the clothes of <Picture ${i + 2}>.`).join('\n');
-    const editPrompt = `Edit <Picture 1>, a frame of a live-action film.\n${lines}\nKeep EXACTLY the same framing, camera angle, distance, body poses, head turns, gaze directions and facial expressions (eyes open or closed and mouth exactly as in <Picture 1>), the same lighting, background, set and colors, and every other person unchanged.${textBoxes.length ? ' Remove every caption, subtitle, watermark, logo and written text.' : ''} Photorealistic film still, natural skin texture.`;
-    fs.writeFileSync(path.join(dir, 'h3-image-prompt.txt'), editPrompt);
-    let got: string | undefined;
-    for (let k = 0; k < 3; k++) {
-      got = await comfyH3ImageEdit(c, o, local, editPrompt, path.join(dir, `kf-h3image-${k + 1}.png`), pics, 1 + k * 7919 + Math.floor(Math.random() * 1e6));
-      if (!got) break;
-      if (sp['storyboardFaceCheck'] === false) break;
-      const bad: string[] = [];
-      for (const y of swap) { if (objects.includes(y.x as never) || creatures.includes(y.x as never)) continue; const same = await sameFace(c, got, y.x.f!, y.x.p.name, dir, local); if (!same.ok) bad.push(`${y.x.p.name} (${same.why.slice(0, 100)})`); }
-      if (!bad.length) break;
-      c.log(`storyboard do original: H3 Image — rosto que não bateu: ${bad.join('; ')}${k < 2 ? ` — tentando outra vez (${k + 2}/3)` : ' — fica a última'}`);
-    }
-    if (got) {
-      c.log(`storyboard do original: MiniMax H3 Image trocou ${swap.map((y) => `${y.x.p.name} no lugar de ${y.t}`).join(', ')}`);
-      fs.copyFileSync(got, out); fs.writeFileSync(meta, sig + 'h3img');
-      return out;
-    }
-    c.log('storyboard do original: MiniMax H3 Image indisponível — segue pelo caminho antigo');
-  }
   if (!sub && !h3img && sp['storyboardBigFaceRef2v'] !== false && (!c.project.visualStyle || /realis|live|foto|photo|cinem/i.test(String(c.project.visualStyle)))) {
     const big = cast.findIndex((x, i) => !objects.includes(x as never) && !creatures.includes(x as never) && map[i] && boxes[i] && (boxes[i]![2] - boxes[i]![0]) * (boxes[i]![3] - boxes[i]![1]) >= 0.25 * 1e6);
     if (big >= 0) { bigFaceScenes.add(`${c.project.id}/${c.scene?.id}`); c.log(`storyboard do original: ${cast[big]!.p.name} aparece grande na abertura — cena sem quadros; o vídeo sai pelo H3 Taomate com o retrato`); return undefined; }
@@ -2652,7 +2627,48 @@ async function storyboardKeyframe(c: ExecContext, o: ExecutorOptions, orig: stri
   } catch { /* ComfyUI fora: segue */ }
   const realisticKf = !c.project.visualStyle || /realis|live|foto|photo|cinem/i.test(String(c.project.visualStyle));
   let cur = local;
-  for (const [i, x] of cast.entries()) {
+  /* MiniMax H3 Image: UMA pessoa por vez, com o retrato dela (<Picture 2>); só a região dela volta ao quadro. Com as três
+     de uma vez o H3 Image trocava só uma (CAMILA seguia loira, o terno do HENRIQUE seguia azul — aos 52 s001, 18/12) */
+  let h3done = false;
+  if (h3img) {
+    const dims0 = await ff.run(c.settings.ffprobe, ['-v', 'error', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', local], c.signal).then((r) => r.stdout.trim().split(',').map(Number));
+    const W0 = dims0[0] || 1280, H0 = dims0[1] || 720;
+    for (const [i, x] of cast.entries()) {
+      const t = map[i]; if (!t) continue;
+      const isObj = objects.includes(x as never);
+      const one = isObj
+        ? `Edit <Picture 1>, a frame of a live-action film: replace ${t} with the object from <Picture 2> (${x.p.name}); hands and fingers stay exactly as they are. Everything else stays exactly the same. Photorealistic film still.`
+        : `Edit <Picture 1>, a frame of a live-action film: ${t} becomes the person from <Picture 2> (${x.p.name}${look(x.p.name) ? `: ${look(x.p.name).slice(0, 220)}` : ''}) — exactly the face, facial features, apparent age, skin tone, hair color, hair length and hairstyle of <Picture 2>, and the clothes of <Picture 2>; nothing of the old person's face or hair remains. Keep EXACTLY the same framing, body pose, head turn, gaze direction and facial expression (eyes and mouth as in <Picture 1>), the same lighting, background and every other person and object unchanged. Photorealistic film still, natural skin texture.`;
+      fs.writeFileSync(path.join(dir, `h3-image-prompt-${i + 1}.txt`), one);
+      const bx = boxes[i];
+      const tries = isObj || sp['storyboardFaceCheck'] === false ? 1 : 2;
+      const base = cur;
+      for (let k = 0; k < tries; k++) {
+        /* 1ª tentativa no RECORTE ampliado da pessoa (mais pixels no rosto e no cabelo: no quadro inteiro a CAMILA seguia loira); 2ª no quadro inteiro */
+        const dest = path.join(dir, `kf-h3-${i + 1}-${k + 1}.png`);
+        if (bx && realisticKf && k === 0) {
+          const r = cropRect(bx, W0, H0, 0.35);
+          const crop = dest.replace(/\.png$/, '-recorte.png');
+          await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-i', base, '-vf', `crop=${r.w}:${r.h}:${r.x}:${r.y}`, crop], c.signal);
+          const raw = await comfyH3ImageEdit(c, o, crop, one, dest.replace(/\.png$/, '-recorte-troca.png'), [x.f!], 1 + Math.floor(Math.random() * 1e9));
+          if (!raw) break;
+          cur = await featherPaste(c, base, raw, r, dest, false);
+        } else {
+          const raw = await comfyH3ImageEdit(c, o, base, one, dest.replace(/\.png$/, '-inteiro.png'), [x.f!], 1 + Math.floor(Math.random() * 1e9));
+          if (!raw) break;
+          cur = bx && realisticKf ? await featherPaste(c, base, raw, cropRect(bx, W0, H0, 0.12), dest, true) : raw;
+        }
+        h3done = true;
+        if (tries === 1) break;
+        const same = await sameFace(c, cur, x.f!, x.p.name, dir, local);
+        if (same.ok) break;
+        c.log(`storyboard do original: H3 Image — o rosto de ${x.p.name} não bateu (${same.why.slice(0, 120)})${k < tries - 1 ? ' — tentando outra vez' : ' — fica esta'}`);
+      }
+      if (h3done) c.log(`storyboard do original: MiniMax H3 Image — ${x.p.name} no lugar de ${t}`);
+    }
+    if (!h3done) c.log('storyboard do original: MiniMax H3 Image indisponível — segue pelo caminho antigo');
+  }
+  for (const [i, x] of (h3done ? [] : cast).entries()) {
     const t = map[i];
     if (!t) continue;
     const who = objects.includes(x as never) ? `the object ${x.p.name}${look(x.p.name) ? `, ${look(x.p.name)}` : ''}. It replaces ${t}; hands and fingers stay exactly as they are.` : `${x.p.name}${look(x.p.name) ? `, ${look(x.p.name)}` : ''}. It replaces ${t}.`;
@@ -2738,7 +2754,7 @@ async function storyboardKeyframe(c: ExecContext, o: ExecutorOptions, orig: stri
       if (ed) { cur = ed; c.log(`storyboard do original: legendas/marcas removidas, ambiente ${set.strength === 'strong' ? 'redesenhado (forte, pelo pedido do projeto)' : set.strength === 'none' ? 'mantido (pedido do projeto)' : 'mudado (leve)'}: ${set.set.slice(0, 90)}…`); }
     } catch (e) { if (c.signal.aborted) throw e; c.log(`storyboard do original: limpeza/ambiente falhou (${(e as Error).message.slice(0, 160)}) — segue com o quadro trocado`); }
   }
-  fs.copyFileSync(cur, out); fs.writeFileSync(meta, sig);
+  fs.copyFileSync(cur, out); fs.writeFileSync(meta, sig + h3sig);
   return out;
 }
 export function cloneSwapPairs(script: string): Array<{ sai: string; entra?: string }> {
