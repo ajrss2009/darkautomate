@@ -47,6 +47,20 @@ export interface ExecResult { files: string[]; data?: unknown }
  * Vídeo pelo Guru Studio: se todos os modelos com áudio/fala da página falharem NAQUELA cena, ela sai pelo MiniMax H3
  * Taomate (ComfyUI local) — a reserva entra logo depois do Guru na cadeia quando a rota não a tem. Função pura.
  */
+/** número da página do quadrinho de onde a cena veio ("pagina-07.webp", "page_3.png", "p12.jpg"); sem página → undefined */
+export function panelPageOf(panel: unknown): number | undefined {
+  const m = /(?:pagina|página|page|pag|p)[-_ ]?(\d{1,4})/i.exec(String(panel ?? '').split(/[\\/]/).pop() ?? '');
+  return m ? Number(m[1]) : undefined;
+}
+/** ordena as cenas pela página de origem, mantendo a ordem do roteiro dentro de cada página (estável). Só quando quase todas têm página */
+export function orderByPanelPage<T extends { panel?: unknown }>(list: T[]): T[] {
+  const pages = list.map((s) => panelPageOf(s.panel));
+  if (pages.filter((p) => p !== undefined).length < Math.max(2, list.length * 0.8)) return list;
+  let last = 0;
+  const key = pages.map((p) => (p === undefined ? last : (last = p)));
+  return list.map((s, i) => ({ s, i, k: key[i]! })).sort((x, y) => x.k - y.k || x.i - y.i).map((x) => x.s);
+}
+
 export function withTaomateAfterGuru(step: Pick<RouteStep, 'kind'>, bindings: Binding[]): Binding[] {
   if (step.kind !== 'video') return bindings;
   const isGuru = (b: Binding) => b.type === 'flow' && (b as { site?: string }).site === 'guru';
@@ -777,6 +791,13 @@ export async function runRoute(opts: RunOptions): Promise<{ ok: boolean; error?:
         emit({ t: 'log', line: `remix: durações das ${shots.length} cenas = planos do original (${shots.map((x) => x.toFixed(1)).join(' · ')} s)` });
         if (grown.length) emit({ t: 'log', line: `remix: ${grown.length} cena(s) alongada(s) para a fala caber inteira: ${grown.join(' · ')}` });
       } else if (shots?.length) emit({ t: 'log', line: `⚠ remix: ${list.length} cenas no plano × ${shots.length} planos no original — durações mantidas` });
+    }
+    /* QUADRINHO: o plano às vezes junta no FIM as cenas extras (um painel que não virou cena, sem fala) — na parte 3 do
+       Ressuscitei foram 36 cenas mudas depois da última fala. Cada cena volta para junto da página de onde veio */
+    if (!/remix/i.test(project.skillId ?? '')) {
+      const before = list.map((s) => (s as { id?: string }).id ?? '').join(',');
+      list = orderByPanelPage(list as Array<{ panel?: unknown }>) as typeof list;
+      if (list.map((s) => (s as { id?: string }).id ?? '').join(',') !== before) emit({ t: 'log', line: 'quadrinho: cenas reordenadas pela página de origem (as extras sem fala ficam junto da sua página, não no fim)' });
     }
     const prevScenes = new Map(project.scenes.map((x) => [x.id, x]));
     project.scenes = list.map((s, i) => {

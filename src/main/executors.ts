@@ -2388,6 +2388,38 @@ async function remakeSetChange(c: ExecContext, frame: string): Promise<RemakeSet
 
 
 /** edição por instrução no ComfyUI (Qwen Image 2.1, workflows/qwen-image-21-edit.json); undefined = ComfyUI/workflow indisponível */
+/** MiniMax H3 Image (local, 6 passos): edita o quadro (<Picture 1>) com os retratos como <Picture 2>.. — troca de elenco no quadro inteiro */
+async function comfyH3ImageEdit(c: ExecContext, o: ExecutorOptions, frame: string, prompt: string, dest: string, extra: string[], seed: number): Promise<string | undefined> {
+  const wfPath = resolveWorkflowPath(o.workflowsDir, c.settings, 'minimax-h3-image-edit.json');
+  const srv = c.settings.comfyServers.find((x) => x.id === 'local') ?? c.settings.comfyServers[0];
+  if (!srv || !fs.existsSync(wfPath)) return undefined;
+  const client = new ComfyClient(srv);
+  if (!(await client.ping()).ok) return undefined;
+  const side = fs.existsSync(wfPath.replace(/\.json$/, '.map.json')) ? JSON.parse(fs.readFileSync(wfPath.replace(/\.json$/, '.map.json'), 'utf8')) : {};
+  const graph = applyVariables(JSON.parse(fs.readFileSync(wfPath, 'utf8')), { ...(side.vars ?? {}), seed, frame: await client.upload(frame), prompt }, side.mapping) as Record<string, { class_type: string; inputs: Record<string, unknown> }>;
+  const enc = Object.entries(graph).find(([, n]) => n.class_type === 'MiniMaxH3ImageConditioning')?.[0];
+  for (const [i, f] of extra.slice(0, 8).entries()) {
+    if (!enc || !fs.existsSync(f)) continue;
+    graph[`x${i + 2}`] = { class_type: 'LoadImage', inputs: { image: await client.upload(f) } };
+    graph[enc]!.inputs[`images.image_${i + 2}`] = [`x${i + 2}`, 0];
+  }
+  const pid = await client.submit(graph);
+  const outs = collectOutputs(await client.waitFor(pid, c.signal, () => {}), side.outputNode).filter((x) => x.kind === 'images');
+  if (!outs.length) throw new Error('ComfyUI (MiniMax H3 Image) não devolveu imagem');
+  const tmp = dest + '.comfy.png';
+  await client.download(outs[0]!, tmp);
+  /* volta ao tamanho do quadro original (o H3 Image arredonda para múltiplos de 32) */
+  const dims = await ff.run(c.settings.ffprobe, ['-v', 'error', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', frame], c.signal).then((r) => r.stdout.trim().split(',').map(Number));
+  await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-i', tmp, ...(dims[0] && dims[1] ? ['-vf', `scale=${dims[0]}:${dims[1]}:flags=lanczos`] : []), '-frames:v', '1', dest], c.signal);
+  fs.rmSync(tmp, { force: true });
+  return dest;
+}
+/** a troca do elenco no quadro vai pelo MiniMax H3 Image (padrão) ou pelo caminho antigo (Qwen 2.1 + Viggle / Wan2GP) */
+export function frameSwapUsesH3Image(params: Record<string, unknown> | undefined, workflowExists: boolean): boolean {
+  const e = String(params?.['frameSwapEngine'] ?? 'h3image');
+  return e === 'h3image' && workflowExists;
+}
+
 async function comfyQwenEdit(c: ExecContext, o: ExecutorOptions, frame: string, prompt: string, dest: string, extra: string[] = []): Promise<string | undefined> {
   const wfPath = resolveWorkflowPath(o.workflowsDir, c.settings, String((c.step.params as Record<string, unknown> | undefined)?.['frameEditWorkflow'] ?? 'qwen-image-21-edit.json'));
   const srv = c.settings.comfyServers.find((x) => x.id === 'local') ?? c.settings.comfyServers[0];
@@ -2559,7 +2591,8 @@ async function storyboardKeyframe(c: ExecContext, o: ExecutorOptions, orig: stri
   const sp = (c.step.params ?? {}) as Record<string, unknown>;
   const sheetSig = refs.pictures.map((p, i) => ({ p, f: refs.files[i] })).filter((x) => (x.p.role === 'location' || x.p.role === 'prop') && x.f && fs.existsSync(x.f)).map((x) => [x.p.name, fs.statSync(x.f!).mtimeMs]);
   const sig = JSON.stringify({ v: sp['storyboardClean'] !== false ? 9 : 1, sheets: sheetSig, idea: sp['storyboardClean'] !== false ? c.project.idea : undefined, orig: path.basename(orig), cast: cast.map((x) => [x.p.name, path.basename(x.f!), fs.statSync(x.f!).mtimeMs]) });
-  try { if (fs.existsSync(out) && fs.readFileSync(meta, 'utf8') === sig) { c.log('storyboard do original: quadro-chave reaproveitado'); return out; } } catch { /* refaz */ }
+  const h3sig = frameSwapUsesH3Image(sp, fs.existsSync(resolveWorkflowPath(o.workflowsDir, c.settings, 'minimax-h3-image-edit.json'))) ? 'h3img' : '';
+  try { if (fs.existsSync(out) && fs.readFileSync(meta, 'utf8') === sig + h3sig) { c.log('storyboard do original: quadro-chave reaproveitado'); return out; } } catch { /* refaz */ }
   const look = (n: string) => refs.identities.find((x) => x.name.trim().toUpperCase() === n.trim().toUpperCase())?.look ?? String((c.project.characters ?? []).find((x) => upper(x.name) === upper(n))?.look ?? '');
   /* quem substitui quem vem do ROTEIRO ("- LOIRA (replaces the red-haired fighter): …"): o revisor casava pela aparência e trocava os papéis (lutadoras s01) */
   let scriptTxt = ''; try { scriptTxt = fs.readFileSync(path.join(c.projectDir, 'script.md'), 'utf8'); } catch { /* sem roteiro */ }
@@ -2579,7 +2612,33 @@ async function storyboardKeyframe(c: ExecContext, o: ExecutorOptions, orig: stri
   /* ROSTO GRANDE NA ABERTURA (close/plano médio, >25% do quadro): a troca no quadro mantinha o rosto do ator original
      (natal s006, 5 tentativas). A cena fica SEM quadros de storyboard e o vídeo sai pelo MiniMax H3 Taomate com o retrato
      do personagem como identidade e o plano original só como guia (aprovado pelo usuário). storyboardBigFaceRef2v: false desliga */
-  if (!sub && sp['storyboardBigFaceRef2v'] !== false && (!c.project.visualStyle || /realis|live|foto|photo|cinem/i.test(String(c.project.visualStyle)))) {
+  const h3img = frameSwapUsesH3Image(sp, fs.existsSync(resolveWorkflowPath(o.workflowsDir, c.settings, 'minimax-h3-image-edit.json')));
+  if (h3img) {
+    const swap = cast.map((x, i) => ({ x, t: map[i] })).filter((y): y is { x: typeof cast[number]; t: string } => !!y.t);
+    const pics = swap.map((y) => y.x.f!);
+    const lines = swap.map((y, i) => objects.includes(y.x as never)
+      ? `- Replace ${y.t} with the object from <Picture ${i + 2}> (${y.x.p.name}); hands and fingers stay exactly as they are.`
+      : `- Replace ${y.t} with the person from <Picture ${i + 2}> (${y.x.p.name}${look(y.x.p.name) ? `: ${look(y.x.p.name).slice(0, 200)}` : ''}): exactly that face, facial features, apparent age, skin tone, hair color and hairstyle, and the clothes of <Picture ${i + 2}>.`).join('\n');
+    const editPrompt = `Edit <Picture 1>, a frame of a live-action film.\n${lines}\nKeep EXACTLY the same framing, camera angle, distance, body poses, head turns, gaze directions and facial expressions (eyes open or closed and mouth exactly as in <Picture 1>), the same lighting, background, set and colors, and every other person unchanged.${textBoxes.length ? ' Remove every caption, subtitle, watermark, logo and written text.' : ''} Photorealistic film still, natural skin texture.`;
+    fs.writeFileSync(path.join(dir, 'h3-image-prompt.txt'), editPrompt);
+    let got: string | undefined;
+    for (let k = 0; k < 3; k++) {
+      got = await comfyH3ImageEdit(c, o, local, editPrompt, path.join(dir, `kf-h3image-${k + 1}.png`), pics, 1 + k * 7919 + Math.floor(Math.random() * 1e6));
+      if (!got) break;
+      if (sp['storyboardFaceCheck'] === false) break;
+      const bad: string[] = [];
+      for (const y of swap) { if (objects.includes(y.x as never) || creatures.includes(y.x as never)) continue; const same = await sameFace(c, got, y.x.f!, y.x.p.name, dir, local); if (!same.ok) bad.push(`${y.x.p.name} (${same.why.slice(0, 100)})`); }
+      if (!bad.length) break;
+      c.log(`storyboard do original: H3 Image — rosto que não bateu: ${bad.join('; ')}${k < 2 ? ` — tentando outra vez (${k + 2}/3)` : ' — fica a última'}`);
+    }
+    if (got) {
+      c.log(`storyboard do original: MiniMax H3 Image trocou ${swap.map((y) => `${y.x.p.name} no lugar de ${y.t}`).join(', ')}`);
+      fs.copyFileSync(got, out); fs.writeFileSync(meta, sig + 'h3img');
+      return out;
+    }
+    c.log('storyboard do original: MiniMax H3 Image indisponível — segue pelo caminho antigo');
+  }
+  if (!sub && !h3img && sp['storyboardBigFaceRef2v'] !== false && (!c.project.visualStyle || /realis|live|foto|photo|cinem/i.test(String(c.project.visualStyle)))) {
     const big = cast.findIndex((x, i) => !objects.includes(x as never) && !creatures.includes(x as never) && map[i] && boxes[i] && (boxes[i]![2] - boxes[i]![0]) * (boxes[i]![3] - boxes[i]![1]) >= 0.25 * 1e6);
     if (big >= 0) { bigFaceScenes.add(`${c.project.id}/${c.scene?.id}`); c.log(`storyboard do original: ${cast[big]!.p.name} aparece grande na abertura — cena sem quadros; o vídeo sai pelo H3 Taomate com o retrato`); return undefined; }
   }

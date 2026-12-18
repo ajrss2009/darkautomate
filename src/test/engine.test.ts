@@ -325,3 +325,15 @@ main().catch((e) => { console.error(e); process.exit(1); });
   assert.ok(/de 2 a 15 s/.test(storyClipRule({ skillId: 'remix-microdrama' } as never)));
   console.log('ok   história: clipes de 2 a 10 s (remix até 15 s)');
 }
+
+/* quadrinho: as cenas extras sem fala voltam para junto da sua página */
+{
+  const e = require('../main/engine') as typeof import('../main/engine');
+  assert.equal(e.panelPageOf('pagina-07.panel1.jpg'), 7);
+  assert.equal(e.panelPageOf('assets/user/page_12.png'), 12);
+  const l = [{ id: 's1', panel: 'pagina-01.webp' }, { id: 's2', panel: 'pagina-02.webp' }, { id: 's3', panel: 'pagina-03.webp' }, { id: 's4', panel: 'pagina-01.webp' }, { id: 's5', panel: 'pagina-02.webp' }];
+  assert.deepEqual(e.orderByPanelPage(l).map((x) => x.id), ['s1', 's4', 's2', 's5', 's3']);
+  const sem = [{ id: 'a', panel: undefined }, { id: 'b', panel: 'pagina-02.webp' }, { id: 'c', panel: undefined }];
+  assert.deepEqual(e.orderByPanelPage(sem).map((x) => x.id), ['a', 'b', 'c'], 'sem páginas suficientes: não mexe');
+  console.log('ok   quadrinho: cenas extras sem fala ficam junto da sua página');
+}

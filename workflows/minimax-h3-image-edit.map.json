@@ -1,0 +1,9 @@
+{
+ "_doc": "MiniMax H3 Image (int8, local) edição: <Picture 1> = quadro a editar ({{frame}}); os retratos entram como images.image_2.. no nó 4. Tamanho = o do quadro. 6 passos, euler/simple, CFG 1.",
+ "outputNode": "8",
+ "vars": {
+  "seed": 1
+ },
+ "label": "MiniMax H3 Image · edição",
+ "capability": "image"
+}
