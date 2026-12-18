@@ -336,12 +336,22 @@ export async function guruGenerate(job: GuruJob): Promise<string> {
   try {
     /* aba do Guru Studio: reaproveita uma aberta; senão abre */
     const { targetInfos } = await cdp.send('Target.getTargets', {}) as { targetInfos: Array<{ targetId: string; type: string; url: string }> };
-    const open = targetInfos.find((x) => x.type === 'page' && /hubguru\.ferramentasguru\.com\/guru-studio/.test(x.url));
-    targetId = open?.targetId ?? (await cdp.send('Target.createTarget', { url: GURU_URL }) as { targetId: string }).targetId;
-    const session = (await cdp.send('Target.attachToTarget', { targetId, flatten: true }) as { sessionId: string }).sessionId;
+    /* uma aba TRAVADA do Guru (parte 1, s16: o app ficou 30 min sem resposta da página) não serve: testa cada aba aberta e
+       usa a primeira que responde; nenhuma → abre outra */
+    let session = '';
+    for (const t of targetInfos.filter((x) => x.type === 'page' && /hubguru\.ferramentasguru\.com\/guru-studio/.test(x.url))) {
+      try {
+        const sid = (await cdp.send('Target.attachToTarget', { targetId: t.targetId, flatten: true }, undefined, 8000) as { sessionId: string }).sessionId;
+        if ((await evalIn<number>(cdp, sid, '1', 6000)) === 1) { targetId = t.targetId; session = sid; break; }
+      } catch { /* aba travada: tenta a próxima */ }
+    }
+    if (!session) {
+      targetId = (await cdp.send('Target.createTarget', { url: GURU_URL }) as { targetId: string }).targetId;
+      session = (await cdp.send('Target.attachToTarget', { targetId, flatten: true }) as { sessionId: string }).sessionId;
+    }
     let onLogin = false;
     for (let i = 0; i < 60; i++) {
-      const st = await evalIn<{ href: string; ready: string }>(cdp, session, '({ href: location.href, ready: document.readyState })').catch(() => undefined);
+      const st = await evalIn<{ href: string; ready: string }>(cdp, session, '({ href: location.href, ready: document.readyState })', 10_000).catch(() => undefined);
       if (st?.ready === 'complete' && /hubguru/.test(st.href)) { onLogin = /\/login/.test(st.href); break; }
       await sleep(500, job.signal);
     }
@@ -485,7 +495,7 @@ export async function guruGenerate(job: GuruJob): Promise<string> {
     const tSent = Date.now();
     while (Date.now() < deadline) {
       await sleep(8000, job.signal);
-      const list = await evalIn<Sol[]>(cdp, session, LIST).catch(() => undefined);
+      const list = await evalIn<Sol[]>(cdp, session, LIST, 30_000).catch(() => undefined);
       if (!list) continue;
       mine = (sentId ? list.find((s) => s.id === sentId) : undefined) ?? list.find((s) => !before.has(s.id) && (s.prompt ?? '').startsWith(head));
       /* o Guru respondeu com um número mas a geração nunca entrou na lista da conta (s14 da parte 1, #920000608: a conta ficou livre
