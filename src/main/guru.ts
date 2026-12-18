@@ -180,6 +180,8 @@ async function guruAutoLoginOnce(cdp: Cdp, session: string, log: (l: string) => 
 export const GURU_STUCK_MIN = 40;
 /** quanto esperar a vez da conta (um pedido por vez) antes de desistir desta tentativa */
 export const GURU_BUSY_WAIT_MS = 30 * 60_000;
+/** pedido aceito que não aparece na lista da conta depois disso (e sem nada gerando) = perdido */
+export const GURU_LOST_MS = 4 * 60_000;
 export function guruStuck(createdAt: string | undefined, now = Date.now()): boolean {
   const t = createdAt ? Date.parse(createdAt) : NaN;
   return Number.isFinite(t) && now - t > GURU_STUCK_MIN * 60_000;
@@ -192,7 +194,7 @@ export function guruBusy(r: { ok: boolean; status: number; data: Record<string, 
 }
 /** erro da CONTA/rede (não do modelo): login, vez da conta, falha de rede, demora — repete o mesmo modelo em vez de trocar */
 export function guruAccountError(msg: string): boolean {
-  return /não está logada|já possui|em geração|outra geração da conta|failed to fetch|networkerror|load failed|não ficou pronto a tempo|conexão com o navegador|tempo esgotado em|timeout|econnreset|socket hang up/i.test(msg);
+  return /não está logada|já possui|em geração|outra geração da conta|failed to fetch|networkerror|load failed|não ficou pronto a tempo|não apareceu na lista|conexão com o navegador|tempo esgotado em|timeout|econnreset|socket hang up/i.test(msg);
 }
 
 interface Sol { id: number; status: string; prompt?: string; resultado_url?: string; erro_mensagem?: string; created_at?: string }
@@ -480,10 +482,18 @@ export async function guruGenerate(job: GuruJob): Promise<string> {
     /* acompanha o histórico até o clipe ficar pronto */
     const deadline = Date.now() + (job.timeoutMs ?? 30 * 60_000);
     const head = prompt.slice(0, 120);
+    const tSent = Date.now();
     while (Date.now() < deadline) {
       await sleep(8000, job.signal);
-      const list = await evalIn<Sol[]>(cdp, session, LIST).catch(() => [] as Sol[]);
-      mine = sentId ? list.find((s) => s.id === sentId) : list.find((s) => !before.has(s.id) && (s.prompt ?? '').startsWith(head));
+      const list = await evalIn<Sol[]>(cdp, session, LIST).catch(() => undefined);
+      if (!list) continue;
+      mine = (sentId ? list.find((s) => s.id === sentId) : undefined) ?? list.find((s) => !before.has(s.id) && (s.prompt ?? '').startsWith(head));
+      /* o Guru respondeu com um número mas a geração nunca entrou na lista da conta (s14 da parte 1, #920000608: a conta ficou livre
+         e o app esperou 30 min por nada) — depois de 4 min sem aparecer e sem nada gerando, o pedido é dado como perdido e vai de novo */
+      if (!mine && Date.now() - tSent > GURU_LOST_MS && !list.some((s) => s.status === 'gerando')) {
+        fs.rmSync(pend, { force: true });
+        throw new Error(`Guru Studio: o pedido${sentId ? ` #${sentId}` : ''} não apareceu na lista da conta — o Guru não criou a geração`);
+      }
       if (!mine) continue;
       if (mine.status === 'erro') throw new Error(`Guru Studio: a geração #${mine.id} falhou — ${mine.erro_mensagem || 'sem motivo informado'}`);
       if (mine.status === 'gerado' && mine.resultado_url) break;

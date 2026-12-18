@@ -6,6 +6,40 @@ import type { ComfyServer } from '../shared/types';
 
 type Json = Record<string, any>;
 
+/**
+ * MEMÓRIA ENTRE MODELOS: o ComfyUI segura o modelo carregado; alternar H3 Image (21 GB) ↔ H3 vídeo (20 GB) a cada cena
+ * enchia a RAM (32 GB) e cada troca levava até 10 min só para carregar (aos 52, 18/12). Aqui, por servidor:
+ *  - trabalhos do MESMO modelo seguem juntos; um de OUTRO modelo espera os atuais terminarem;
+ *  - quem espera há mais de GATE_HOLD_MS passa na frente (novos do modelo atual param de entrar) — nada fica parado;
+ *  - na troca, os modelos do anterior são descarregados (/free) antes do próximo carregar.
+ */
+export const GATE_HOLD_MS = 8 * 60_000;
+/** os modelos principais do grafo (difusão/checkpoint): é o que pesa na troca. Sem nenhum → '' (não entra na fila por modelo). Função pura. */
+export function modelFamily(workflow: Record<string, any>): string {
+  const names = new Set<string>();
+  for (const n of Object.values(workflow ?? {})) {
+    const inp = (n as { inputs?: Record<string, unknown> })?.inputs ?? {};
+    for (const k of ['unet_name', 'ckpt_name', 'model_name', 'model']) {
+      const v = inp[k];
+      if (typeof v === 'string' && /\.(safetensors|gguf|ckpt|pt|pth)$/i.test(v)) names.add(v);
+    }
+  }
+  return [...names].sort().join('|');
+}
+interface Gate { key: string; active: Map<string, number>; waiters: Array<{ key: string; since: number }> }
+const gates = new Map<string, Gate>();
+const gateOf = (url: string): Gate => { let g = gates.get(url); if (!g) { g = { key: '', active: new Map(), waiters: [] }; gates.set(url, g); } return g; };
+/** pode entrar agora? (pura, para teste) */
+export function gateAdmits(g: { key: string; activeCount: number; waiters: Array<{ key: string; since: number }> }, key: string, now: number, hold = GATE_HOLD_MS): boolean {
+  if (!key) return true;
+  const starving = g.waiters.some((w) => w.key !== key && now - w.since > hold);
+  if (g.activeCount === 0) return !starving || g.waiters.some((w) => w.key === key && now - w.since > hold);
+  return g.key === key && !starving;
+}
+/** log da fila por modelo (o executor liga ao log da etapa) */
+export let comfyGateLog: (line: string) => void = () => {};
+export function setComfyGateLog(f: (line: string) => void) { comfyGateLog = f; }
+
 export class ComfyClient {
   readonly clientId = crypto.randomUUID();
   constructor(private server: ComfyServer) {}
@@ -93,6 +127,26 @@ export class ComfyClient {
   }
 
   async submit(workflow: Json): Promise<string> {
+    const key = modelFamily(workflow);
+    const g = gateOf(this.server.url);
+    const stale = Date.now() - 3 * 3600_000;
+    for (const [id, t] of g.active) if (t < stale) g.active.delete(id); /* job esquecido (sem waitFor) não trava a fila */
+    if (key) {
+      const me = { key, since: Date.now() };
+      let told = false;
+      g.waiters.push(me);
+      try {
+        while (!gateAdmits({ key: g.key, activeCount: g.active.size, waiters: g.waiters.filter((w) => w !== me) }, key, Date.now())) {
+          if (!told) { comfyGateLog(`ComfyUI: esperando terminar os trabalhos de outro modelo (${g.key.split('|')[0]}) antes de carregar ${key.split('|')[0]} — evita trocar de modelo a cada cena`); told = true; }
+          await new Promise((res) => setTimeout(res, 2000));
+        }
+      } finally { g.waiters.splice(g.waiters.indexOf(me), 1); }
+      if (g.key && g.key !== key && g.active.size === 0) {
+        await this.freeMemory();
+        comfyGateLog(`ComfyUI: troca de modelo (${g.key.split('|')[0]} → ${key.split('|')[0]}) — memória liberada antes de carregar`);
+      }
+      g.key = key;
+    }
     const r = await fetch(this.url('/prompt'), {
       method: 'POST', headers: this.headers({ 'Content-Type': 'application/json' }),
       body: JSON.stringify({ prompt: workflow, client_id: this.clientId }),
@@ -104,8 +158,12 @@ export class ComfyClient {
       const details = j.node_errors && Object.keys(j.node_errors).length ? j.node_errors : (j.error ?? j);
       throw new Error(`ComfyUI /prompt HTTP ${r.status}: ${JSON.stringify(details).slice(0, 1200)}`);
     }
-    return String(j.prompt_id);
+    const id = String(j.prompt_id);
+    if (key) g.active.set(id, Date.now());
+    return id;
   }
+  /** fim de um trabalho (o waitFor chama): libera a vez do modelo */
+  release(promptId: string) { gateOf(this.server.url).active.delete(promptId); }
 
   /** Aguarda via polling de /history (+ WebSocket opcional só para progresso). */
   async waitFor(promptId: string, signal: AbortSignal, onProgress?: (pct: number) => void): Promise<Json> {
@@ -143,6 +201,7 @@ export class ComfyClient {
         await new Promise((res) => setTimeout(res, 1000));
       }
     } finally {
+      this.release(promptId);
       signal.removeEventListener('abort', onAbort);
       try { ws?.close(); } catch { /* ignore */ }
     }

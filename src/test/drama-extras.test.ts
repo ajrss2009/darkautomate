@@ -800,8 +800,24 @@ console.log('drama-extras tests: OK');
   const now = Date.parse('2026-12-17T15:00:00Z');
   assert.ok(g.guruStuck('2026-12-17T14:10:00Z', now), '50 min gerando = preso');
   assert.ok(!g.guruStuck('2026-12-17T14:40:00Z', now) && !g.guruStuck(undefined, now), '20 min ou sem data = ainda vale esperar');
-  for (const m of ['TypeError: Failed to fetch', 'Guru Studio: o vídeo não ficou pronto a tempo', 'Guru Studio recusou o pedido (429): Você já possui 1 solicitação em geração', 'Guru Studio: outra geração da conta não terminou em 30 min', 'tempo esgotado em Runtime.evaluate'])
+  for (const m of ['TypeError: Failed to fetch', 'Guru Studio: o vídeo não ficou pronto a tempo', 'Guru Studio recusou o pedido (429): Você já possui 1 solicitação em geração', 'Guru Studio: outra geração da conta não terminou em 30 min', 'tempo esgotado em Runtime.evaluate', 'Guru Studio: o pedido #920000608 não apareceu na lista da conta — o Guru não criou a geração'])
     assert.ok(g.guruAccountError(m), `erro da conta/rede repete o mesmo modelo: ${m}`);
   assert.ok(!g.guruAccountError('Guru Studio: a geração #1 falhou — conteúdo recusado'), 'falha do próprio modelo troca de modelo');
   console.log('ok   Guru Studio: espera a vez no mesmo modelo, pedido preso não segura a fila');
+}
+
+/* ComfyUI: fila por modelo (troca de modelo só quando os trabalhos do atual terminam; quem espera demais passa) */
+{
+  const cu = require('../main/comfyui') as typeof import('../main/comfyui');
+  const img = { '1': { class_type: 'UNETLoader', inputs: { unet_name: 'minimax_h3_image_pruned_int8_convrot.safetensors' } } };
+  const vid = { '1': { class_type: 'UNETLoader', inputs: { unet_name: 'minimax_h3_fl2va_pruned_int8_convrot.safetensors' } } };
+  const A = cu.modelFamily(img), B = cu.modelFamily(vid);
+  assert.ok(A && B && A !== B && cu.modelFamily({ '1': { class_type: 'SaveImage', inputs: {} } }) === '');
+  const now = 1e9;
+  assert.ok(cu.gateAdmits({ key: A, activeCount: 1, waiters: [] }, A, now), 'mesmo modelo entra junto');
+  assert.ok(!cu.gateAdmits({ key: A, activeCount: 1, waiters: [] }, B, now), 'outro modelo espera');
+  assert.ok(cu.gateAdmits({ key: A, activeCount: 0, waiters: [] }, B, now), 'livre: troca');
+  assert.ok(!cu.gateAdmits({ key: A, activeCount: 1, waiters: [{ key: B, since: now - 9 * 60_000 }] }, A, now), 'quem espera há muito passa na frente');
+  assert.ok(cu.gateAdmits({ key: A, activeCount: 0, waiters: [{ key: B, since: now - 9 * 60_000 }] }, B, now));
+  console.log('ok   ComfyUI: fila por modelo, sem trocar de modelo a cada cena');
 }
