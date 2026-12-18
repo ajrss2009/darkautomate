@@ -2394,7 +2394,8 @@ async function comfyH3ImageEdit(c: ExecContext, o: ExecutorOptions, frame: strin
   const srv = c.settings.comfyServers.find((x) => x.id === 'local') ?? c.settings.comfyServers[0];
   if (!srv || !fs.existsSync(wfPath)) return undefined;
   const client = new ComfyClient(srv);
-  if (!(await client.ping()).ok) return undefined;
+  /* ComfyUI reiniciando: espera até 10 min em vez de desistir */
+  for (let w = 0; !(await client.ping().catch(() => ({ ok: false }))).ok; w++) { if (w >= 60) return undefined; if (w === 0) c.log('MiniMax H3 Image: ComfyUI fora do ar — esperando voltar (até 10 min)…'); await new Promise<void>((r) => setTimeout(r, 10_000)); if (c.signal.aborted) throw new Error('cancelado'); }
   const side = fs.existsSync(wfPath.replace(/\.json$/, '.map.json')) ? JSON.parse(fs.readFileSync(wfPath.replace(/\.json$/, '.map.json'), 'utf8')) : {};
   const graph = applyVariables(JSON.parse(fs.readFileSync(wfPath, 'utf8')), { ...(side.vars ?? {}), seed, frame: await client.upload(frame), prompt }, side.mapping) as Record<string, { class_type: string; inputs: Record<string, unknown> }>;
   const enc = Object.entries(graph).find(([, n]) => n.class_type === 'MiniMaxH3ImageConditioning')?.[0];
@@ -2503,7 +2504,7 @@ async function remixStoryboardFrames(c: ExecContext, o: ExecutorOptions): Promis
     if (!orig) { c.log(`storyboard: sem o plano do original para o ${label}`); continue; }
     let kf: string | undefined;
     try { kf = await storyboardKeyframe(c, o, orig, refs, end ? 'last' : ''); }
-    catch (e) { if (c.signal.aborted) throw e; c.log(`storyboard: troca do elenco no ${label} falhou (${(e as Error).message.slice(0, 140)})`); }
+    catch (e) { if (c.signal.aborted) throw e; if (/fetch failed|ECONNREFUSED|ECONNRESET|H3 Image indispon/i.test((e as Error).message)) throw e; c.log(`storyboard: troca do elenco no ${label} falhou (${(e as Error).message.slice(0, 140)})`); }
     /* plano sem ninguém do elenco (fachada, objeto): o quadro do original só sem legendas/logo */
     /* rosto grande na abertura: sem quadros (o 1º quadro do original traria o ator original) */
     if (!kf && bigFaceScenes.has(`${c.project.id}/${sc.id}`)) {
@@ -2666,7 +2667,8 @@ async function storyboardKeyframe(c: ExecContext, o: ExecutorOptions, orig: stri
       }
       if (h3done) c.log(`storyboard do original: MiniMax H3 Image — ${x.p.name} no lugar de ${t}`);
     }
-    if (!h3done) c.log('storyboard do original: MiniMax H3 Image indisponível — segue pelo caminho antigo');
+    /* sem o H3 Image (ComfyUI fora/reiniciando) NÃO cai no Qwen/Wan2GP: a etapa falha e tenta de novo (aos 52: s012–s020 saíram pelo Qwen) */
+    if (!h3done && cast.some((_, i) => map[i])) throw new Error('MiniMax H3 Image indisponível (ComfyUI fora do ar?) — a troca do elenco espera o ComfyUI voltar');
   }
   for (const [i, x] of (h3done ? [] : cast).entries()) {
     const t = map[i];
