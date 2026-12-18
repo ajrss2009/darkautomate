@@ -22,7 +22,7 @@ import { runShowrunner, showrunnerKind } from './showrunner';
 import * as prov from './providers';
 import * as ff from './ffmpeg';
 import { clipDefectScore, judgeClipWith } from './vision';
-import { guruGenerate, guruHealth, guruSeconds, guruNote, guruPageModels, guruPlan, guruPrompt, guruVideoCandidates, guruWants, GURU_AUDIO_VIDEO, GURU_IMAGE_DEFAULT, GURU_MAX_PROMPT, GURU_MAX_REFS, GURU_MODELS, type GuruInputs, type GuruPageModel } from './guru';
+import { guruAccountError, guruGenerate, guruHealth, guruSeconds, guruNote, guruPageModels, guruPlan, guruPrompt, guruVideoCandidates, guruWants, GURU_AUDIO_VIDEO, GURU_IMAGE_DEFAULT, GURU_MAX_PROMPT, GURU_MAX_REFS, GURU_MODELS, type GuruInputs, type GuruPageModel } from './guru';
 import { graphFamily, injectModelLora, projectPeriod } from '../shared/period-style';
 import { CINE_LORA_STRENGTH, defaultCineLora, photoRealStyle } from '../shared/h3-loras';
 import { depthBlurClip, depthBlurSigma } from './depth-blur';
@@ -2754,6 +2754,7 @@ async function guruExec(c: ExecContext): Promise<ExecResult> {
     c.log(`Guru Studio: a cena vai com ${want === 'frames' ? (have.last ? '1º e último quadro' : '1º quadro') : want === 'elements' ? `${images.length} referência(s)` : 'só o texto'}`);
     if (order[0]?.id !== preferred) c.log(`Guru Studio: ${preferred} falhou seguidamente nas últimas cenas — começando por ${order[0]?.name ?? order[0]?.id}`);
     let lastErr: Error | undefined;
+    const accountRetries = new Map<string, number>();
     for (let i = 0; i < order.length; i++) {
       const m = order[i]!;
       const id = m.id;
@@ -2772,6 +2773,14 @@ async function guruExec(c: ExecContext): Promise<ExecResult> {
         lastErr = e as Error;
         /* login ou limite diário valem para todos os modelos: não adianta tentar outro */
         if (/não está logada|limite diário/i.test(lastErr.message)) break;
+        /* erro da conta ou da rede (vez da conta, "Failed to fetch", demora): o MESMO modelo de novo (até 2 vezes), sem marcá-lo
+           como ruim — trocar de modelo aqui fazia cenas saírem no PixVerse com outra cara */
+        if (guruAccountError(lastErr.message) && (accountRetries.get(id) ?? 0) < 2) {
+          accountRetries.set(id, (accountRetries.get(id) ?? 0) + 1);
+          c.log(`Guru Studio: ${m.name} — problema da conta/rede (${lastErr.message.slice(0, 120)}); tentando de novo no mesmo modelo em 1 min`);
+          await new Promise<void>((res, rej) => { const t = setTimeout(res, 60_000); c.signal.addEventListener('abort', () => { clearTimeout(t); rej(new Error('cancelado')); }, { once: true }); });
+          i--; continue;
+        }
         guruNote(id, false);
         const next = order[i + 1];
         c.log(`Guru Studio: ${m.name} falhou (${lastErr.message.slice(0, 160)})${next ? ` — tentando ${next.name} (${next.provider ?? 'Guru Studio'}, vídeo com áudio)` : ' — nenhum outro modelo com áudio disponível'}`);

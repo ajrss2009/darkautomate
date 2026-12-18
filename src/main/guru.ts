@@ -128,11 +128,15 @@ async function guruAutoLoginOnce(cdp: Cdp, session: string, log: (l: string) => 
   const where = () => evalIn<{ href: string; ready: string }>(cdp, session, '({ href: location.href, ready: document.readyState })', 10_000).catch(() => undefined);
   const point = (el: string) => evalIn<{ x: number; y: number } | null>(cdp, session, `(() => { const e = ${el}; if (!e) return null; e.scrollIntoView({ block: 'center' }); const r = e.getBoundingClientRect(); return r.width ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : null; })()`, 10_000).catch(() => null);
   const click = async (p: { x: number; y: number }) => { for (const type of ['mousePressed', 'mouseReleased']) await cdp.send('Input.dispatchMouseEvent', { type, x: p.x, y: p.y, button: 'left', clickCount: 1 }, session); };
-  const key = async (k: string, vk: number) => { for (const type of ['rawKeyDown', 'keyUp']) await cdp.send('Input.dispatchKeyEvent', { type, key: k, code: k, windowsVirtualKeyCode: vk }, session); };
+  const key = async (k: string, vk: number) => { for (const type of ['keyDown', 'keyUp']) await cdp.send('Input.dispatchKeyEvent', { type, key: k, code: k, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk }, session); };
   const EMAIL = `document.querySelector('#emailInput, input[name=email], form input[type=email]')`;
   const PASS = `document.querySelector('#senhaInput, input[name=senha], form input[type=password]')`;
-  /* só confere se os dois campos têm algo — o valor da senha nunca sai da página */
-  const filled = () => evalIn<boolean>(cdp, session, `(() => { const e = ${EMAIL}, p = ${PASS}; return !!(e && p && e.value.length > 0 && p.value.length > 0); })()`, 10_000).catch(() => false);
+  /* só confere se os dois campos têm algo — o valor da senha nunca sai da página. O Chrome preenche a senha guardada sem
+     mostrar o valor ao JS até um gesto: o campo marcado como :-webkit-autofill também conta como preenchido */
+  const filled = () => evalIn<boolean>(cdp, session, `(() => { const e = ${EMAIL}, p = ${PASS}; if (!e || !p) return false;
+    const auto = (x) => { try { return x.matches(':-webkit-autofill') || x.matches(':autofill'); } catch (err) { return false; } };
+    return (e.value.length > 0 || auto(e)) && (p.value.length > 0 || auto(p)); })()`, 10_000).catch(() => false);
+  const waitFilled = async (ms: number) => { for (let t = 0; t < ms; t += 400) { if (await filled()) return true; await sleep(400, signal); } return filled(); };
   try {
     log('Guru Studio: a conta está deslogada — entrando de novo com a senha guardada no navegador da conta');
     await cdp.send('Page.navigate', { url: GURU_LOGIN_URL }, session);
@@ -141,11 +145,14 @@ async function guruAutoLoginOnce(cdp: Cdp, session: string, log: (l: string) => 
       if (st?.ready === 'complete' && /hubguru/.test(st.href)) { if (!/\/login/.test(st.href)) return true; break; }
       await sleep(500, signal);
     }
-    await sleep(1500, signal);
-    const em = await point(EMAIL);
+    /* espera o formulário aparecer (a página monta os campos depois do carregamento) */
+    let em: { x: number; y: number } | null = null;
+    for (let i = 0; i < 25 && !em; i++) { em = await point(EMAIL); if (!em) await sleep(400, signal); }
     if (!em) { log('Guru Studio: a página de login não tem o campo de e-mail esperado — faça o login em Automações → "Abrir Guru Studio"'); return false; }
-    await click(em); await sleep(900, signal);
-    if (!(await filled())) { await key('ArrowDown', 40); await sleep(500, signal); await key('Enter', 13); await sleep(1500, signal); }
+    await click(em);
+    /* o preenchimento pode vir sozinho (uma senha guardada) ou pela lista de sugestões (seta para baixo + Enter) */
+    if (!(await waitFilled(2500))) { await key('ArrowDown', 40); await sleep(600, signal); await key('Enter', 13); }
+    if (!(await waitFilled(3000))) { const pw = await point(PASS); if (pw) { await click(pw); await waitFilled(2000); } }
     if (!(await filled())) { log('Guru Studio: o navegador da conta não tem a senha do HubGuru guardada — faça o login uma vez em Automações → "Abrir Guru Studio" e deixe o navegador salvar a senha'); return false; }
     const btn = await point(`(${PASS}?.form?.querySelector('[type=submit]') || [...document.querySelectorAll('button[type=submit]')].find((b) => /entrar/i.test(b.innerText || '')))`);
     if (!btn) { log('Guru Studio: botão "Entrar" não encontrado na página de login'); return false; }
@@ -167,6 +174,25 @@ async function guruAutoLoginOnce(cdp: Cdp, session: string, log: (l: string) => 
     log(`Guru Studio: login automático falhou: ${(e as Error).message}`);
     return false;
   }
+}
+
+/** um pedido "gerando" há mais que isso está preso no Guru (visto: PixVerse parado ~1 h até dar erro) */
+export const GURU_STUCK_MIN = 40;
+/** quanto esperar a vez da conta (um pedido por vez) antes de desistir desta tentativa */
+export const GURU_BUSY_WAIT_MS = 30 * 60_000;
+export function guruStuck(createdAt: string | undefined, now = Date.now()): boolean {
+  const t = createdAt ? Date.parse(createdAt) : NaN;
+  return Number.isFinite(t) && now - t > GURU_STUCK_MIN * 60_000;
+}
+/** recusa por já haver um pedido em geração na conta (429 / "já possui … em geração") */
+export function guruBusy(r: { ok: boolean; status: number; data: Record<string, unknown> }): boolean {
+  if (r.ok && r.data['success'] !== false) return false;
+  const msg = String(r.data['error'] ?? r.data['message'] ?? '');
+  return r.status === 429 && /em gera|já possui|limite atingido/i.test(msg) && !/di[aá]rio/i.test(msg);
+}
+/** erro da CONTA/rede (não do modelo): login, vez da conta, falha de rede, demora — repete o mesmo modelo em vez de trocar */
+export function guruAccountError(msg: string): boolean {
+  return /não está logada|já possui|em geração|outra geração da conta|failed to fetch|networkerror|load failed|não ficou pronto a tempo|conexão com o navegador/i.test(msg);
 }
 
 interface Sol { id: number; status: string; prompt?: string; resultado_url?: string; erro_mensagem?: string; created_at?: string }
@@ -356,8 +382,12 @@ export async function guruGenerate(job: GuruJob): Promise<string> {
     const t0 = Date.now();
     for (;;) {
       const list = await evalIn<Sol[]>(cdp, session, LIST);
-      if (!list.some((s) => s.status === 'gerando')) break;
-      if (Date.now() - t0 > 25 * 60_000) throw new Error('Guru Studio: outra geração da conta não terminou em 25 min');
+      const busy = list.filter((s) => s.status === 'gerando');
+      if (!busy.length) break;
+      /* pedido preso: "gerando" há mais que o limite (o Guru às vezes nunca termina) — não segura mais a fila; o envio decide */
+      const stuck = busy.every((s) => guruStuck(s.created_at));
+      if (stuck) { job.log(`Guru Studio: o pedido #${busy.map((s) => s.id).join(', #')} está "gerando" há mais de ${GURU_STUCK_MIN} min — considerado travado; seguindo com esta cena`); break; }
+      if (Date.now() - t0 > GURU_BUSY_WAIT_MS) throw new Error(`Guru Studio: outra geração da conta não terminou em ${Math.round(GURU_BUSY_WAIT_MS / 60_000)} min`);
       if (Date.now() - t0 < 2000) job.log('Guru Studio: já há uma geração em andamento na conta — aguardando terminar…');
       await sleep(10_000, job.signal);
     }
@@ -434,7 +464,14 @@ export async function guruGenerate(job: GuruJob): Promise<string> {
     cfg['aspect_ratio'] = aspect;
     if (!image) { cfg['duration'] = seconds; cfg['motion_has_audio'] = job.audio !== false; }
     if (built) job.log(`Guru Studio: pedido montado pela página (${String(cfg['studio_model_name'] ?? modelId)})`);
-    const sent = await evalIn<{ ok: boolean; status: number; data: Record<string, unknown> }>(cdp, session, `fetch('/api/solicitacoes', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: ${JSON.stringify(JSON.stringify(payload))} }).then(async (r) => ({ ok: r.ok, status: r.status, data: await r.json().catch(() => ({})) }))`);
+    const post = () => evalIn<{ ok: boolean; status: number; data: Record<string, unknown> }>(cdp, session, `fetch('/api/solicitacoes', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: ${JSON.stringify(JSON.stringify(payload))} }).then(async (r) => ({ ok: r.ok, status: r.status, data: await r.json().catch(() => ({})) }))`);
+    let sent = await post();
+    /* a conta já tem um pedido gerando (às vezes fora da lista): espera a vez e reenvia NO MESMO MODELO, em vez de trocar */
+    for (const t1 = Date.now(); guruBusy(sent) && Date.now() - t1 < GURU_BUSY_WAIT_MS;) {
+      job.log('Guru Studio: a conta já tem um pedido gerando — esperando a vez para enviar no mesmo modelo…');
+      await sleep(30_000, job.signal);
+      sent = await post();
+    }
     if (!sent.ok || sent.data['success'] === false) throw new Error(`Guru Studio recusou o pedido (${sent.status}): ${String(sent.data['error'] ?? sent.data['message'] ?? '').slice(0, 200)}`);
     const sentId = Number((sent.data['solicitacao'] as { id?: number } | undefined)?.id ?? sent.data['id']) || undefined;
     job.log(`Guru Studio: pedido enviado (${String(cfg['studio_model_name'] ?? job.spec?.name ?? m.name)}, ${aspect}${image ? '' : `, ${seconds} s`}, ${prompt.length} caracteres${sentId ? `, #${sentId}` : ''}) — gerando…`);

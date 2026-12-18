@@ -789,3 +789,19 @@ console.log('drama-extras tests: OK');
   assert.ok(!('scenes' in t) && !('attachments' in t));
   console.log('ok   💾 Template de um projeto da lista: mesmo formato do Novo projeto');
 }
+
+/* Guru Studio: conta ocupada espera no mesmo modelo, pedido preso não segura a fila, erro da conta não troca de modelo */
+{
+  const g = require('../main/guru') as typeof import('../main/guru');
+  const busy = { ok: false, status: 429, data: { error: '⚠️ Limite atingido! Você já possui 1 solicitação em geração (Byte • Seedance 2.5 no GURU STUDIO #365809).' } };
+  assert.ok(g.guruBusy(busy), '429 com pedido em geração = esperar a vez');
+  assert.ok(!g.guruBusy({ ok: false, status: 429, data: { error: 'Limite diário atingido' } }), 'limite diário não é vez da conta');
+  assert.ok(!g.guruBusy({ ok: true, status: 200, data: { success: true } }));
+  const now = Date.parse('2026-12-17T15:00:00Z');
+  assert.ok(g.guruStuck('2026-12-17T14:10:00Z', now), '50 min gerando = preso');
+  assert.ok(!g.guruStuck('2026-12-17T14:40:00Z', now) && !g.guruStuck(undefined, now), '20 min ou sem data = ainda vale esperar');
+  for (const m of ['TypeError: Failed to fetch', 'Guru Studio: o vídeo não ficou pronto a tempo', 'Guru Studio recusou o pedido (429): Você já possui 1 solicitação em geração', 'Guru Studio: outra geração da conta não terminou em 30 min'])
+    assert.ok(g.guruAccountError(m), `erro da conta/rede repete o mesmo modelo: ${m}`);
+  assert.ok(!g.guruAccountError('Guru Studio: a geração #1 falhou — conteúdo recusado'), 'falha do próprio modelo troca de modelo');
+  console.log('ok   Guru Studio: espera a vez no mesmo modelo, pedido preso não segura a fila');
+}
