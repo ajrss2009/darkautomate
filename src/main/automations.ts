@@ -46,15 +46,54 @@ export function closeFlowBrowser(id: string): boolean {
   return true;
 }
 /** Garante o navegador da conta aberto com a porta de automação; abre se preciso. */
-export async function ensureFlowBrowser(s: Settings, id: string, log: (l: string) => void): Promise<number> {
+export async function ensureFlowBrowser(s: Settings, id: string, log: (l: string) => void, opts: { headless?: boolean } = {}): Promise<number> {
   const port = portFor(id);
   const up = async () => { try { return (await fetch(`http://127.0.0.1:${port}/json/version`, { signal: AbortSignal.timeout(5000) })).ok; } catch { return false; } };
   if (await up()) return port;
   if (running.has(id)) throw new Error('o navegador da conta está aberto sem a porta de automação — feche-o e tente de novo');
-  log(`abrindo o navegador da conta ${id} para o Flow…`);
-  openBrowser(s, id, 'url', 'about:blank');
+  log(opts.headless ? `abrindo o navegador da conta ${id} sem janela (só aparece se precisar entrar na conta)…` : `abrindo o navegador da conta ${id} para o Flow…`);
+  openBrowser(s, id, 'url', 'about:blank', !!opts.headless);
   for (let i = 0; i < 30; i++) { await new Promise((r) => setTimeout(r, 500)); if (await up()) return port; }
   throw new Error('o navegador da conta não respondeu na porta de automação (se ele já estava aberto, feche e tente de novo)');
+}
+/** fecha o navegador da conta pelo próprio protocolo (grava cookies/sessão no perfil antes de sair) e espera a porta cair */
+async function closeGracefully(id: string): Promise<void> {
+  const port = portFor(id);
+  try {
+    const info = await (await fetch(`http://127.0.0.1:${port}/json/version`, { signal: AbortSignal.timeout(5000) })).json() as { webSocketDebuggerUrl?: string };
+    if (info.webSocketDebuggerUrl) {
+      const WS = (await import('ws')).default;
+      await new Promise<void>((res) => { const ws = new WS(info.webSocketDebuggerUrl!); const t = setTimeout(() => { try { ws.close(); } catch { /* */ } res(); }, 5000);
+        ws.on('open', () => ws.send(JSON.stringify({ id: 1, method: 'Browser.close' }))); ws.on('close', () => { clearTimeout(t); res(); }); ws.on('error', () => { clearTimeout(t); res(); }); });
+    }
+  } catch { /* já fechado */ }
+  for (let i = 0; i < 40 && (await isBrowserUp(id)); i++) await new Promise((r) => setTimeout(r, 500));
+  if (await isBrowserUp(id)) closeFlowBrowser(id);
+  for (let i = 0; i < 20 && running.has(id); i++) await new Promise((r) => setTimeout(r, 250));
+  running.delete(id); headlessIds.delete(id);
+}
+/**
+ * O navegador escondido precisa de alguém na tela (login): fecha o escondido, abre o MESMO perfil com janela em `url`,
+ * roda `fn(porta)` e, terminado, volta a esconder. Só mexe em navegador aberto escondido por este processo.
+ */
+const visibleRuns = new Map<string, Promise<unknown>>();
+export function withVisibleBrowser<T>(s: Settings, id: string, url: string, log: (l: string) => void, fn: (port: number) => Promise<T>): Promise<T> {
+  /* duas cenas pedindo login ao mesmo tempo esperam a MESMA janela */
+  const cur = visibleRuns.get(id); if (cur) return cur as Promise<T>;
+  const run = visibleOnce(s, id, url, log, fn).finally(() => visibleRuns.delete(id));
+  visibleRuns.set(id, run); return run;
+}
+async function visibleOnce<T>(s: Settings, id: string, url: string, log: (l: string) => void, fn: (port: number) => Promise<T>): Promise<T> {
+  log(`mostrando o navegador da conta ${id} para entrar na conta…`);
+  await closeGracefully(id);
+  openBrowser(s, id, 'url', url, false);
+  for (let i = 0; i < 30 && !(await isBrowserUp(id)); i++) await new Promise((r) => setTimeout(r, 500));
+  try { return await fn(portFor(id)); } finally {
+    await closeGracefully(id);
+    openBrowser(s, id, 'url', 'about:blank', true);
+    for (let i = 0; i < 30 && !(await isBrowserUp(id)); i++) await new Promise((r) => setTimeout(r, 500));
+    log(`navegador da conta ${id} escondido de novo`);
+  }
 }
 export const flowDebugDir = (s: Settings, id: string) => path.join(paths(s, id).dir, 'flow-debug');
 /** Projeto do Flow usado pela automação desta conta (reaproveitado nas próximas gerações). */
@@ -159,7 +198,19 @@ function setDownloadDir(profile: string, dir: string) {
   fs.writeFileSync(prefFile, JSON.stringify(prefs));
 }
 
-export function openBrowser(s: Settings, id: string, target: 'login' | 'flow' | 'guru' | 'social' | 'url', url?: string): { browser: string; url: string } {
+/** o Chrome sem janela se anuncia "HeadlessChrome": usa o agente do Chrome normal da mesma versão (pasta da versão ao lado do .exe) */
+function headlessUa(exe: string): string[] {
+  try {
+    const v = fs.readdirSync(path.dirname(exe)).filter((d) => /^\d+\.\d+\.\d+\.\d+(\.manifest)?$/.test(d)).sort((x, y) => Number(y.split('.')[0]) - Number(x.split('.')[0]))[0];
+    if (!v) return [];
+    return [`--user-agent=Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${v.split('.')[0]}.0.0.0 Safari/537.36`];
+  } catch { return []; }
+}
+/** contas cujo navegador ESTE processo abriu escondido (sem janela) */
+const headlessIds = new Set<string>();
+export const isHeadlessBrowser = (id: string) => headlessIds.has(id) && running.has(id);
+
+export function openBrowser(s: Settings, id: string, target: 'login' | 'flow' | 'guru' | 'social' | 'url', url?: string, headless = false): { browser: string; url: string } {
   const acc = config(s).accounts.find((x) => x.id === id);
   if (!acc) throw new Error('conta não encontrada');
   const b = detectBrowser(s);
@@ -174,11 +225,15 @@ export function openBrowser(s: Settings, id: string, target: 'login' | 'flow' | 
     `--remote-debugging-port=${portFor(id)}`, '--remote-debugging-address=127.0.0.1',
     /* tela travada / janela coberta: sem isto o Chrome para de desenhar a página (popovers do Flow não abrem, cliques não pegam) */
     '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', '--disable-background-timer-throttling', '--disable-features=CalculateNativeWinOcclusion',
-    ...(ext && fs.existsSync(ext) ? [`--load-extension=${ext}`] : []), ...(target === 'social' ? SOCIAL_LOGIN_URLS : [dest])];
+    ...(ext && fs.existsSync(ext) ? [`--load-extension=${ext}`] : []),
+    /* sem janela: não desenha nada na tela e gasta bem menos memória; a sessão (cookies, senhas) é a mesma do perfil */
+    ...(headless ? ['--headless=new', '--window-size=1600,1000', '--disable-gpu', ...headlessUa(b.path)] : []),
+    ...(target === 'social' ? SOCIAL_LOGIN_URLS : [dest])];
   const child = spawn(b.path, args, { detached: true, stdio: 'ignore', windowsHide: false });
   child.unref();
   if (!alreadyOpen) {
     running.set(id, child);
+    if (headless) headlessIds.add(id); else headlessIds.delete(id);
     child.on('exit', () => { if (running.get(id) === child) running.delete(id); });
   }
   acc.lastOpened = new Date().toISOString();

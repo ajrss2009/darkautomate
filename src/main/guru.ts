@@ -39,6 +39,8 @@ export interface GuruJob {
   /** ficha do modelo de reserva: durações aceitas e quantas referências leva (0 = só texto) */
   spec?: Pick<GuruPageModel, 'durations' | 'maxRefs' | 'name'>;
   dest: string;
+  /** navegador escondido: faz o login numa janela visível (o navegador reabre) — true = logou */
+  relogin?: () => Promise<boolean>;
   log: (l: string) => void;
   signal?: AbortSignal;
   timeoutMs?: number;
@@ -324,6 +326,24 @@ export async function guruPageModels(port: number): Promise<GuruPageModel[]> {
 }
 
 /** Gera um vídeo no Guru Studio e grava em job.dest. */
+/** login numa janela recém-aberta do navegador da conta (porta port): abre o Guru Studio numa aba e entra com a senha guardada */
+export async function guruLoginAt(port: number, log: (l: string) => void, signal?: AbortSignal): Promise<boolean> {
+  const cdp = await Cdp.connect(port);
+  try {
+    const { targetId } = await cdp.send('Target.createTarget', { url: GURU_URL }) as { targetId: string };
+    const session = (await cdp.send('Target.attachToTarget', { targetId, flatten: true }) as { sessionId: string }).sessionId;
+    for (let i = 0; i < 40; i++) {
+      const st = await evalIn<{ href: string; ready: string }>(cdp, session, '({ href: location.href, ready: document.readyState })', 10_000).catch(() => undefined);
+      if (st?.ready === 'complete' && /hubguru/.test(st.href)) break;
+      await sleep(500, signal);
+    }
+    const ok = await evalIn<{ success?: boolean }>(cdp, session, `fetch('/api/solicitacoes/daily-limits', { cache: 'no-store' }).then((r) => r.ok ? r.json() : { success: false })`, 20_000).catch(() => undefined);
+    if (ok?.success) return true;
+    return await guruAutoLogin(cdp, session, log, signal);
+  } finally { cdp.close(); }
+}
+let guruTabsInUse = 0;
+
 export async function guruGenerate(job: GuruJob): Promise<string> {
   const image = job.media === 'image';
   const m = GURU_MODELS[job.model ?? 'seedance-2-5'] ?? GURU_MODELS['seedance-2-5']!;
@@ -333,6 +353,7 @@ export async function guruGenerate(job: GuruJob): Promise<string> {
   const prompt = guruPrompt(job.prompt);
   const cdp = await Cdp.connect(job.port);
   let targetId = '';
+  guruTabsInUse++;
   try {
     /* aba do Guru Studio: reaproveita uma aberta; senão abre */
     const { targetInfos } = await cdp.send('Target.getTargets', {}) as { targetInfos: Array<{ targetId: string; type: string; url: string }> };
@@ -344,6 +365,11 @@ export async function guruGenerate(job: GuruJob): Promise<string> {
         const sid = (await cdp.send('Target.attachToTarget', { targetId: t.targetId, flatten: true }, undefined, 8000) as { sessionId: string }).sessionId;
         if ((await evalIn<number>(cdp, sid, '1', 6000)) === 1) { targetId = t.targetId; session = sid; break; }
       } catch { /* aba travada: tenta a próxima */ }
+    }
+    /* MEMÓRIA: abas do Guru que sobraram de tentativas anteriores (travadas, painel, duplicadas) são fechadas — chegaram a 10 */
+    for (const t of targetInfos.filter((x) => x.type === 'page' && /hubguru\.ferramentasguru\.com\//.test(x.url) && x.targetId !== targetId)) {
+      if (session && /guru-studio/.test(t.url) && guruTabsInUse > 1) continue; /* outra geração pode estar usando */
+      await cdp.send('Target.closeTarget', { targetId: t.targetId }, undefined, 5000).catch(() => undefined);
     }
     if (!session) {
       targetId = (await cdp.send('Target.createTarget', { url: GURU_URL }) as { targetId: string }).targetId;
@@ -359,6 +385,11 @@ export async function guruGenerate(job: GuruJob): Promise<string> {
     const limits = () => evalIn<Limits>(cdp, session, `fetch('/api/solicitacoes/daily-limits', { cache: 'no-store' }).then((r) => r.ok ? r.json() : { success: false })`);
     let lim = onLogin ? undefined : await limits().catch(() => undefined);
     /* deslogado: entra de novo sozinho com a senha que o navegador guardou; só desiste se não der */
+    if (!lim?.success && job.relogin) {
+      /* navegador sem janela: o login acontece numa janela visível; o navegador reabre, então esta tentativa recomeça */
+      if (!(await job.relogin())) throw new Error('a conta não está logada no Guru Studio: em Automações, use "Abrir Guru Studio" e faça o login');
+      throw new Error('Guru Studio: login feito — conexão com o navegador reaberta, repetindo o pedido');
+    }
     if (!lim?.success) {
       const NOT_LOGGED = 'a conta não está logada no Guru Studio: em Automações, use "Abrir Guru Studio" e faça o login';
       if (!(await guruAutoLogin(cdp, session, job.log, job.signal))) throw new Error(NOT_LOGGED);
@@ -522,6 +553,7 @@ export async function guruGenerate(job: GuruJob): Promise<string> {
     job.log(`Guru Studio: ${image ? 'imagem' : 'clipe'} #${mine.id} baixado (${(buf.length / 1e6).toFixed(1)} MB)`);
     return job.dest;
   } finally {
+    guruTabsInUse--;
     cdp.close();
   }
 }

@@ -22,7 +22,7 @@ import { runShowrunner, showrunnerKind } from './showrunner';
 import * as prov from './providers';
 import * as ff from './ffmpeg';
 import { clipDefectScore, judgeClipWith } from './vision';
-import { guruAccountError, guruGenerate, guruHealth, guruSeconds, guruNote, guruPageModels, guruPlan, guruPrompt, guruVideoCandidates, guruWants, GURU_AUDIO_VIDEO, GURU_IMAGE_DEFAULT, GURU_MAX_PROMPT, GURU_MAX_REFS, GURU_MODELS, type GuruInputs, type GuruPageModel } from './guru';
+import { guruAccountError, guruGenerate, guruLoginAt, guruHealth, guruSeconds, guruNote, guruPageModels, guruPlan, guruPrompt, guruVideoCandidates, guruWants, GURU_AUDIO_VIDEO, GURU_IMAGE_DEFAULT, GURU_MAX_PROMPT, GURU_MAX_REFS, GURU_MODELS, type GuruInputs, type GuruPageModel } from './guru';
 import { graphFamily, injectModelLora, projectPeriod } from '../shared/period-style';
 import { CINE_LORA_STRENGTH, defaultCineLora, photoRealStyle } from '../shared/h3-loras';
 import { depthBlurClip, depthBlurSigma } from './depth-blur';
@@ -44,7 +44,7 @@ import { getVideoType } from './presets';
 import { ensureWhisper } from './whisper-install';
 /** Chave do projeto do Flow: a história (referências geradas para ela levam flowKey). */
 const flowKeyOf = (p: { id: string; flowKey?: string }) => p.flowKey ?? p.id;
-import { accountPaths, agyEnvForProject, DEFAULT_FLOW_URL, ensureFlowBrowser, flowAccount, flowProjectOf, setFlowProject } from './automations';
+import { accountPaths, agyEnvForProject, DEFAULT_FLOW_URL, ensureFlowBrowser, isHeadlessBrowser, withVisibleBrowser, flowAccount, flowProjectOf, setFlowProject } from './automations';
 import { stepTimeoutSec } from './timeouts';
 import { flowGenerate } from './flow';
 import * as sfx from './sfx';
@@ -2782,9 +2782,10 @@ async function guruExec(c: ExecContext): Promise<ExecResult> {
       const prompt = guruPrompt(k === 'thumbnail' ? thumbnailPrompt(c) : visualPrompt(c));
       const imgs = c.scene ? charactersInScene(c.projectDir, c.scene, 4).map((ch) => characterPhoto(c.project, c.projectDir, ch.name) ?? portraitFile(c.projectDir, ch.name)).filter((f): f is string => !!f && fs.existsSync(f)) : [];
       saveScenePrompt(c, prompt, `Guru Studio ${b.model || GURU_IMAGE_DEFAULT}`);
-      const port = await ensureFlowBrowser(c.settings, acc.id, c.log);
+      const port = await ensureFlowBrowser(c.settings, acc.id, c.log, { headless: true });
+      const relogin = isHeadlessBrowser(acc.id) ? () => withVisibleBrowser(c.settings, acc.id, 'about:blank', c.log, (p) => guruLoginAt(p, c.log, c.signal)) : undefined;
       const dest = primaryFile(k, c);
-      await guruGenerate({ port, prompt, images: imgs, aspect: c.project.aspect ?? '16:9', media: 'image', modelId: b.model, dest, log: c.log, signal: c.signal });
+      await guruGenerate({ port, prompt, images: imgs, aspect: c.project.aspect ?? '16:9', media: 'image', modelId: b.model, dest, log: c.log, signal: c.signal, relogin });
       return { files: [dest] };
     }
     const scene = c.scene!;
@@ -2815,7 +2816,8 @@ async function guruExec(c: ExecContext): Promise<ExecResult> {
     const sent = guruPrompt(prompt);
     if (sent.length < prompt.replace(/\s+/g, ' ').trim().length) c.log(`Guru Studio: prompt de ${prompt.length} caracteres cortado em ${sent.length} (limite ${GURU_MAX_PROMPT})`);
     saveScenePrompt(c, sent, `Guru Studio ${GURU_MODELS[b.model ?? 'seedance-2-5']?.name ?? 'Seedance 2.5'}`);
-    const port = await ensureFlowBrowser(c.settings, acc.id, c.log);
+    const port = await ensureFlowBrowser(c.settings, acc.id, c.log, { headless: true });
+    const relogin = isHeadlessBrowser(acc.id) ? () => withVisibleBrowser(c.settings, acc.id, 'about:blank', c.log, (p) => guruLoginAt(p, c.log, c.signal)) : undefined;
     const dest = primaryFile('video', c);
     /* o modelo pedido falhou → os OUTROS modelos de vídeo com áudio/fala que a página oferece; todos falharam → o erro sobe
        e a etapa segue para a reserva (MiniMax H3 Taomate no ComfyUI) só nesta cena */
@@ -2841,7 +2843,7 @@ async function guruExec(c: ExecContext): Promise<ExecResult> {
         if (i > 0 || plan.mode !== want) c.log(`Guru Studio: ${m.name} — ${plan.why}`);
         const mapped = plan.mode === 'elements' && plan.refs.every((r, k) => r === images[k]);
         await guruGenerate({ port, prompt: mapped || !promptNoPics ? sent : guruPrompt(promptNoPics), images: plan.refs, frames: plan.first ? { first: plan.first, last: plan.last } : undefined, aspect: c.project.aspect ?? '16:9', seconds, model: b.model, modelId: id === preferred ? undefined : id,
-          spec: id === preferred ? undefined : { durations: m.durations, maxRefs: spec.maxRefs ?? 0, name: m.name }, dest, log: c.log, signal: c.signal });
+          spec: id === preferred ? undefined : { durations: m.durations, maxRefs: spec.maxRefs ?? 0, name: m.name }, dest, log: c.log, signal: c.signal, relogin });
         guruNote(id, true);
         if (id !== preferred) c.log(`Guru Studio: cena gerada com ${m.name} (${m.provider ?? 'Guru Studio'}) — o modelo pedido falhou`);
         return { files: [dest] };
