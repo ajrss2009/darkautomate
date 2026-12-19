@@ -22,7 +22,7 @@ import { runShowrunner, showrunnerKind } from './showrunner';
 import * as prov from './providers';
 import * as ff from './ffmpeg';
 import { clipDefectScore, judgeClipWith } from './vision';
-import { guruAccountError, guruProviderOutage, GURU_OUTAGE_TRIES, guruGenerate, guruLoginAt, guruHealth, guruSeconds, guruNote, guruPageModels, guruPlan, guruPrompt, guruVideoCandidates, guruWants, GURU_AUDIO_VIDEO, GURU_IMAGE_DEFAULT, GURU_MAX_PROMPT, GURU_MAX_REFS, GURU_MODELS, type GuruInputs, type GuruPageModel } from './guru';
+import { GURU_SLOTS, guruAccountError, guruProviderOutage, GURU_OUTAGE_TRIES, guruGenerate, guruLoginAt, guruHealth, guruSeconds, guruNote, guruPageModels, guruPlan, guruPrompt, guruVideoCandidates, guruWants, GURU_AUDIO_VIDEO, GURU_IMAGE_DEFAULT, GURU_MAX_PROMPT, GURU_MAX_REFS, GURU_MODELS, type GuruInputs, type GuruPageModel } from './guru';
 import { graphFamily, injectModelLora, projectPeriod } from '../shared/period-style';
 import { CINE_LORA_STRENGTH, defaultCineLora, photoRealStyle } from '../shared/h3-loras';
 import { depthBlurClip, depthBlurSigma } from './depth-blur';
@@ -2785,18 +2785,20 @@ export function cloneSwapPairs(script: string): Array<{ sai: string; entra?: str
   const ent = [...script.matchAll(/^ENTRA(?:\s*(\d+))?\s*:\s*(.+)$/gim)].map((m) => ({ n: Number(m[1] ?? 1), v: m[2]!.trim() }));
   return sai.sort((x, y) => x.n - y.n).map((s) => ({ sai: s.v, entra: ent.find((e) => e.n === s.n)?.v }));
 }
-const guruLocks = new Map<string, Promise<void>>();
+const guruLocks = new Map<string, { active: number; waiting: Array<() => void> }>();
 async function guruExec(c: ExecContext): Promise<ExecResult> {
   const b = c.binding as FlowBinding;
   const k = c.step.kind;
   if (k !== 'video' && k !== 'image' && k !== 'thumbnail') throw new Error(`o Guru Studio gera imagem ou vídeo (etapa "${k}" não suportada)`);
   if (k === 'video' && !c.scene) throw new Error('o Guru Studio gera o vídeo das cenas (etapa de vídeo)');
   const acc = flowAccount(c.settings, c.project.flowAccount || b.account);
-  const prev = guruLocks.get(acc.id) ?? Promise.resolve();
-  let release!: () => void;
-  const mine = new Promise<void>((r) => { release = r; });
-  guruLocks.set(acc.id, prev.then(() => mine));
-  await prev.catch(() => {});
+  /* vez na conta: GURU_SLOTS pedidos ao mesmo tempo (um gerando + um na fila do Guru) — antes uma corrente de um por vez */
+  const sem = guruLocks.get(acc.id) ?? { active: 0, waiting: [] as Array<() => void> };
+  guruLocks.set(acc.id, sem);
+  /* a vaga passa direto para quem espera (ninguém fura a fila) */
+  if (sem.active >= GURU_SLOTS) await new Promise<void>((r) => sem.waiting.push(r)); else sem.active++;
+  let freed = false;
+  const release = () => { if (freed) return; freed = true; const next = sem.waiting.shift(); if (next) next(); else sem.active--; };
   try {
     /* IMAGEM (cena ou thumbnail): o prompt visual da cena e os retratos de quem aparece, como no Google Flow */
     if (k !== 'video') {
