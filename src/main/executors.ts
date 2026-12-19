@@ -2842,8 +2842,9 @@ async function guruExec(c: ExecContext): Promise<ExecResult> {
         const plan = guruPlan(spec, have);
         if (i > 0 || plan.mode !== want) c.log(`Guru Studio: ${m.name} — ${plan.why}`);
         const mapped = plan.mode === 'elements' && plan.refs.every((r, k) => r === images[k]);
-        await guruGenerate({ port, prompt: mapped || !promptNoPics ? sent : guruPrompt(promptNoPics), images: plan.refs, frames: plan.first ? { first: plan.first, last: plan.last } : undefined, aspect: c.project.aspect ?? '16:9', seconds, model: b.model, modelId: id === preferred ? undefined : id,
-          spec: id === preferred ? undefined : { durations: m.durations, maxRefs: spec.maxRefs ?? 0, name: m.name }, dest, log: c.log, signal: c.signal, relogin });
+        await guruGenerate({ port, prompt: mapped || !promptNoPics ? sent : guruPrompt(promptNoPics), images: plan.refs, frames: plan.first ? { first: plan.first, last: plan.last } : undefined, aspect: c.project.aspect ?? '16:9', seconds, model: b.model, modelId: id === preferred && GURU_MODELS[b.model ?? 'seedance-2-5'] ? undefined : id,
+          /* modelo principal escolhido pelo id da página (ex.: akool-pixverse-v6): vai com a ficha dele, não a do Seedance */
+          spec: id === preferred && GURU_MODELS[b.model ?? 'seedance-2-5'] ? undefined : { durations: m.durations, maxRefs: spec.maxRefs ?? 0, name: m.name }, dest, log: c.log, signal: c.signal, relogin });
         guruNote(id, true);
         if (id !== preferred) c.log(`Guru Studio: cena gerada com ${m.name} (${m.provider ?? 'Guru Studio'}) — o modelo pedido falhou`);
         return { files: [dest] };
