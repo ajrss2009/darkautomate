@@ -1560,7 +1560,11 @@ const comfyExec = (o: ExecutorOptions): Executor => async (c) => {
     const bak = (f: string) => path.join(c.sceneDir!, '.takes', `best-${path.basename(f)}`);
     const seedNodes = Object.values(graph as Record<string, { inputs?: Record<string, unknown> }>).filter((n) => typeof n?.inputs?.['noise_seed'] === 'number' || typeof n?.inputs?.['seed'] === 'number');
     const seed0 = Number(vars['seed']) || 1;
-    for (let take = 2; take <= 3 && best.score < 0.8 && !c.signal.aborted; take++) {
+    /* FALA LONGA DEMAIS para o clipe (o fim sai cortado, mas a maior parte foi dita): outra semente não resolve — s004 do
+       "Aos 52": 63% → 66% → 66% em 3 tomadas de 7 min cada. Só refaz quando a fala saiu errada/muda/curta de verdade. */
+    const tooLong = (w: string) => /^fim da fala cortado/.test(w) && best.score >= 0.5;
+    if (best.score < 0.8 && tooLong(best.why)) c.log(`MiniMax H3: cena ${c.scene.id} — ${best.why}: a fala é longa para o clipe; nova tomada não resolve — mantida`);
+    for (let take = 2; take <= 3 && best.score < 0.8 && !tooLong(best.why) && !c.signal.aborted; take++) {
       c.log(`MiniMax H3: cena ${c.scene.id} — ${best.why || 'fala diferente do roteiro'} — nova tomada ${take}/3 (semente ${seed0 + take - 1})`);
       fs.mkdirSync(path.join(c.sceneDir, '.takes'), { recursive: true });
       for (const f of takeFiles) { try { if (fs.existsSync(f)) fs.copyFileSync(f, bak(f)); else fs.rmSync(bak(f), { force: true }); } catch { /* opcional */ } }
