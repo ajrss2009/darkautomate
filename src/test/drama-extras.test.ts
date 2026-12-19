@@ -800,7 +800,7 @@ console.log('drama-extras tests: OK');
   const now = Date.parse('2026-12-17T15:00:00Z');
   assert.ok(g.guruStuck('2026-12-17T14:10:00Z', now), '50 min gerando = preso');
   assert.ok(!g.guruStuck('2026-12-17T14:40:00Z', now) && !g.guruStuck(undefined, now), '20 min ou sem data = ainda vale esperar');
-  for (const m of ['TypeError: Failed to fetch', 'Guru Studio: o vídeo não ficou pronto a tempo', 'Guru Studio recusou o pedido (429): Você já possui 1 solicitação em geração', 'Guru Studio: outra geração da conta não terminou em 30 min', 'tempo esgotado em Runtime.evaluate', 'Guru Studio: o pedido #920000608 não apareceu na lista da conta — o Guru não criou a geração'])
+  for (const m of ['TypeError: Failed to fetch', 'Guru Studio: o vídeo não ficou pronto a tempo', 'Guru Studio recusou o pedido (429): Você já possui 1 solicitação em geração', 'Guru Studio: outra geração da conta não terminou em 30 min', 'tempo esgotado em Runtime.evaluate', 'Guru Studio: o pedido #920000608 não apareceu na lista da conta — o Guru não criou a geração', 'Guru Studio: a geração #381184 falhou — Upload de anexo ao CDN Byte falhou (HTTP 500): {"error":"Upload failed"}', 'Falha ao iniciar geração no Byte (429): Your render is still going'])
     assert.ok(g.guruAccountError(m), `erro da conta/rede repete o mesmo modelo: ${m}`);
   assert.ok(!g.guruAccountError('Guru Studio: a geração #1 falhou — conteúdo recusado'), 'falha do próprio modelo troca de modelo');
   console.log('ok   Guru Studio: espera a vez no mesmo modelo, pedido preso não segura a fila');

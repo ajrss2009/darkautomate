@@ -196,7 +196,7 @@ export function guruBusy(r: { ok: boolean; status: number; data: Record<string, 
 }
 /** erro da CONTA/rede (não do modelo): login, vez da conta, falha de rede, demora — repete o mesmo modelo em vez de trocar */
 export function guruAccountError(msg: string): boolean {
-  return /não está logada|já possui|em geração|outra geração da conta|failed to fetch|networkerror|load failed|não ficou pronto a tempo|não apareceu na lista|lista de pedidos da conta não respondeu|conexão com o navegador|tempo esgotado em|timeout|econnreset|socket hang up/i.test(msg);
+  return /não está logada|já possui|em geração|outra geração da conta|failed to fetch|networkerror|load failed|não ficou pronto a tempo|não apareceu na lista|lista de pedidos da conta não respondeu|cdn byte falhou|upload failed|render is still going|conexão com o navegador|tempo esgotado em|timeout|econnreset|socket hang up/i.test(msg);
 }
 
 interface Sol { id: number; status: string; prompt?: string; resultado_url?: string; erro_mensagem?: string; created_at?: string }
