@@ -1456,13 +1456,25 @@ const comfyExec = (o: ExecutorOptions): Executor => async (c) => {
     const piWf = resolveWorkflowPath(o.workflowsDir, c.settings, 'minimax-h3-pih3-fl2v.json');
     /* PADRÃO: Taomate FL2VA (LoRA Taomate de 3 passos, só o 1º quadro) — bem mais leve que a LoRA turbo de 8 passos, que
        numa placa de 12 GB ficava minutos em "Model Initializing" e estourava a memória. storyboardEngine: 'pi' ou 'lightx2v' volta aos antigos. */
-    const engine = String(sp0['storyboardEngine'] ?? 'taomate');
+    /* PADRÃO 'pih3': o mesmo grafo FL2VA da Taomate com a LoRA pi-H3 1.5 de 4 passos no lugar da Taomate de 3 — a Taomate
+       transformava lustres e luzes desfocadas em estrelas/flocos espalhados ('Aos 52': s008, s015–s026, s060…); o pi-H3 saiu limpo
+       (mesmo quadro, pedido e semente), ~1 min a mais por cena. Sem o arquivo do pi-H3 no servidor, volta à Taomate. */
+    const engine0 = String(sp0['storyboardEngine'] ?? 'pih3');
+    const PI_LORA = String(sp0['storyboardPiLora'] ?? 'pi_h3_1_5_4step_dwd_adapter_int8_convrot.safetensors');
+    const engine = engine0 === 'pih3' && !(await client.hasNode('LoraLoaderModelOnly', 'lora_name', PI_LORA)) ? 'taomate' : engine0;
     const taoWf = resolveWorkflowPath(o.workflowsDir, c.settings, 'minimax-h3-taomate-fl2va.json');
-    const useTao = engine === 'taomate' && fs.existsSync(taoWf);
+    const useTao = (engine === 'taomate' || engine === 'pih3') && fs.existsSync(taoWf);
     const usePi = !useTao && engine !== 'lightx2v' && fs.existsSync(piWf) && await client.hasNode('Load LakonLab Adapter', 'adapter_name', piAdapter);
     const flf = usePi ? piWf : resolveWorkflowPath(o.workflowsDir, c.settings, 'minimax-h3-flf.json');
     if (useTao) {
       const g3 = JSON.parse(fs.readFileSync(taoWf, 'utf8')) as Record<string, { class_type: string; inputs: Record<string, unknown> }>;
+      if (engine === 'pih3') {
+        for (const n of Object.values(g3)) {
+          if (n.class_type === 'LoraLoaderModelOnly' && /taomate/i.test(String(n.inputs['lora_name']))) n.inputs['lora_name'] = PI_LORA;
+          if (n.class_type === 'BasicScheduler') n.inputs['steps'] = 4;
+        }
+        c.log('storyboard: vídeo pelo MiniMax H3 com a LoRA pi-H3 (4 passos) — imagem limpa, sem os brilhos da Taomate');
+      }
       const w0 = Number(vars['width']) || 768, h0 = Number(vars['height']) || 1376;
       /* 1 MP, como o ResolutionSelector do workflow (16:9 → 1376×768) */
       const sc = Math.sqrt(1.048576e6 / (w0 * h0)), r32 = (n: number) => Math.max(256, Math.round((n * sc) / 32) * 32);
