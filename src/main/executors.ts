@@ -1648,8 +1648,13 @@ const comfyExec = (o: ExecutorOptions): Executor => async (c) => {
         frames.push(f);
       }
       const hq = await resolveHarness(c.settings, qaBind, c.project.route?.harnessFallback);
-      const ask = async (prompt: string, images: string[]) => (await runHarness(hq.cfg, { cwd: qaDir, prompt, model: hq.model, effort: (qaBind.effort ?? hq.cfg.effort) as never, signal: c.signal, timeoutSec: 600,
-        env: hq.id === 'antigravity' ? agyEnvForProject(c.settings, c.project) : undefined, images, tools: isHttpHarness(hq.cfg) ? undefined : { roots: [qaDir], allowShell: false } })).stdout;
+      const ask = async (prompt: string, images: string[]) => {
+        const r = await runHarness(hq.cfg, { cwd: qaDir, prompt, model: hq.model, effort: (qaBind.effort ?? hq.cfg.effort) as never, signal: c.signal, timeoutSec: 600,
+          env: hq.id === 'antigravity' ? agyEnvForProject(c.settings, c.project) : undefined, images, tools: isHttpHarness(hq.cfg) ? undefined : { roots: [qaDir], allowShell: false } });
+        /* sem resposta: diz o MOTIVO (cota do Antigravity esgotada aparecia só como "sem JSON" e nenhuma cena era revisada) */
+        if (!String(r.stdout ?? '').trim()) { const err = String((r as { stderr?: string }).stderr ?? '').split('\n').find((l) => l.trim()) ?? ''; if (err) c.log(`revisor: ${hq.id} não respondeu — ${err.slice(0, 200)}`); }
+        return r.stdout;
+      };
       c.log(`revisor: ${hq.id}${hq.model ? '/' + hq.model : ''} (harness do projeto)`);
       return judgeClipWith(ask, sheet, frames, cast, c.log, `${hq.id}${hq.model ? '/' + hq.model : ''}`, { extrasOk: (!!c.sceneDir && fs.existsSync(path.join(c.sceneDir, 'storyboard', 'keyframe.png'))) || crowdAsked(c.scene) });
     };
