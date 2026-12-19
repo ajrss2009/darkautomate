@@ -920,6 +920,8 @@ export function runHarness(
   const run = new Promise<HarnessRun>((resolve, reject) => {
     const { args, json: agyJson } = agyJsonArgs(cfg, injectEffort(cfg, buildArgs(cfg, cfg.promptVia === 'arg' ? argPrompt : '', opts.model, opts.effort), opts.effort));
     args.unshift(...dshModelArgs(cfg, opts.model).map((a) => shellCommand(a, viaShell)));
+    /* OpenCode: as imagens vão ANEXADAS (-f); sem isso o modelo saía procurando o arquivo e descrevia outra imagem qualquer */
+    if (/opencode/i.test(cfg.command) && opts.images?.length) for (const img of opts.images) if (fs.existsSync(img)) args.push('-f', shellCommand(img, viaShell));
     const child = spawn(shellCommand(cmd.command, viaShell), args, {
       cwd: opts.cwd, shell: viaShell, detached: !isWin, windowsHide: true,
       env: { ...process.env, ...cfg.env, ...opts.env, FORGE_SCENE_DIR: opts.cwd },
