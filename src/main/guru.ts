@@ -196,7 +196,7 @@ export function guruBusy(r: { ok: boolean; status: number; data: Record<string, 
 }
 /** erro da CONTA/rede (não do modelo): login, vez da conta, falha de rede, demora — repete o mesmo modelo em vez de trocar */
 export function guruAccountError(msg: string): boolean {
-  return /não está logada|já possui|em geração|outra geração da conta|failed to fetch|networkerror|load failed|não ficou pronto a tempo|não apareceu na lista|conexão com o navegador|tempo esgotado em|timeout|econnreset|socket hang up/i.test(msg);
+  return /não está logada|já possui|em geração|outra geração da conta|failed to fetch|networkerror|load failed|não ficou pronto a tempo|não apareceu na lista|lista de pedidos da conta não respondeu|conexão com o navegador|tempo esgotado em|timeout|econnreset|socket hang up/i.test(msg);
 }
 
 interface Sol { id: number; status: string; prompt?: string; resultado_url?: string; erro_mensagem?: string; created_at?: string }
@@ -406,7 +406,10 @@ export async function guruGenerate(job: GuruJob): Promise<string> {
     try {
       const pj = JSON.parse(fs.readFileSync(pend, 'utf8')) as { id?: number; at?: number };
       const fresh = pj.id && Date.now() - (pj.at ?? 0) < 48 * 3600_000;
-      const s0 = fresh ? (await evalIn<Sol[]>(cdp, session, LIST_LONG).catch(() => [] as Sol[])).find((x) => x.id === pj.id) : undefined;
+      /* a lista da conta fora do ar (o Guru deixa de responder /api/solicitacoes) NÃO pode apagar o pedido pago: espera e tenta depois */
+      const all = fresh ? await evalIn<Sol[]>(cdp, session, LIST_LONG, 60_000).catch(() => undefined) : [];
+      if (!all) throw new Error(`Guru Studio: a lista de pedidos da conta não respondeu (o Guru está lento) — o pedido #${pj.id} fica guardado para recuperar depois`);
+      const s0 = all.find((x) => x.id === pj.id);
       if (s0 && (s0.status === 'gerado' || s0.status === 'gerando')) {
         job.log(`Guru Studio: o pedido #${s0.id} desta cena (de uma tentativa anterior) ${s0.status === 'gerado' ? 'já está pronto' : 'ainda está gerando'} — recuperando em vez de pedir outro`);
         mine = s0;
@@ -418,7 +421,7 @@ export async function guruGenerate(job: GuruJob): Promise<string> {
         if (mine.status !== 'gerado' || !mine.resultado_url) { job.log(`Guru Studio: o pedido #${pj.id} não terminou (${mine.status}${mine.erro_mensagem ? ` — ${mine.erro_mensagem.slice(0, 120)}` : ''}) — pedindo de novo`); mine = undefined; }
       }
       if (!mine) fs.rmSync(pend, { force: true });
-    } catch { /* sem pedido pendente */ }
+    } catch (e) { if (/lista de pedidos da conta/.test((e as Error).message)) throw e; /* sem pedido pendente */ }
 
     if (!mine) {
     /* a página só aceita um pedido em geração por vez: espera o anterior terminar */
