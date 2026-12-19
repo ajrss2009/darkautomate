@@ -22,7 +22,7 @@ import { runShowrunner, showrunnerKind } from './showrunner';
 import * as prov from './providers';
 import * as ff from './ffmpeg';
 import { clipDefectScore, judgeClipWith } from './vision';
-import { guruAccountError, guruGenerate, guruLoginAt, guruHealth, guruSeconds, guruNote, guruPageModels, guruPlan, guruPrompt, guruVideoCandidates, guruWants, GURU_AUDIO_VIDEO, GURU_IMAGE_DEFAULT, GURU_MAX_PROMPT, GURU_MAX_REFS, GURU_MODELS, type GuruInputs, type GuruPageModel } from './guru';
+import { guruAccountError, guruProviderOutage, GURU_OUTAGE_TRIES, guruGenerate, guruLoginAt, guruHealth, guruSeconds, guruNote, guruPageModels, guruPlan, guruPrompt, guruVideoCandidates, guruWants, GURU_AUDIO_VIDEO, GURU_IMAGE_DEFAULT, GURU_MAX_PROMPT, GURU_MAX_REFS, GURU_MODELS, type GuruInputs, type GuruPageModel } from './guru';
 import { graphFamily, injectModelLora, projectPeriod } from '../shared/period-style';
 import { CINE_LORA_STRENGTH, defaultCineLora, photoRealStyle } from '../shared/h3-loras';
 import { depthBlurClip, depthBlurSigma } from './depth-blur';
@@ -2854,10 +2854,14 @@ async function guruExec(c: ExecContext): Promise<ExecResult> {
         if (/não está logada|limite diário/i.test(lastErr.message)) break;
         /* erro da conta ou da rede (vez da conta, "Failed to fetch", demora): o MESMO modelo de novo (até 2 vezes), sem marcá-lo
            como ruim — trocar de modelo aqui fazia cenas saírem no PixVerse com outra cara */
-        if (guruAccountError(lastErr.message) && (accountRetries.get(id) ?? 0) < 2) {
+        /* FORA DO AR no provedor (o Byte recusa o upload das referências, 'render is still going'): é o serviço do modelo, não a
+           cena — espera o modelo pedido voltar (até ~2 h, de 5 em 5 min) em vez de cair no PixVerse com outra cara (parte 1, s19/s20) */
+        const outage = id === preferred && guruProviderOutage(lastErr.message);
+        if (guruAccountError(lastErr.message) && (accountRetries.get(id) ?? 0) < (outage ? GURU_OUTAGE_TRIES : 2)) {
           accountRetries.set(id, (accountRetries.get(id) ?? 0) + 1);
-          c.log(`Guru Studio: ${m.name} — problema da conta/rede (${lastErr.message.slice(0, 120)}); tentando de novo no mesmo modelo em 1 min`);
-          await new Promise<void>((res, rej) => { const t = setTimeout(res, 60_000); c.signal.addEventListener('abort', () => { clearTimeout(t); rej(new Error('cancelado')); }, { once: true }); });
+          const waitMs = outage && (accountRetries.get(id) ?? 0) > 2 ? 5 * 60_000 : 60_000;
+          c.log(`Guru Studio: ${m.name} — ${outage ? 'o serviço do modelo está falhando' : 'problema da conta/rede'} (${lastErr.message.slice(0, 120)}); tentando de novo no mesmo modelo em ${waitMs / 60_000} min${outage ? ` (${accountRetries.get(id)}/${GURU_OUTAGE_TRIES})` : ''}`);
+          await new Promise<void>((res, rej) => { const t = setTimeout(res, waitMs); c.signal.addEventListener('abort', () => { clearTimeout(t); rej(new Error('cancelado')); }, { once: true }); });
           i--; continue;
         }
         guruNote(id, false);

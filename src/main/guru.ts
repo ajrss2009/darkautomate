@@ -194,6 +194,9 @@ export function guruBusy(r: { ok: boolean; status: number; data: Record<string, 
   const msg = String(r.data['error'] ?? r.data['message'] ?? '');
   return r.status === 429 && /em gera|já possui|limite atingido/i.test(msg) && !/di[aá]rio/i.test(msg);
 }
+/** o SERVIÇO do modelo fora do ar (não a cena): espera o modelo voltar em vez de trocar */
+export const GURU_OUTAGE_TRIES = 26;
+export function guruProviderOutage(msg: string): boolean { return /cdn byte falhou|upload failed|render is still going/i.test(msg); }
 /** erro da CONTA/rede (não do modelo): login, vez da conta, falha de rede, demora — repete o mesmo modelo em vez de trocar */
 export function guruAccountError(msg: string): boolean {
   return /não está logada|já possui|em geração|outra geração da conta|failed to fetch|networkerror|load failed|não ficou pronto a tempo|não apareceu na lista|lista de pedidos da conta não respondeu|cdn byte falhou|upload failed|render is still going|conexão com o navegador|tempo esgotado em|timeout|econnreset|socket hang up/i.test(msg);

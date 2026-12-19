@@ -821,3 +821,9 @@ console.log('drama-extras tests: OK');
   assert.ok(cu.gateAdmits({ key: A, activeCount: 0, waiters: [{ key: B, since: now - 9 * 60_000 }] }, B, now));
   console.log('ok   ComfyUI: fila por modelo, sem trocar de modelo a cada cena');
 }
+
+{
+  const g = require('../main/guru') as typeof import('../main/guru');
+  assert.ok(g.guruProviderOutage('Upload de anexo ao CDN Byte falhou (HTTP 500): {"error":"Upload failed"}') && g.guruProviderOutage('Your render is still going') && !g.guruProviderOutage('limite diário'));
+  console.log('ok   Guru: serviço do modelo fora do ar espera o mesmo modelo');
+}
