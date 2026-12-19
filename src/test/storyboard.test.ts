@@ -86,3 +86,12 @@ async function main() {
 }
 
 main().catch((e) => { console.error(e); process.exit(1); });
+
+/* imagem limpa: a frase entra antes da trilha sonora, uma vez só */
+{
+  const sr = require('../main/story-refs') as typeof import('../main/story-refs');
+  const p = sr.cleanFrameClause('integrated_multimodal_description: [Shot 1] x. overall_soundscape: room tone. non_diegetic_music: N/A');
+  assert.ok(p.indexOf(sr.CLEAN_FRAME) > 0 && p.indexOf(sr.CLEAN_FRAME) < p.indexOf('overall_soundscape:'));
+  assert.strictEqual(sr.cleanFrameClause(p), p);
+  console.log('ok   storyboard: vídeo a partir do quadro-chave pede imagem limpa (sem brilhos/partículas)');
+}

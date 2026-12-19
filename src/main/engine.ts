@@ -94,18 +94,23 @@ export function semaphore(n: number) {
  * Fila única por servidor de modelo local (Ollama, llama.cpp, LM Studio em localhost), compartilhada por todos os
  * projetos do lote: o servidor atende um pedido por vez na mesma GPU, e o tempo esperando na fila não conta no timeout.
  */
-const localModelQueues = new Map<string, { busy: boolean; waiting: Array<() => void> }>();
+const localModelQueues = new Map<string, { busy: boolean; waiting: Array<() => void>; active?: number }>();
 export function localModelKey(command: string): string | undefined {
   try {
     const u = new URL(command.trim());
     return /^(localhost|127\.0\.0\.1|\[::1\]|0\.0\.0\.0)$/i.test(u.hostname) ? `${u.hostname}:${u.port}` : undefined;
   } catch { return undefined; }
 }
+/** pedidos simultâneos por conta do Guru Studio (um gerando + um na fila do Guru) */
+export const GURU_ACCOUNT_SLOTS = 2;
 export async function acquireLocalModel(key: string, signal: AbortSignal, onWait: () => void): Promise<() => void> {
   let q = localModelQueues.get(key);
-  if (!q) localModelQueues.set(key, q = { busy: false, waiting: [] });
+  if (!q) localModelQueues.set(key, q = { busy: false, waiting: [], active: 0 });
   const queue = q;
-  if (queue.busy) {
+  /* conta do Guru Studio: 2 pedidos ao mesmo tempo (um gerando e um na fila do próprio Guru); modelo local: 1 */
+  const cap = key.startsWith('guru:') ? GURU_ACCOUNT_SLOTS : 1;
+  queue.active ??= queue.busy ? 1 : 0;
+  if (queue.active >= cap) {
     onWait();
     await new Promise<void>((resolve, reject) => {
       const go = () => { signal.removeEventListener('abort', stop); resolve(); };
@@ -114,12 +119,13 @@ export async function acquireLocalModel(key: string, signal: AbortSignal, onWait
       signal.addEventListener('abort', stop, { once: true });
     });
   }
-  queue.busy = true;
+  queue.active = (queue.active ?? 0) + 1; queue.busy = true;
   let released = false;
   return () => {
     if (released) return; released = true;
+    queue.active = Math.max(0, (queue.active ?? 1) - 1);
     const next = queue.waiting.shift();
-    if (next) next(); else queue.busy = false;
+    if (next) next(); else queue.busy = queue.active > 0;
   };
 }
 
@@ -1105,7 +1111,7 @@ export async function runRoute(opts: RunOptions): Promise<{ ok: boolean; error?:
           let release: (() => void) | undefined;
           if (localKey) {
             try {
-              release = await acquireLocalModel(localKey, signal, () => emit({ t: 'log', stepId: step.id, sceneId, line: `[${label}] ${localKey!.startsWith('guru:') ? 'na fila da conta do Guru Studio (uma geração por vez)' : 'na fila do modelo local (outro pedido em andamento)'} — a espera não conta no tempo máximo` }));
+              release = await acquireLocalModel(localKey, signal, () => emit({ t: 'log', stepId: step.id, sceneId, line: `[${label}] ${localKey!.startsWith('guru:') ? `na fila da conta do Guru Studio (${GURU_ACCOUNT_SLOTS} pedidos por vez)` : 'na fila do modelo local (outro pedido em andamento)'} — a espera não conta no tempo máximo` }));
             } catch { return { ok: false, reason: 'cancelado' }; }
           }
           const ac = new AbortController();

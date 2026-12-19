@@ -180,6 +180,8 @@ async function guruAutoLoginOnce(cdp: Cdp, session: string, log: (l: string) => 
 
 /** um pedido "gerando" há mais que isso está preso no Guru (visto: PixVerse parado ~1 h até dar erro) */
 export const GURU_STUCK_MIN = 40;
+/** pedidos simultâneos que a conta aceita (um gerando + um na fila) */
+export const GURU_SLOTS = 2;
 /** quanto esperar a vez da conta (um pedido por vez) antes de desistir desta tentativa */
 export const GURU_BUSY_WAIT_MS = 30 * 60_000;
 /** pedido aceito que não aparece na lista da conta depois disso (e sem nada gerando) = perdido */
@@ -431,11 +433,9 @@ export async function guruGenerate(job: GuruJob): Promise<string> {
     const t0 = Date.now();
     for (;;) {
       const list = await evalIn<Sol[]>(cdp, session, LIST);
-      const busy = list.filter((s) => s.status === 'gerando');
-      if (!busy.length) break;
-      /* pedido preso: "gerando" há mais que o limite (o Guru às vezes nunca termina) — não segura mais a fila; o envio decide */
-      const stuck = busy.every((s) => guruStuck(s.created_at));
-      if (stuck) { job.log(`Guru Studio: o pedido #${busy.map((s) => s.id).join(', #')} está "gerando" há mais de ${GURU_STUCK_MIN} min — considerado travado; seguindo com esta cena`); break; }
+      /* a conta aceita GURU_SLOTS pedidos ao mesmo tempo (um gerando e um na fila do Guru); os travados não contam */
+      const busy = list.filter((s) => s.status === 'gerando' && !guruStuck(s.created_at));
+      if (busy.length < GURU_SLOTS) break;
       if (Date.now() - t0 > GURU_BUSY_WAIT_MS) throw new Error(`Guru Studio: outra geração da conta não terminou em ${Math.round(GURU_BUSY_WAIT_MS / 60_000)} min`);
       if (Date.now() - t0 < 2000) job.log('Guru Studio: já há uma geração em andamento na conta — aguardando terminar…');
       await sleep(10_000, job.signal);

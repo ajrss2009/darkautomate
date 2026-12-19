@@ -72,7 +72,7 @@ import { editParamsFromRef, ensureCutTimes } from './references';
 import { REMIX_SINGLE_PASS_MAX, linesIn, remixBlocks, remixPace, remixTargets, remixWords, targetFrames, targetsText } from './remix-long';
 import { analysisMdPath, analysisPrompt, measureReference, measuresText, readAnalysis } from './remix-analysis';
 import { buildRef2vPrompt, distantShot, closeShotsForBody, shotAddressees, type H3Shot } from './h3-ref2v';
-import { originalShotFrame } from './story-refs';
+import { originalShotFrame, cleanFrameClause } from './story-refs';
 import { castInShots, cloneCharacterRef, libraryRefsTool, nameTheBody, projectSeed, ref2vPictures, sceneSettingText, speechScore, storyStyle, voiceRefFile } from './story-refs';
 import { singleViewOf } from './sheet-crop';
 import * as libChars from './characters';
@@ -1472,7 +1472,7 @@ const comfyExec = (o: ExecutorOptions): Executor => async (c) => {
       const prompt0 = buildRef2vPrompt({ durationSec: Number(vars['seconds']) || c.scene.durationSec || 5, style: style0,
         setting: undefined, shots: scrubOldSet((originalContinuous(c) ? continuousShots(c.scene.shots ?? []) : c.scene.shots ?? []).map((x) => ({ ...x, action: stripWardrobe(x.action ?? '') }))),
         soundscape: c.scene.soundscape, music: 'N/A', language: c.project.language, pictures: [] } as never);
-      const prompt = prompt0.replace('integrated_multimodal_description:', 'integrated_multimodal_description: The video starts exactly on the given first frame: the same framing, camera angle, distance, character positions and set; every character keeps exactly the look it has in that frame. Nothing new appears on any character during the clip.');
+      const prompt = cleanFrameClause(prompt0).replace('integrated_multimodal_description:', 'integrated_multimodal_description: The video starts exactly on the given first frame: the same framing, camera angle, distance, character positions and set; every character keeps exactly the look it has in that frame. Nothing new appears on any character during the clip.');
       const fill: Record<string, unknown> = { '{{first_frame}}': await client.upload(sbKeyframe), '{{seconds}}': Number(vars['seconds']) || c.scene.durationSec || 5,
         '{{seed}}': Number(vars['seed']) || 1, '{{width}}': W, '{{height}}': H };
       for (const n of Object.values(g3)) for (const [k, v] of Object.entries(n.inputs ?? {})) {
@@ -1517,7 +1517,7 @@ const comfyExec = (o: ExecutorOptions): Executor => async (c) => {
         /* o quadro-chave JÁ é a sala: nenhuma sala em texto (a antiga fazia voltar ao original; a nova, com detalhes que o quadro não mostra, fazia o fundo trocar no meio) */
         setting: undefined, shots: scrubOldSet((originalContinuous(c) ? continuousShots(c.scene.shots ?? []) : c.scene.shots ?? []).map((x) => ({ ...x, action: stripWardrobe(x.action ?? '') }))),
         soundscape: c.scene.soundscape, music: 'N/A', language: c.project.language, pictures: [] } as never);
-      const prompt = prompt0.replace('integrated_multimodal_description:', 'integrated_multimodal_description: The video starts exactly on the given first frame: the same framing, camera angle, distance, character positions and set; every character keeps exactly the look it has in that frame. Nothing new appears on any character during the clip: no muzzle, mask, helmet, armor piece, jewelry or object that is not already visible in the first frame (ignore such items in the descriptions below if the frame does not show them). The background, room, walls, window, furniture and decor stay exactly as in that frame for the whole video, unchanged (ignore any other set description). No captions, subtitles, watermarks, logos or written text anywhere.');
+      const prompt = cleanFrameClause(prompt0).replace('integrated_multimodal_description:', 'integrated_multimodal_description: The video starts exactly on the given first frame: the same framing, camera angle, distance, character positions and set; every character keeps exactly the look it has in that frame. Nothing new appears on any character during the clip: no muzzle, mask, helmet, armor piece, jewelry or object that is not already visible in the first frame (ignore such items in the descriptions below if the frame does not show them). The background, room, walls, window, furniture and decor stay exactly as in that frame for the whole video, unchanged (ignore any other set description). No captions, subtitles, watermarks, logos or written text anywhere.');
       g2['7']!.inputs['image'] = await client.upload(sbKeyframe);
       if (useLast) { g2['8']!.inputs['image'] = await client.upload(lastOwn); Object.assign(g2['23']!.inputs, { width: W, height: H }); }
       g2['10']!.inputs['value'] = Number(vars['seconds']) || c.scene.durationSec || 5;
@@ -2878,7 +2878,7 @@ async function guruExec(c: ExecContext): Promise<ExecResult> {
            como ruim — trocar de modelo aqui fazia cenas saírem no PixVerse com outra cara */
         /* FORA DO AR no provedor (o Byte recusa o upload das referências, 'render is still going'): é o serviço do modelo, não a
            cena — espera o modelo pedido voltar (até ~2 h, de 5 em 5 min) em vez de cair no PixVerse com outra cara (parte 1, s19/s20) */
-        const outage = id === preferred && guruProviderOutage(lastErr.message);
+        const outage = id === preferred && guruProviderOutage(lastErr.message) && (b as { waitOutage?: boolean }).waitOutage !== false; /* waitOutage: false = cai logo no próximo modelo (rodando sem ninguém olhando) */
         if (guruAccountError(lastErr.message) && (accountRetries.get(id) ?? 0) < (outage ? GURU_OUTAGE_TRIES : 2)) {
           accountRetries.set(id, (accountRetries.get(id) ?? 0) + 1);
           const waitMs = outage && (accountRetries.get(id) ?? 0) > 2 ? 5 * 60_000 : 60_000;

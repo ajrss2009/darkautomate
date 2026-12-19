@@ -944,3 +944,12 @@ async function faceSheetRefs(c: ExecContext, executors: Partial<Record<Binding['
   if (made) c.log(`rosto em close + corpo 3/4: ${made} imagem(ns) nova(s)`);
   return files;
 }
+
+/** IMAGEM LIMPA no vídeo a partir do quadro-chave: o Taomate de 3 passos transformava o brilho de lustres de cristal e luzes
+ *  desfocadas em estrelas/flocos espalhados ("Aos 52", s008 — duas sementes, as duas com brilhos). Entra antes da trilha sonora. Função pura. */
+export const CLEAN_FRAME = 'Clean, steady image for the whole clip: no sparkles, glitter, twinkling stars, snow, confetti, floating particles, dust or light orbs anywhere; crystal chandeliers, lamps and out-of-focus lights stay as steady soft lights.';
+export function cleanFrameClause(prompt: string): string {
+  if (prompt.includes(CLEAN_FRAME)) return prompt;
+  const i = prompt.indexOf('overall_soundscape:');
+  return i > 0 ? prompt.slice(0, i) + CLEAN_FRAME + ' ' + prompt.slice(i) : prompt + ' ' + CLEAN_FRAME;
+}
