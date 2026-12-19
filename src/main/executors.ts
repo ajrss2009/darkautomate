@@ -1480,6 +1480,18 @@ const comfyExec = (o: ExecutorOptions): Executor => async (c) => {
         if (v in fill) n.inputs[k] = fill[v];
         else if (v.includes('{{prompt}}')) n.inputs[k] = prompt;
       }
+      /* CORTE NA CENA: o 1º quadro mostra só parte do elenco (close da CAMILA) e o 2º plano abre em quem não aparece nele —
+         sem âncora o modelo INVENTAVA a Vera e o Henrique ("Aos 52", s004). Com corte, o vídeo também TERMINA no último quadro
+         do storyboard (já com o elenco certo no lugar). storyboardLastFrame: false desliga. */
+      const lastTao = c.scene.lastFrame ? (path.isAbsolute(c.scene.lastFrame) ? c.scene.lastFrame : path.join(c.projectDir, c.scene.lastFrame)) : '';
+      const cutScene = (c.scene.shots ?? []).length > 1 && !originalContinuous(c);
+      const i2vNode = Object.entries(g3).find(([, n]) => n.class_type === 'MiniMaxH3ImageToVideo');
+      if (cutScene && lastTao && fs.existsSync(lastTao) && i2vNode && sp0['storyboardLastFrame'] !== false) {
+        g3['900'] = { class_type: 'LoadImage', inputs: { image: await client.upload(lastTao) } };
+        g3['901'] = { class_type: 'ImageScale', inputs: { image: ['900', 0], upscale_method: 'lanczos', width: W, height: H, crop: 'center' } };
+        i2vNode[1].inputs['last_frame'] = ['901', 0];
+        c.log('storyboard: cena com corte — o vídeo termina no último quadro do storyboard (elenco certo no plano seguinte)');
+      }
       for (const k of Object.keys(graph as object)) delete (graph as Record<string, unknown>)[k];
       Object.assign(graph as object, g3);
       outputNode = String(JSON.parse(fs.readFileSync(taoWf.replace(/\.json$/, '.map.json'), 'utf8') || '{}').outputNode ?? '5');
