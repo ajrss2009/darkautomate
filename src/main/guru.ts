@@ -199,11 +199,11 @@ export const GURU_OUTAGE_TRIES = 26;
 export function guruProviderOutage(msg: string): boolean { return /cdn byte falhou|upload failed|render is still going/i.test(msg); }
 /** erro da CONTA/rede (não do modelo): login, vez da conta, falha de rede, demora — repete o mesmo modelo em vez de trocar */
 export function guruAccountError(msg: string): boolean {
-  return /não está logada|já possui|em geração|outra geração da conta|failed to fetch|networkerror|load failed|não ficou pronto a tempo|não apareceu na lista|lista de pedidos da conta não respondeu|cdn byte falhou|upload failed|render is still going|conexão com o navegador|tempo esgotado em|timeout|econnreset|socket hang up/i.test(msg);
+  return /não está logada|já possui|em geração|outra geração da conta|failed to fetch|networkerror|load failed|não ficou pronto a tempo|não apareceu na lista|lista de pedidos da conta não respondeu|lista indisponível|cdn byte falhou|upload failed|render is still going|conexão com o navegador|tempo esgotado em|timeout|econnreset|socket hang up/i.test(msg);
 }
 
 interface Sol { id: number; status: string; prompt?: string; resultado_url?: string; erro_mensagem?: string; created_at?: string }
-const LIST = `fetch('/api/solicitacoes?limit=30', { cache: 'no-store' }).then((r) => r.json()).then((j) => (j.solicitacoes || []).map((s) => ({ id: s.id, status: s.status, prompt: String(s.prompt || '').slice(0, 200), resultado_url: s.resultado_url, erro_mensagem: s.erro_mensagem, created_at: s.created_at })))`;
+const LIST = `fetch('/api/solicitacoes?limit=30', { cache: 'no-store' }).then((r) => r.json()).then((j) => { if (!Array.isArray(j.solicitacoes)) throw new Error('lista indisponível (conta deslogada?)'); return j.solicitacoes; }).then((l) => l.map((s) => ({ id: s.id, status: s.status, prompt: String(s.prompt || '').slice(0, 200), resultado_url: s.resultado_url, erro_mensagem: s.erro_mensagem, created_at: s.created_at })))`;
 
 const LIST_LONG = LIST.replace('limit=30', 'limit=100');
 /** pedido já enviado e pago que ainda não foi baixado (tempo estourado, app fechado): fica ao lado do destino e é recuperado no próximo pedido da cena */
