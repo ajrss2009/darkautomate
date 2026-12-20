@@ -3,7 +3,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import type { Project, Wan2gpConfig } from '../shared/types';
 import { SHOWRUNNER_DIRECTORS } from '../shared/types';
-import { wan2gpLanguage } from './wan2gp';
+import { wan2gpLanguage, WAN2GP_PROFILE } from './wan2gp';
 
 /*
  * Showrunner do Wan2GP: o "diretor" do próprio Wan2GP (Deepy Prime, LLM local) planeja as tomadas, escala o elenco, filma
@@ -149,8 +149,9 @@ export async function ensureWanServer(cfg: Wan2gpConfig, log: (l: string) => voi
   /* a saída do servidor vai para um arquivo: se ele cair, o motivo fica registrado */
   let out: number | 'ignore' = 'ignore';
   if (logFile) { fs.mkdirSync(path.dirname(logFile), { recursive: true }); out = fs.openSync(logFile, 'a'); }
-  /* perfil de memória: o padrão do app é o 5, à prova de falhas (o diretor + os modelos não cabem na RAM com o 4.5, que reserva ~19 GB) */
-  const profile = cfg.serverProfile ?? '5';
+  /* perfil de memória: o app usa SEMPRE o 4+ (4.5), pedido do usuário; serverProfile nas configurações troca (o 5 é o mais
+     econômico em RAM — com o 4.5 o diretor + os modelos já estouraram a RAM, que ele reserva ~19 GB) */
+  const profile = cfg.serverProfile ?? (cfg.cliArgs.some((x) => /^--profile(=|$)/.test(x)) ? '' : WAN2GP_PROFILE);
   const proc = spawn(cfg.python || 'python', ['wgp.py', '--server-port', port, ...(profile ? ['--profile', profile] : []), ...cfg.cliArgs], { cwd: cfg.root, detached: true, stdio: ['ignore', out, out], windowsHide: true,
     env: { ...process.env, PYTHONUNBUFFERED: '1', PYTHONIOENCODING: 'utf-8' } });
   proc.unref();

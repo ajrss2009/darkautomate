@@ -52,6 +52,14 @@ export function wan2gpKind(m: Pick<Wan2gpAvailable, 'model_type' | 'name' | 'mai
 }
 
 /** Cliente da ponte Python (processo persistente: o modelo fica carregado entre cenas). */
+/** Perfil de memória do Wan2GP usado pelo app: SEMPRE o 4+ (4.5 — o perfil 4 enviando uma parte por vez, ~1 GB a menos de
+ * VRAM), a não ser que os argumentos do usuário já tragam um --profile. Vale para imagem, vídeo e áudio (o config do Wan2GP
+ * podia ficar com imagem no 4). */
+export const WAN2GP_PROFILE = '4.5';
+export function wan2gpCliArgs(cliArgs: string[]): string[] {
+  return cliArgs.some((x) => /^--profile(=|$)/.test(x)) ? cliArgs : ['--profile', WAN2GP_PROFILE, ...cliArgs];
+}
+
 export class Wan2gpClient {
   private static pool = new Map<string, Wan2gpClient>();
   private proc?: ChildProcessWithoutNullStreams;
@@ -77,7 +85,7 @@ export class Wan2gpClient {
     if (this.readyP && this.proc && this.proc.exitCode === null) return this.readyP;
     if (!this.cfg.root || !fs.existsSync(this.cfg.root)) return Promise.reject(new Error('pasta do Wan2GP não configurada (Provedores → wan2gp.root)'));
     if (!fs.existsSync(this.bridge)) return Promise.reject(new Error(`ponte não encontrada: ${this.bridge}`));
-    const args = [this.bridge, '--root', this.cfg.root, ...this.cfg.cliArgs.map((a) => `--cli-arg=${a}`)];
+    const args = [this.bridge, '--root', this.cfg.root, ...wan2gpCliArgs(this.cfg.cliArgs).map((a) => `--cli-arg=${a}`)];
     const proc = spawn(this.cfg.python, args, { cwd: this.cfg.root, env: { ...process.env, PYTHONUNBUFFERED: '1', PYTHONIOENCODING: 'utf-8' } });
     this.proc = proc; this.buf = '';
     this.readyP = new Promise<void>((resolve, reject) => {
