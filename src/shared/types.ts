@@ -795,6 +795,8 @@ export interface Settings {
   /** Lote: quantas vezes refazer, no fim da fila, os projetos que falharam (retomando do cache; padrão 1). */
   batchRetries?: number;
   comfyServers: ComfyServer[];
+  /** MiniMax H3 a partir do quadro do storyboard no ComfyUI: pih3 (padrão), taomate, ultraframe (DWD UltraFrame 1080p), pi, lightx2v. A etapa (storyboardEngine) vence. */
+  comfyH3Engine?: 'pih3' | 'taomate' | 'ultraframe' | 'pi' | 'lightx2v';
   wan2gp?: Wan2gpConfig;
   wan2gpModels?: Array<{ kind: 'image' | 'video' | 'voice' | 'music' | 'sfx' | '3d' | 'world'; model: string }>;
   /** pastas / bancos de mídia do usuário (provedor "Pasta / banco de mídia" nas etapas de imagem e vídeo) */

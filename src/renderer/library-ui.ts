@@ -1324,6 +1324,15 @@ export async function renderSettings(c: Ctx, reload = true) {
           h('button', { class: 'danger', onclick: () => { s.comfyServers.splice(i, 1); redraw(); } }, 'Remover'), out)));
     });
     body.append(h('div', { class: 'row' }, h('button', { 'data-act': 'comfy-add', onclick: () => { s.comfyServers.push({ id: `comfy${s.comfyServers.length + 1}`, url: 'http://127.0.0.1:8188' }); redraw(); } }, '+ Adicionar servidor ComfyUI')));
+    /* MiniMax H3 a partir do quadro do storyboard (remix): motor do vídeo no ComfyUI */
+    {
+      const engSel = h('select', { 'data-field': 'comfy-h3-engine', onchange: (ev: Event) => { const v = (ev.target as HTMLSelectElement).value; if (v) s.comfyH3Engine = v as never; else delete s.comfyH3Engine; } },
+        ...([['', 'pi-H3 1.5 · 4 passos (padrão)'], ['ultraframe', 'DWD UltraFrame · 2+1 passos · 1080p com áudio'], ['taomate', 'Taomate · 3 passos (leve)'], ['lightx2v', 'LoRA turbo LightX2V']] as Array<[string, string]>)
+          .map(([v, l]) => h('option', { value: v, ...((s.comfyH3Engine ?? '') === v ? { selected: '' } : {}) }, l)));
+      body.append(h('div', { class: 'card' }, h('strong', {}, 'Vídeo a partir do quadro do storyboard (MiniMax H3)'),
+        h('p', { class: 'muted' }, 'Motor do ComfyUI para animar o quadro inicial da cena. O UltraFrame precisa do nó ComfyUI-DWD-UltraFrame, do DWD_Ultraframe.safetensors (loras) e do h3_upscaler_lms_v0.1 (latent_upscale_models); sem eles, usa o pi-H3.'),
+        h('label', {}, 'Motor', engSel)));
+    }
 
     /* workflows importados: o JSON exportado do ComfyUI em formato API, com o tipo (imagem, vídeo, voz, música, efeitos) */
     const mine = cat.workflows.filter((w) => w.user);

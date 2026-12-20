@@ -1459,11 +1459,17 @@ const comfyExec = (o: ExecutorOptions): Executor => async (c) => {
     /* PADRÃO 'pih3': o mesmo grafo FL2VA da Taomate com a LoRA pi-H3 1.5 de 4 passos no lugar da Taomate de 3 — a Taomate
        transformava lustres e luzes desfocadas em estrelas/flocos espalhados ('Aos 52': s008, s015–s026, s060…); o pi-H3 saiu limpo
        (mesmo quadro, pedido e semente), ~1 min a mais por cena. Sem o arquivo do pi-H3 no servidor, volta à Taomate. */
-    const engine0 = String(sp0['storyboardEngine'] ?? 'pih3');
+    /* motor: o da etapa (storyboardEngine), senão o das Configurações → ComfyUI (comfyH3Engine), senão pi-H3 */
+    const engineReq = String(sp0['storyboardEngine'] ?? c.settings.comfyH3Engine ?? 'pih3');
     const PI_LORA = String(sp0['storyboardPiLora'] ?? 'pi_h3_1_5_4step_dwd_adapter_int8_convrot.safetensors');
+    /* DWD UltraFrame (Relic Studios): 2 passos em baixa + upscale latente + 1 passo em 1080p, com áudio. Sem o nó/adaptador no servidor → pi-H3 */
+    const ultraWf = resolveWorkflowPath(o.workflowsDir, c.settings, 'minimax-h3-ultraframe-fl2v.json');
+    const ultraOk = engineReq === 'ultraframe' && fs.existsSync(ultraWf) && await client.hasNode('DWDUltraFrameLoader', 'adapter_name', 'DWD_Ultraframe.safetensors');
+    if (engineReq === 'ultraframe' && !ultraOk) c.log('storyboard: UltraFrame pedido, mas o nó DWD UltraFrame ou o DWD_Ultraframe.safetensors não está no ComfyUI — usando o pi-H3');
+    const engine0 = engineReq === 'ultraframe' && !ultraOk ? 'pih3' : engineReq;
     const engine = engine0 === 'pih3' && !(await client.hasNode('LoraLoaderModelOnly', 'lora_name', PI_LORA)) ? 'taomate' : engine0;
-    const taoWf = resolveWorkflowPath(o.workflowsDir, c.settings, 'minimax-h3-taomate-fl2va.json');
-    const useTao = (engine === 'taomate' || engine === 'pih3') && fs.existsSync(taoWf);
+    const taoWf = engine === 'ultraframe' ? ultraWf : resolveWorkflowPath(o.workflowsDir, c.settings, 'minimax-h3-taomate-fl2va.json');
+    const useTao = (engine === 'taomate' || engine === 'pih3' || engine === 'ultraframe') && fs.existsSync(taoWf);
     const usePi = !useTao && engine !== 'lightx2v' && fs.existsSync(piWf) && await client.hasNode('Load LakonLab Adapter', 'adapter_name', piAdapter);
     const flf = usePi ? piWf : resolveWorkflowPath(o.workflowsDir, c.settings, 'minimax-h3-flf.json');
     if (useTao) {
@@ -1474,6 +1480,12 @@ const comfyExec = (o: ExecutorOptions): Executor => async (c) => {
           if (n.class_type === 'BasicScheduler') n.inputs['steps'] = 4;
         }
         c.log('storyboard: vídeo pelo MiniMax H3 com a LoRA pi-H3 (4 passos) — imagem limpa, sem os brilhos da Taomate');
+      }
+      if (engine === 'ultraframe') {
+        /* cena em pé: preset 1080p retrato (1088x1920 ← 768x1344) */
+        const portrait = (Number(vars['height']) || 0) > (Number(vars['width']) || 0);
+        for (const n of Object.values(g3)) if (n.class_type === 'DWDUltraFrameConfig' && portrait) Object.assign(n.inputs, { resolution_preset: 'Portrait 1080p (1088x1920 <- 768x1344)', low_res_width: 768, low_res_height: 1344, high_res_width: 1088, high_res_height: 1920 });
+        c.log(`storyboard: vídeo pelo MiniMax H3 DWD UltraFrame (2+1 passos, ${portrait ? '1088x1920' : '1920x1088'}, com áudio)`);
       }
       const w0 = Number(vars['width']) || 768, h0 = Number(vars['height']) || 1376;
       /* 1 MP, como o ResolutionSelector do workflow (16:9 → 1376×768) */
@@ -1497,18 +1509,22 @@ const comfyExec = (o: ExecutorOptions): Executor => async (c) => {
          do storyboard (já com o elenco certo no lugar). storyboardLastFrame: false desliga. */
       const lastTao = c.scene.lastFrame ? (path.isAbsolute(c.scene.lastFrame) ? c.scene.lastFrame : path.join(c.projectDir, c.scene.lastFrame)) : '';
       const cutScene = (c.scene.shots ?? []).length > 1 && !originalContinuous(c);
-      const i2vNode = Object.entries(g3).find(([, n]) => n.class_type === 'MiniMaxH3ImageToVideo');
-      if (cutScene && lastTao && fs.existsSync(lastTao) && i2vNode && sp0['storyboardLastFrame'] !== false) {
+      /* todos os nós I2V (o UltraFrame tem dois: baixa e alta resolução), cada um com o último quadro no tamanho dele */
+      const i2vNodes = Object.entries(g3).filter(([, n]) => n.class_type === 'MiniMaxH3ImageToVideo');
+      if (cutScene && lastTao && fs.existsSync(lastTao) && i2vNodes.length && sp0['storyboardLastFrame'] !== false) {
         g3['900'] = { class_type: 'LoadImage', inputs: { image: await client.upload(lastTao) } };
-        g3['901'] = { class_type: 'ImageScale', inputs: { image: ['900', 0], upscale_method: 'lanczos', width: W, height: H, crop: 'center' } };
-        i2vNode[1].inputs['last_frame'] = ['901', 0];
+        i2vNodes.forEach(([, n], j) => {
+          const id = String(901 + j);
+          g3[id] = { class_type: 'ImageScale', inputs: { image: ['900', 0], upscale_method: 'lanczos', width: engine === 'ultraframe' ? n.inputs['width'] : W, height: engine === 'ultraframe' ? n.inputs['height'] : H, crop: 'center' } };
+          n.inputs['last_frame'] = [id, 0];
+        });
         c.log('storyboard: cena com corte — o vídeo termina no último quadro do storyboard (elenco certo no plano seguinte)');
       }
       for (const k of Object.keys(graph as object)) delete (graph as Record<string, unknown>)[k];
       Object.assign(graph as object, g3);
       outputNode = String(JSON.parse(fs.readFileSync(taoWf.replace(/\.json$/, '.map.json'), 'utf8') || '{}').outputNode ?? '5');
       if (c.sceneDir) { fs.mkdirSync(path.join(c.sceneDir, 'clips'), { recursive: true }); fs.writeFileSync(path.join(c.sceneDir, 'clips', 'h3-prompt.txt'), prompt); }
-      c.log(`storyboard do original: H3 Taomate a partir do quadro-chave (${W}x${H}, LoRA Taomate 3 passos — leve)`);
+      c.log(engine === 'ultraframe' ? 'storyboard do original: H3 UltraFrame a partir do quadro-chave (1080p)' : `storyboard do original: H3 ${engine === 'pih3' ? 'pi-H3 4 passos' : 'Taomate 3 passos'} a partir do quadro-chave (${W}x${H})`);
     } else if (fs.existsSync(flf)) {
       const g2 = JSON.parse(fs.readFileSync(flf, 'utf8')) as Record<string, { class_type: string; inputs: Record<string, unknown> }>;
       /* ÚLTIMO QUADRO do storyboard: o pi-H3 FL2V termina nele (o plano chega onde o original chega); sem ele, só o 1º */
