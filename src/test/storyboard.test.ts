@@ -3,6 +3,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { runRoute, type Executor } from '../main/engine';
+import { guruFit } from '../main/guru';
 import { createProject, defaultSettings } from '../main/settings';
 import { buildStoryboard, needsApproval, planHash, readStoryboard, storyboardHtml, writeStoryboard } from '../main/project-storyboard';
 import type { EngineEvent, Project, Route, Scene } from '../shared/types';
@@ -94,4 +95,13 @@ main().catch((e) => { console.error(e); process.exit(1); });
   assert.ok(p.indexOf(sr.CLEAN_FRAME) > 0 && p.indexOf(sr.CLEAN_FRAME) < p.indexOf('overall_soundscape:'));
   assert.strictEqual(sr.cleanFrameClause(p), p);
   console.log('ok   storyboard: vídeo a partir do quadro-chave pede imagem limpa (sem brilhos/partículas)');
+}
+
+{
+  const style = 'Cinematic realistic photograph in the Niji realistic aesthetic: ' + 'long style words, '.repeat(60) + 'end (never a stylized fantasy glow).';
+  const p = `integrated_multimodal_description: [Shot 1] ${style} <Picture 1> is ANA (fully preserved: face, head, body and outfit; never duplicated). Each character appears exactly once in the whole video and never more than once in the same frame: no duplicates. Ages stay fixed: ANA is 22 years old. Indoors: a room. ANA (S1) says <d>[Portuguese] Fica.</d> [Shot 2] ANA smiles. ANA (S2) says <d>[Portuguese] Agora.</d> overall_soundscape: rain. non_diegetic_music: N/A`;
+  const o = guruFit(p, 600);
+  assert.ok(o.length <= 600, `cabe: ${o.length}`);
+  for (const k of ['<d>[Portuguese] Fica.</d>', '<d>[Portuguese] Agora.</d>', '[Shot 2]', 'overall_soundscape: rain', '<Picture 1> is ANA']) assert.ok(o.includes(k), k);
+  console.log('ok   guru: prompt longo cabe no limite do modelo sem perder falas, planos e som');
 }

@@ -55,6 +55,37 @@ export function guruPrompt(text: string, max = GURU_MAX_PROMPT): string {
   return (dot > max * 0.7 ? cut.slice(0, dot + 1) : cut).trim();
 }
 
+/** Cabe o prompt no limite de um modelo SEM perder a cena: primeiro encurta o texto fixo (estilo, regras de identidade,
+ *  mapa das referências), depois tira frases do cabeçalho; a ação, as falas (<d>…</d>) e o som ficam sempre. */
+export function guruFit(text: string, max = GURU_MAX_PROMPT): string {
+  let t = text.replace(/\s+/g, ' ').trim();
+  if (t.length <= max) return t;
+  const short: Array<[RegExp, string]> = [
+    [/Cinematic realistic photograph[^]*?\(never a stylized fantasy glow\)\./g, 'Cinematic realistic live-action photograph, natural light from the location, shallow depth of field, polished short-drama look.'],
+    [/ ?\(fully preserved:[^)]*\)/g, ' (face, body and outfit preserved)'],
+    [/ ?\(attribute transfer:[^)]*\)/g, ''],
+    [/, a weak reference used only for[^;.]*;[^.]*\./g, ' (framing only).'],
+    [/Each character appears exactly once[^.]*\./g, 'Each character appears once, no duplicates.'],
+    [/Ages stay fixed:[^.]*\. ?/g, ''],
+    [/ ?non_diegetic_music: N\/A\.?/g, ''],
+    [/ while the on-screen character's lips remain closed/g, ', lips closed'],
+    [/Every shot happens in the same place:[^.]*\./g, 'Same place across the cuts.'],
+    [/[A-Z][A-Z' -]+ never looks into the camera lens: while speaking,[^.]*\. ?/g, ''],
+    [/([A-Z][A-Z' -]+) is the only person in frame, in three-quarter profile turned (left|right), talking to someone out of the shot to the (?:left|right):[^.]*\./g, '$1 in three-quarter profile turned $2, talking to someone off-screen $2.'],
+  ];
+  for (const [re, by] of short) { t = t.replace(re, by).replace(/\s+/g, ' ').trim(); if (t.length <= max) return t; }
+  /* ainda grande: tira frases do cabeçalho (antes do 1º local/ação), das menos às mais importantes */
+  const drop = [/^Wardrobe and colors stay/, /^Identity stays/, /^<Picture \d+> is a blurred/, /^Each character appears/];
+  for (const re of drop) {
+    const parts = t.split(/(?<=\.) (?=[A-Z<])/);
+    const i = parts.findIndex((p) => re.test(p));
+    if (i < 0) continue;
+    parts.splice(i, 1); t = parts.join(' ');
+    if (t.length <= max) return t;
+  }
+  return guruPrompt(t, max);
+}
+
 /** Proporção aceita pelo modelo (a do projeto; 4:5 e afins viram a mais próxima). */
 export function guruAspect(aspect = '16:9'): string {
   const ok = ['16:9', '9:16', '1:1', '4:3', '3:4', '21:9'];
@@ -502,7 +533,7 @@ export async function guruGenerate(job: GuruJob): Promise<string> {
     if (pm && !pm.id) throw new Error(`Guru Studio: o modelo ${modelId} não existe mais na conta`);
     const pageId = pm?.id ?? modelId;
     if (pageId !== modelId) job.log(`Guru Studio: ${modelId} não existe mais — usando o mesmo modelo por outro provedor (${pageId})`);
-    if (pm?.max && prompt.length > pm.max) { job.log(`Guru Studio: este modelo aceita até ${pm.max} caracteres — prompt de ${prompt.length} cortado`); prompt = guruPrompt(prompt, pm.max - 20); }
+    if (pm?.max && prompt.length > pm.max) { job.log(`Guru Studio: este modelo aceita até ${pm.max} caracteres — prompt de ${prompt.length} cortado`); prompt = guruFit(prompt, pm.max - 20); }
     const before = new Set((await evalIn<Sol[]>(cdp, session, LIST)).map((s) => s.id));
     /* o pedido é montado pela PRÓPRIA página (cada modelo tem campos próprios), com o modelo, as referências, a proporção e a duração;
        sem o montador da página (mudou), vai o formato conhecido do Byte */
@@ -541,7 +572,7 @@ export async function guruGenerate(job: GuruJob): Promise<string> {
       const max = lim ? Number(lim[1].replace(/\./g, '')) - 20 : 0;
       if (!max || max >= prompt.length) break;
       job.log(`Guru Studio: este modelo aceita até ${max + 20} caracteres — prompt de ${prompt.length} cortado e reenviado no mesmo modelo`);
-      prompt = guruPrompt(prompt, max);
+      prompt = guruFit(prompt, max);
       payload['prompt'] = prompt;
       sent = await post();
     }
