@@ -355,7 +355,7 @@ export async function guruGenerate(job: GuruJob): Promise<string> {
   const modelId = image ? (job.modelId || GURU_IMAGE_DEFAULT) : (job.modelId || m.id);
   const seconds = guruSeconds(job.seconds, job.spec?.durations?.length ? { ...m, durations: job.spec.durations } : m);
   const aspect = guruAspect(job.aspect);
-  const prompt = guruPrompt(job.prompt);
+  let prompt = guruPrompt(job.prompt);
   const cdp = await Cdp.connect(job.port);
   let targetId = '';
   guruTabsInUse++;
@@ -519,6 +519,16 @@ export async function guruGenerate(job: GuruJob): Promise<string> {
     for (const t1 = Date.now(); guruBusy(sent) && Date.now() - t1 < GURU_BUSY_WAIT_MS;) {
       job.log('Guru Studio: a conta já tem um pedido gerando — esperando a vez para enviar no mesmo modelo…');
       await sleep(30_000, job.signal);
+      sent = await post();
+    }
+    /* o modelo tem limite de caracteres menor que o geral (ex.: PixVerse 2.500): corta no limite dele e reenvia NO MESMO MODELO, sem trocar */
+    for (let k = 0; k < 2 && !sent.ok; k++) {
+      const lim = /no m[aá]ximo ([\d.]+) caracteres/i.exec(String(sent.data['error'] ?? sent.data['message'] ?? ''));
+      const max = lim ? Number(lim[1].replace(/\./g, '')) - 20 : 0;
+      if (!max || max >= prompt.length) break;
+      job.log(`Guru Studio: este modelo aceita até ${max + 20} caracteres — prompt de ${prompt.length} cortado e reenviado no mesmo modelo`);
+      prompt = guruPrompt(prompt, max);
+      payload['prompt'] = prompt;
       sent = await post();
     }
     if (!sent.ok || sent.data['success'] === false) throw new Error(`Guru Studio recusou o pedido (${sent.status}): ${String(sent.data['error'] ?? sent.data['message'] ?? '').slice(0, 200)}`);
