@@ -3,6 +3,7 @@
  * Uso: node dist/dev/run-project.js <projectId>
  */
 import * as fs from 'node:fs';
+import { cdpSnap } from './cdp-snap';
 import * as path from 'node:path';
 import { toAbs } from '../main/relpaths';
 import { defaultSettings, projectDirOf } from '../main/settings';
@@ -71,9 +72,11 @@ async function main() {
     workflowsDir: path.join(ROOT, 'workflows'),
     toolsDir: path.join(ROOT, 'tools'),
     renderHtml: (() => { throw new Error('renderHtml indisponível no modo headless'); }) as never,
-    snapHtml: (() => { throw new Error('snapHtml indisponível no modo headless'); }) as never,
+    snapHtml: cdpSnap as never,
     kitRender: { host: '', frames: (async () => { throw new Error('kitRender indisponível no modo headless'); }) } as never,
   });
+  /* FF_SEM=comfyui,wan2gp: o projeto não usa esses executores (ex.: o ComfyUI está ocupado com outro projeto) */
+  for (const t of (process.env.FF_SEM ?? '').split(',').map((x) => x.trim()).filter(Boolean)) { delete (executors as Record<string, unknown>)[t]; log(`executor desligado nesta execução: ${t}`); }
 
   const started = Date.now();
   const ac = new AbortController();

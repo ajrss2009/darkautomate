@@ -3,6 +3,7 @@
  * Uso: node dist/dev/post-project.js <projectId>
  */
 import * as fs from 'node:fs';
+import { cdpSnap } from './cdp-snap';
 import * as path from 'node:path';
 import { toAbs } from '../main/relpaths';
 import { defaultSettings, projectDirOf } from '../main/settings';
@@ -64,7 +65,7 @@ async function main() {
   const executors = createExecutors({
     workflowsDir: path.join(ROOT, 'workflows'), toolsDir: path.join(ROOT, 'tools'),
     renderHtml: (() => { throw new Error('renderHtml indisponível no modo headless'); }) as never,
-    snapHtml: (() => { throw new Error('snapHtml indisponível no modo headless'); }) as never,
+    snapHtml: cdpSnap as never,
     kitRender: { host: '', frames: (async () => { throw new Error('kitRender indisponível no modo headless'); }) } as never,
   });
   const post = await generateCommunityPost({ settings, executors, projectDir: dir, project, log });
