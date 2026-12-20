@@ -754,6 +754,16 @@ console.log('drama-extras tests: OK');
   assert.equal(guruWants(sb), 'frames'); assert.equal(guruWants({ refs: ['a.png'] }), 'elements'); assert.equal(guruWants({ refs: [] }), 'text');
   assert.deepEqual(guruPlan({ maxRefs: 9, maxFrames: 2 }, sb), { mode: 'frames', first: 'ini.png', last: 'fim.png', refs: [], why: '1º e último quadro do storyboard' });
   assert.equal(guruPlan({ maxRefs: 0, maxFrames: 1 }, sb).last, undefined, 'modelo de 1 quadro: sem o último');
+  {
+    const g = require('../main/guru') as typeof import('../main/guru');
+    const refsOnly = { refs: ['vera.png', 'eduardo.png'] };
+    assert.ok(g.guruNeedsFlowFrame('hailuo-03', refsOnly), 'Hailuo H3 sem quadro e com retratos: quadro do Flow');
+    assert.ok(!g.guruNeedsFlowFrame('byte-seedance-2-5', refsOnly), 'Seedance (9 referências): retratos direto');
+    assert.ok(!g.guruNeedsFlowFrame('hailuo-03', { first: 'ini.png', refs: ['vera.png'] }), 'já tem quadro: não pede outro');
+    assert.ok(!g.guruNeedsFlowFrame('hailuo-03', { refs: [] }), 'sem retrato: só texto');
+    assert.deepEqual(guruPlan({ maxRefs: 3, maxFrames: 2 }, { first: 'flow.png', refs: ['vera.png', 'eduardo.png'] }), { mode: 'frames', first: 'flow.png', last: undefined, refs: [], why: '1º quadro do storyboard' }, 'Hailuo com quadro do Flow: Início/Fim, sem referências');
+    assert.equal(g.GURU_AUDIO_VIDEO[0]!.id, 'hailuo-03', 'Hailuo H3 é o 1º da lista');
+  }
   assert.deepEqual(guruPlan({ maxRefs: 7, maxFrames: 0 }, sb).refs, ['ini.png', 'clara.png', 'lucas.png'], 'só referências: o quadro vira a 1ª');
   assert.equal(guruPlan({ maxRefs: 0, maxFrames: 0 }, sb).mode, 'text');
   const big = { refs: ['clara.png', 'lucas.png', 'hotel.png'], frame: 'cena.png' };

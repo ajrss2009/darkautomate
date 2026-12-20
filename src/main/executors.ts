@@ -22,7 +22,7 @@ import { runShowrunner, showrunnerKind } from './showrunner';
 import * as prov from './providers';
 import * as ff from './ffmpeg';
 import { clipDefectScore, judgeClipWith } from './vision';
-import { GURU_SLOTS, guruAccountError, guruProviderOutage, GURU_OUTAGE_TRIES, guruGenerate, guruLoginAt, guruHealth, guruSeconds, guruNote, guruPageModels, guruPlan, guruPrompt, guruVideoCandidates, guruWants, GURU_AUDIO_VIDEO, GURU_IMAGE_DEFAULT, GURU_VIDEO_DEFAULT, GURU_MAX_PROMPT, GURU_MAX_REFS, GURU_MODELS, type GuruInputs, type GuruPageModel } from './guru';
+import { GURU_SLOTS, guruAccountError, guruProviderOutage, GURU_OUTAGE_TRIES, guruGenerate, guruLoginAt, guruHealth, guruSeconds, guruNote, guruPageModels, guruPlan, guruPrompt, guruVideoCandidates, guruWants, guruNeedsFlowFrame, GURU_AUDIO_VIDEO, GURU_IMAGE_DEFAULT, GURU_VIDEO_DEFAULT, GURU_MAX_PROMPT, GURU_MAX_REFS, GURU_MODELS, type GuruInputs, type GuruPageModel } from './guru';
 import { graphFamily, injectModelLora, projectPeriod } from '../shared/period-style';
 import { CINE_LORA_STRENGTH, defaultCineLora, photoRealStyle } from '../shared/h3-loras';
 import { depthBlurClip, depthBlurSigma } from './depth-blur';
@@ -2874,7 +2874,13 @@ async function guruExec(c: ExecContext): Promise<ExecResult> {
       const id = m.id;
       try {
         const spec = page.find((x) => x.id === id) ?? GURU_AUDIO_VIDEO.find((x) => x.id === id) ?? m;
-        const plan = guruPlan(spec, have);
+        /* Hailuo H3 (3 referências): 1º quadro feito no Google Flow com os retratos, e o vídeo sai dele (Início/Fim); Flow falhou → referências */
+        let haveM = have;
+        if (guruNeedsFlowFrame(id, have)) {
+          const f = await guruFlowFrame(c, acc.id, port, scene).catch((err: Error) => { if (c.signal.aborted) throw err; c.log(`Guru Studio: quadro do Flow falhou (${err.message.slice(0, 140)}) — ${m.name} vai com até ${spec.maxRefs ?? 0} referência(s)`); return ''; });
+          if (f) haveM = { ...have, first: f };
+        }
+        const plan = guruPlan(spec, haveM);
         if (i > 0 || plan.mode !== want) c.log(`Guru Studio: ${m.name} — ${plan.why}`);
         const mapped = plan.mode === 'elements' && plan.refs.every((r, k) => r === images[k]);
         await guruGenerate({ port, prompt: mapped || !promptNoPics ? sent : guruPrompt(promptNoPics), images: plan.refs, frames: plan.first ? { first: plan.first, last: plan.last } : undefined, aspect: c.project.aspect ?? '16:9', seconds, model: b.model, modelId: id === preferred && GURU_MODELS[b.model ?? GURU_VIDEO_DEFAULT] ? undefined : id,
@@ -2906,6 +2912,30 @@ async function guruExec(c: ExecContext): Promise<ExecResult> {
       }
     }
     throw lastErr ?? new Error('Guru Studio: nenhum modelo gerou a cena');
+  } finally { release(); }
+}
+/** 1º quadro da cena feito no Google Flow com os retratos de quem aparece (para modelo de vídeo de poucas referências). Fica em
+ *  scenes/<id>/storyboard/flow-inicio.png: nova tentativa da cena reaproveita. Usa a fila do Flow da conta. */
+async function guruFlowFrame(c: ExecContext, accId: string, port: number, scene: Scene): Promise<string> {
+  const dir = path.join(c.sceneDir ?? path.join(c.projectDir, 'scenes', scene.id), 'storyboard');
+  const dest = path.join(dir, 'flow-inicio.png');
+  if (fs.existsSync(dest)) { c.log('Guru Studio: 1º quadro do Flow já feito — reaproveitado'); return dest; }
+  const refs = charactersInScene(c.projectDir, scene, 3).map((ch) => ({ name: ch.name, file: characterPhoto(c.project, c.projectDir, ch.name) ?? portraitFile(c.projectDir, ch.name) })).filter((x) => !!x.file && fs.existsSync(x.file));
+  if (!refs.length) throw new Error('a cena não tem retrato de personagem');
+  const prev = flowLocks.get(accId) ?? Promise.resolve();
+  let release!: () => void;
+  const mine = new Promise<void>((res) => { release = res; });
+  flowLocks.set(accId, prev.then(() => mine));
+  await prev.catch(() => {});
+  try {
+    fs.mkdirSync(dir, { recursive: true });
+    c.log(`Guru Studio: gerando o 1º quadro no Google Flow com ${refs.length} retrato(s) (${refs.map((x) => x.name).join(', ')})…`);
+    const prompt = visualPrompt(c) + ' Live-action photorealistic film still, natural light. Sem nenhuma letra, palavra, legenda ou marca d\'água na imagem (no text).';
+    const got = await flowGenerate({ port, flowUrl: c.settings.automations?.flowUrl?.trim() || DEFAULT_FLOW_URL, prompt, media: 'image', dest, timeoutSec: 900, refs,
+      aspect: c.project.aspect, projectUrl: flowProjectOf(c.settings, accId, flowKeyOf(c.project)), onProject: (u) => setFlowProject(c.settings, accId, u, flowKeyOf(c.project)),
+      signal: c.signal, log: c.log, debugDir: path.join(dir, 'flow-debug') });
+    if (got !== dest) { await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-i', got, '-frames:v', '1', dest], c.signal); fs.rmSync(got, { force: true }); }
+    return dest;
   } finally { release(); }
 }
 const flowExecFor = (_o: ExecutorOptions) => async (c: ExecContext, accountId?: string): Promise<ExecResult> => {

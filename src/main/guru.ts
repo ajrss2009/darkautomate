@@ -295,6 +295,13 @@ export interface GuruInputs { first?: string; last?: string; refs: string[]; fra
 export interface GuruPlan { mode: GuruMode; first?: string; last?: string; refs: string[]; why: string }
 
 /** O que a cena pede: com 1º quadro (storyboard/escolhido) → quadros; sem quadro e com retratos → referências; nada → texto. Função pura. */
+/** Modelos que levam POUCAS referências (Leonardo Motion · MiniMax Hailuo H3 Turbo: 3) mas aceitam quadro de início/fim: para eles
+ *  a cena sem quadro ganha um 1º quadro feito no Google Flow com os retratos — rosto e roupa vêm do quadro. Só estes modelos. */
+export const GURU_FLOW_FRAME_MODELS = ['hailuo-03'];
+/** A cena precisa do quadro do Flow para ESTE modelo? (função pura) */
+export function guruNeedsFlowFrame(modelId: string, have: GuruInputs): boolean {
+  return GURU_FLOW_FRAME_MODELS.includes(modelId) && !have.first && have.refs.length > 0;
+}
 export function guruWants(have: GuruInputs): GuruMode { return have.first ? 'frames' : have.refs.length ? 'elements' : 'text'; }
 
 /**
