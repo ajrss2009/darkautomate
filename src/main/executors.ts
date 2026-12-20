@@ -2827,7 +2827,9 @@ async function guruExec(c: ExecContext): Promise<ExecResult> {
     /* duração: a da etapa, senão a da cena (antes sempre 10 s — a cena de 6 s vinha com 4 s sobrando) */
     /* 5 a 10 s por clipe (pedido do usuário); o modelo arredonda para cima, dentro do que aceita */
     const wantSec = Math.min(10, Math.max(5, b.seconds ?? (Math.round(Number(scene.durationSec) || 0) || 10)));
-    const seconds = guruSeconds(wantSec, GURU_MODELS[b.model ?? GURU_VIDEO_DEFAULT] ?? GURU_MODELS['seedance-2-5']!);
+    const vKey = b.model ?? GURU_VIDEO_DEFAULT, vPage = GURU_AUDIO_VIDEO.find((x) => x.id === vKey);
+    /* modelo pela chave de GURU_MODELS ou pelo id da página (hailuo-03): durações da ficha dele */
+    const seconds = guruSeconds(wantSec, GURU_MODELS[vKey] ?? (vPage?.durations?.length ? { id: vKey, byte: vKey, name: vPage.name, durations: vPage.durations } : GURU_MODELS['seedance-2-5']!));
     let prompt: string; let images: string[] = [];
     /* texto sem o mapa "<Picture N> é …" (modo quadros ou só texto: as imagens não são as referências) */
     let promptNoPics: string | undefined;
@@ -2856,7 +2858,7 @@ async function guruExec(c: ExecContext): Promise<ExecResult> {
     const dest = primaryFile('video', c);
     /* o modelo pedido falhou → os OUTROS modelos de vídeo com áudio/fala que a página oferece; todos falharam → o erro sobe
        e a etapa segue para a reserva (MiniMax H3 Taomate no ComfyUI) só nesta cena */
-    const preferred = GURU_MODELS[b.model ?? GURU_VIDEO_DEFAULT]?.id ?? String(b.model);
+    const preferred = GURU_MODELS[vKey]?.id ?? vKey;
     /* ordem: o pedido (se não anda falhando), quem gerou por último, os de referência de personagem e os de só texto, todos com áudio */
     /* o que a cena tem: 1º/último quadro (storyboard ou escolhido), retratos (referências) e a imagem da cena */
     const abs = (f?: string) => (f ? (path.isAbsolute(f) ? f : path.join(c.projectDir, f)) : '');
