@@ -490,14 +490,27 @@ export async function guruGenerate(job: GuruJob): Promise<string> {
     if (urls.length) job.log(job.frames ? `Guru Studio: ${urls.length === 2 ? '1º e último quadro enviados' : '1º quadro enviado'}` : `Guru Studio: ${urls.length} referência(s) enviada(s)`);
     const frameUrls = job.frames ? { inicio: urls[0], fim: urls[1] } : undefined;
 
+    /* o id do modelo pode mudar de provedor na conta (ex.: akool-pixverse-v6 → byte-pixverse-v6): acha o MESMO modelo;
+       a página troca um id que não conhece pelo modelo padrão (Kling) sem avisar — isso nunca pode passar */
+    const pm = await evalIn<{ id: string | null; max: number } | null>(cdp, session, `(() => { try {
+      if (typeof STUDIO_MODELS === 'undefined') return null;
+      const want = ${JSON.stringify(modelId)}; const ok = (m) => m && (typeof isModelPlatformBlocked !== 'function' || !isModelPlatformBlocked(m));
+      const norm = (typeof LEGACY_MODEL_ID_MAP !== 'undefined' && LEGACY_MODEL_ID_MAP[want]) || want; const tail = (x) => x.replace(/^[a-z]+-/, '');
+      const m = [STUDIO_MODELS.find((x) => x.id === norm)].filter(ok)[0] || STUDIO_MODELS.find((x) => tail(x.id) === tail(norm) && ok(x));
+      return { id: m ? m.id : null, max: m && typeof getModelMaxPromptChars === 'function' ? Number(getModelMaxPromptChars(m)) || 0 : 0 };
+    } catch (e) { return null; } })()`).catch(() => null);
+    if (pm && !pm.id) throw new Error(`Guru Studio: o modelo ${modelId} não existe mais na conta`);
+    const pageId = pm?.id ?? modelId;
+    if (pageId !== modelId) job.log(`Guru Studio: ${modelId} não existe mais — usando o mesmo modelo por outro provedor (${pageId})`);
+    if (pm?.max && prompt.length > pm.max) { job.log(`Guru Studio: este modelo aceita até ${pm.max} caracteres — prompt de ${prompt.length} cortado`); prompt = guruPrompt(prompt, pm.max - 20); }
     const before = new Set((await evalIn<Sol[]>(cdp, session, LIST)).map((s) => s.id));
     /* o pedido é montado pela PRÓPRIA página (cada modelo tem campos próprios), com o modelo, as referências, a proporção e a duração;
        sem o montador da página (mudou), vai o formato conhecido do Byte */
     const built = await evalIn<Record<string, unknown> | null>(cdp, session, `(() => {
       try {
-        if (typeof buildRequestPayload !== 'function' || typeof getModelById !== 'function' || !getModelById(${JSON.stringify(modelId)})) return null;
+        if (typeof buildRequestPayload !== 'function' || typeof getModelById !== 'function' || (getModelById(${JSON.stringify(pageId)}) || {}).id !== ${JSON.stringify(pageId)}) return null;
         const inp = document.getElementById('studioPromptInput'); const old = { id: selectedModelId, v: inp.value, slots: Object.assign({}, refSlots), mode: typeof refMode !== 'undefined' ? refMode : undefined };
-        selectedModelId = ${JSON.stringify(modelId)}; inp.value = 'x';
+        selectedModelId = ${JSON.stringify(pageId)}; inp.value = 'x';
         for (const k of Object.keys(refSlots)) refSlots[k] = null;
         const fr = ${JSON.stringify(frameUrls ?? null)};
         if (fr) { refSlots.inicio = fr.inicio || null; refSlots.fim = fr.fim || null; if (typeof refMode !== 'undefined') refMode = 'frames'; }
@@ -513,6 +526,7 @@ export async function guruGenerate(job: GuruJob): Promise<string> {
     cfg['aspect_ratio'] = aspect;
     if (!image) { cfg['duration'] = seconds; cfg['motion_has_audio'] = job.audio !== false; }
     if (built) job.log(`Guru Studio: pedido montado pela página (${String(cfg['studio_model_name'] ?? modelId)})`);
+    if (built && cfg['studio_model_id'] && cfg['studio_model_id'] !== pageId) throw new Error(`Guru Studio: a página montou o pedido em outro modelo (${String(cfg['studio_model_name'])}) em vez de ${pageId} — não enviado`);
     const post = () => evalIn<{ ok: boolean; status: number; data: Record<string, unknown> }>(cdp, session, `fetch('/api/solicitacoes', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: ${JSON.stringify(JSON.stringify(payload))} }).then(async (r) => ({ ok: r.ok, status: r.status, data: await r.json().catch(() => ({})) }))`);
     let sent = await post();
     /* a conta já tem um pedido gerando (às vezes fora da lista): espera a vez e reenvia NO MESMO MODELO, em vez de trocar */
