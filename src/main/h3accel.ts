@@ -32,7 +32,23 @@ export function h3Family(modelType: string): H3Family | undefined {
   return undefined;
 }
 /** modelo que já vem destilado/acelerado (PDD, Veda, Hyperflow, PTD, FastH3): não precisa de LoRA de aceleração */
-export const h3Distilled = (modelType: string) => /_pdd|_veda|hyperflow|_ptd|fasth3|singularity|distilled|viggle_animate/i.test(modelType);
+export const h3Distilled = (modelType: string) => /_pdd|_veda|hyperflow|_ptd|fasth3|singularity|distilled|viggle_animate|ultraframe/i.test(modelType);
+
+/**
+ * DWD UltraFrame (Relic Studios, Ref2VA destilado): 2 passos em baixa resolução + upscale latente + 1 passo em alta que
+ * já entrega os quadros (sem decodificar o VAE) — 1080p com áudio, ~4,5 min por cena de 4,5 s numa 4070 Ti 12 GB.
+ * Aceita texto, 1º/último quadro e referências: serve às DUAS famílias (FL2VA e Ref2VA).
+ */
+export const isUltraFrame = (modelType: string) => /ultraframe/i.test(modelType);
+/** passos/fases do UltraFrame (os do template — 4, 6, 8 passos, CFG — quebram as duas fases do DWD) e saída em 1080p na orientação do pedido */
+export function ultraFrameSettings(s: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = { ...s };
+  for (const k of ['num_inference_steps', 'num_inference_steps2', 'guidance_phases', 'guidance_scale', 'guidance2_scale', 'flow_shift', 'sample_solver', 'switch_threshold']) delete out[k];
+  Object.assign(out, { num_inference_steps: 2, num_inference_steps2: 1, guidance_phases: 2, sample_solver: 'euler' });
+  const m = /^(\d+)x(\d+)$/.exec(String(s['resolution'] ?? ''));
+  out['resolution'] = m && Number(m[2]) > Number(m[1]) ? '1088x1920' : '1920x1088';
+  return out;
+}
 
 /** Classifica um arquivo de LoRA: só as de ACELERAÇÃO (com passos no nome) entram. */
 export function classifyH3Lora(file: string): H3Lora | undefined {
@@ -76,6 +92,8 @@ export function h3Options(models: Array<{ model_type: string; name?: string; sta
     if (!fam || (m.status && m.status !== 'available' && m.status !== 'partial')) continue;
     const base = m.name || m.model_type, distilled = h3Distilled(m.model_type);
     out.push({ id: m.model_type, family: fam, model: m.model_type, label: `${base}${distilled ? ' (já acelerado)' : ' (passos do modelo)'}${m.status === 'partial' ? ' — baixa o resto no 1º uso' : ''}`, distilled });
+    /* UltraFrame: também na lista do FL2VA (1º/último quadro) */
+    if (isUltraFrame(m.model_type) && fam === 'ref2va') out.push({ id: m.model_type, family: 'fl2va', model: m.model_type, label: `${base} (já acelerado, 1080p — 1º/último quadro)`, distilled: true });
     if (distilled) continue;
     for (const l of loras.filter((x) => loraFits(x, fam))) {
       out.push({ id: `${m.model_type}|${l.file}`, family: fam, model: m.model_type, lora: l.file, steps: l.steps, label: `${base} + ${l.label}`, distilled: false });
@@ -94,8 +112,9 @@ const isAccel = (f: string) => !!classifyH3Lora(f);
 export function applyH3Choice(modelType: string, settings: Record<string, unknown>, choice: H3Choice | undefined): { modelType: string; settings: Record<string, unknown>; note?: string } {
   const fam = h3Family(modelType);
   if (!fam || !choice || (!choice.model && !choice.lora)) return { modelType, settings };
-  const model = choice.model && h3Family(choice.model) === fam ? choice.model : modelType;
-  const s: Record<string, unknown> = { ...settings };
+  const ultra = !!choice.model && isUltraFrame(choice.model) && (fam === 'fl2va' || fam === 'ref2va');
+  const model = choice.model && (ultra || h3Family(choice.model) === fam) ? choice.model : modelType;
+  const s: Record<string, unknown> = ultra ? ultraFrameSettings(settings) : { ...settings };
   const loras = (Array.isArray(s['activated_loras']) ? (s['activated_loras'] as string[]) : []);
   const mults = String(s['loras_multipliers'] ?? '').split(/\s+/).filter(Boolean);
   const keep = loras.map((f, i) => [f, mults[i] ?? '1.0'] as const).filter(([f]) => !isAccel(f));
@@ -107,7 +126,7 @@ export function applyH3Choice(modelType: string, settings: Record<string, unknow
   }
   if (keep.length) { s['activated_loras'] = keep.map(([f]) => f); s['loras_multipliers'] = keep.map(([, m]) => m).join(' '); }
   else { delete s['activated_loras']; delete s['loras_multipliers']; }
-  const note = `MiniMax H3: ${model}${choice.lora && !h3Distilled(model) ? ` + ${choice.lora} (${s['num_inference_steps']} passos)` : ''}`;
+  const note = ultra ? `MiniMax H3: ${model} (DWD UltraFrame, 2+1 passos, ${s['resolution']})` : `MiniMax H3: ${model}${choice.lora && !h3Distilled(model) ? ` + ${choice.lora} (${s['num_inference_steps']} passos)` : ''}`;
   return { modelType: model, settings: s, note };
 }
 

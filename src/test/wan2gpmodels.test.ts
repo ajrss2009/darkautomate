@@ -2,7 +2,7 @@ import * as assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { refPrompt, speechSeconds, wan2gpCliArgs, wan2gpKind, wan2gpLanguage, wan2gpSafeSettings } from '../main/wan2gp';
-import { applyH3Choice, classifyH3Lora, h3Family, h3Options } from '../main/h3accel';
+import { applyH3Choice, classifyH3Lora, h3Distilled, h3Family, h3Options, ultraFrameSettings } from '../main/h3accel';
 import { classifySpecial } from '../main/wan2gp-special';
 import { frameEditPrompt, VIGGLE_SECTIONS, viggleInputs, viggleMode, viggleprompt } from '../main/viggle';
 import { cleanWan2gpPost } from '../main/ops';
@@ -151,6 +151,17 @@ function main() {
   assert.equal(classifySpecial('hunyuan_1_5_i2v', { description: 'video' }), undefined);
   { const st = wan2gpSafeSettings({ prompt: 'homem { jacket:"#B91C1C" }', negative_prompt: '{x}', steps: 4 });
     assert.equal(st['prompt'], 'homem ( jacket:"#B91C1C" )', 'chaves no prompt não viram variável do Wan2GP'); assert.equal(st['negative_prompt'], '(x)'); assert.equal(st['steps'], 4); }
+  /* DWD UltraFrame: já acelerado, nas duas famílias, passos 2+1 em duas fases e 1080p na orientação do pedido */
+  { const UF = 'minimax_h3_ref2va_pruned_ultraframe';
+    assert.ok(h3Distilled(UF)); assert.equal(h3Family(UF), 'ref2va');
+    const o = h3Options([{ model_type: UF, name: 'UF', status: 'available' }], [{ file: 'minimax_h3_lightx2v_ref2v_turbo_4step_alpha8_v0.1_bf16.safetensors', steps: 4, family: 'ref2va', label: 'x', dir: 'minimax_h3' }]);
+    assert.deepEqual(o.map((x) => x.family).sort(), ['fl2va', 'ref2va'], 'sem LoRA de aceleração junto, e também no FL2VA');
+    const r = applyH3Choice('minimax_h3_fl2va_pruned', { num_inference_steps: 8, guidance_scale: 5, resolution: '832x480', image_start: 'a.png', image_prompt_type: 'S' }, { model: UF });
+    assert.equal(r.modelType, UF, 'FL2VA aceita o UltraFrame');
+    assert.equal(r.settings['num_inference_steps'], 2); assert.equal(r.settings['num_inference_steps2'], 1); assert.equal(r.settings['guidance_phases'], 2);
+    assert.equal(r.settings['guidance_scale'], undefined); assert.equal(r.settings['resolution'], '1920x1088'); assert.equal(r.settings['image_start'], 'a.png');
+    assert.equal(ultraFrameSettings({ resolution: '480x832' })['resolution'], '1088x1920');
+    assert.equal(applyH3Choice('minimax_h3_fl2va_pruned', { a: 1 }, { model: 'minimax_h3_ref2va_pruned' }).modelType, 'minimax_h3_fl2va_pruned', 'outros Ref2VA continuam fora do FL2VA'); }
   /* perfil de memória: sempre o 4+ (4.5), salvo --profile do usuário */
   assert.deepEqual(wan2gpCliArgs([]), ['--profile', '4.5']);
   assert.deepEqual(wan2gpCliArgs(['--attention', 'sage']), ['--profile', '4.5', '--attention', 'sage']);
