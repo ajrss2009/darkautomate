@@ -521,13 +521,16 @@ export async function guruGenerate(job: GuruJob): Promise<string> {
     if (urls.length) job.log(job.frames ? `Guru Studio: ${urls.length === 2 ? '1º e último quadro enviados' : '1º quadro enviado'}` : `Guru Studio: ${urls.length} referência(s) enviada(s)`);
     const frameUrls = job.frames ? { inicio: urls[0], fim: urls[1] } : undefined;
 
-    /* o id do modelo pode mudar de provedor na conta (ex.: akool-pixverse-v6 → byte-pixverse-v6): acha o MESMO modelo;
+    /* o id do modelo pode mudar de provedor na conta (ex.: akool-pixverse-v6 → byte-pixverse-v6): aceita o outro provedor só se ele
+       faz o que a cena pede (nº de referências, duração) — o PixVerse V6 do Byte, p.ex., não aceita referências nem 10 s;
        a página troca um id que não conhece pelo modelo padrão (Kling) sem avisar — isso nunca pode passar */
     const pm = await evalIn<{ id: string | null; max: number } | null>(cdp, session, `(() => { try {
       if (typeof STUDIO_MODELS === 'undefined') return null;
       const want = ${JSON.stringify(modelId)}; const ok = (m) => m && (typeof isModelPlatformBlocked !== 'function' || !isModelPlatformBlocked(m));
       const norm = (typeof LEGACY_MODEL_ID_MAP !== 'undefined' && LEGACY_MODEL_ID_MAP[want]) || want; const tail = (x) => x.replace(/^[a-z]+-/, '');
-      const m = [STUDIO_MODELS.find((x) => x.id === norm)].filter(ok)[0] || STUDIO_MODELS.find((x) => tail(x.id) === tail(norm) && ok(x));
+      const nRefs = ${urls.length}, frames = ${job.frames ? 'true' : 'false'}, secs = ${image ? 0 : seconds};
+      const fits = (x) => (frames ? (x.maxFrames ?? 2) >= nRefs : (nRefs === 0 || (x.maxElements ?? 3) >= nRefs)) && (!secs || !Array.isArray(x.durations) || x.durations.includes(secs));
+      const m = [STUDIO_MODELS.find((x) => x.id === norm)].filter(ok)[0] || STUDIO_MODELS.find((x) => tail(x.id) === tail(norm) && ok(x) && fits(x));
       return { id: m ? m.id : null, max: m && typeof getModelMaxPromptChars === 'function' ? Number(getModelMaxPromptChars(m)) || 0 : 0 };
     } catch (e) { return null; } })()`).catch(() => null);
     if (pm && !pm.id) throw new Error(`Guru Studio: o modelo ${modelId} não existe mais na conta`);
