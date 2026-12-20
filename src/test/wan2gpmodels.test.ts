@@ -162,6 +162,9 @@ function main() {
     assert.equal(r.settings['guidance_scale'], undefined); assert.equal(r.settings['resolution'], '1920x1088'); assert.equal(r.settings['image_start'], 'a.png');
     assert.equal(ultraFrameSettings({ resolution: '480x832' })['resolution'], '1088x1920');
     assert.equal(applyH3Choice('minimax_h3_fl2va_pruned', { a: 1 }, { model: 'minimax_h3_ref2va_pruned' }).modelType, 'minimax_h3_fl2va_pruned', 'outros Ref2VA continuam fora do FL2VA'); }
+  assert.equal(wan2gpSafeSettings({ prompt: 'a\nb' })['multi_prompts_gen_type'], 'FG', 'várias linhas = um vídeo');
+  assert.equal(wan2gpSafeSettings({ prompt: 'a' })['multi_prompts_gen_type'], undefined);
+  assert.equal(wan2gpSafeSettings({ prompt: 'a\nb', multi_prompts_gen_type: 'PG' })['multi_prompts_gen_type'], 'PG');
   /* perfil de memória: sempre o 4+ (4.5), salvo --profile do usuário */
   assert.deepEqual(wan2gpCliArgs([]), ['--profile', '4.5']);
   assert.deepEqual(wan2gpCliArgs(['--attention', 'sage']), ['--profile', '4.5', '--attention', 'sage']);

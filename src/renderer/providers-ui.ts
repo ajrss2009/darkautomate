@@ -148,7 +148,7 @@ export function bindingArt(b: Binding): { icon: string; title: string; sub: stri
     case 'builtin': return b.tool === 'media-folder'
       ? { icon: '📁', title: 'Pasta / banco de mídia', sub: b.bank ? (bankNames.get(b.bank) ?? b.bank) : 'todas as pastas, sem repetir', where: 'seus arquivos' }
       : { icon: '🧰', title: 'Ferramenta do app', sub: b.tool, where: 'local' };
-    case 'flow': if (b.site === 'guru') return b.seconds ? { icon: '🎬', title: 'Guru Studio · Seedance 2.5', sub: `${b.seconds} s · até 9 referências${b.account ? ` · conta ${b.account}` : ''}`, where: 'HubGuru (navegador da conta)' }
+    case 'flow': if (b.site === 'guru') return b.seconds ? { icon: '🎬', title: `Guru Studio · ${b.model ?? 'MiniMax Hailuo H3 Turbo'}`, sub: `${b.seconds} s · até 3 referências ou início/fim · prompt até 1500${b.account ? ` · conta ${b.account}` : ''}`, where: 'HubGuru (navegador da conta)' }
         : { icon: '🎬', title: 'Guru Studio · imagem', sub: `${b.model || 'Nano Banana 2.1'}${b.account ? ` · conta ${b.account}` : ''}`, where: 'HubGuru (navegador da conta)' };
       return { icon: '🌊', title: 'Google Flow', sub: b.account ? `conta ${b.account}` : 'primeira conta com login', where: 'sua conta Google' };
     default: return { icon: '✋', title: 'Manual', sub: 'você fornece o arquivo', where: '—' };
@@ -190,7 +190,7 @@ function optionsFor(cat: ExecutorCategory, catalog: Catalog): Binding[] {
     out.push({ type: 'flow' });
     for (const a of catalog.flowAccounts ?? []) out.push({ type: 'flow', account: a.id });
   }
-  if (cat === 'video' || cat === 'image') {   // Guru Studio (HubGuru) pelo navegador da conta de Automações: vídeo Byte Seedance 2.5, imagem Nano Banana 2.1
+  if (cat === 'video' || cat === 'image') {   // Guru Studio (HubGuru) pelo navegador da conta de Automações: vídeo MiniMax Hailuo H3 Turbo (hailuo-03), imagem Nano Banana 2.1
     const vid = cat === 'video' ? { seconds: 10 } : {};
     out.push({ type: 'flow', site: 'guru', ...vid });
     for (const a of catalog.flowAccounts ?? []) out.push({ type: 'flow', site: 'guru', ...vid, account: a.id });

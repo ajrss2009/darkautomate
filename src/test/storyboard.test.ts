@@ -105,3 +105,13 @@ main().catch((e) => { console.error(e); process.exit(1); });
   for (const k of ['<d>[Portuguese] Fica.</d>', '<d>[Portuguese] Agora.</d>', '[Shot 2]', 'overall_soundscape: rain', '<Picture 1> is ANA']) assert.ok(o.includes(k), k);
   console.log('ok   guru: prompt longo cabe no limite do modelo sem perder falas, planos e som');
 }
+
+{
+  /* limite curto (Hailuo H3 Turbo, 1500): a descrição longa sai, a voz de quem fala encurta — falas e som ficam */
+  const desc = 'The camera slowly glides across the ornate hall while dust floats in the warm light and every detail of the carved walls shows. '.repeat(8);
+  const p = `integrated_multimodal_description: [Shot 1] <Picture 1> is ANA (fully preserved: face, head, body and outfit). ${desc}ANA (S1), 22-year-old female, clear expressive timbre, shifting from shock to poise, Brazilian Portuguese accent, says <d>[Portuguese] Fica comigo.</d> [Shot 2] At 00:05.000, the shot cuts to a close-up, the camera pushes in with small amplitude at slow speed. ${desc}BIA (S2), 30-year-old female, low warm timbre, Brazilian Portuguese accent, says <d>[Portuguese] Agora não.</d> overall_soundscape: rain on the windows.`;
+  const o2 = guruFit(p, 1480);
+  assert.ok(o2.length <= 1480, `cabe: ${o2.length}`);
+  for (const k of ['<d>[Portuguese] Fica comigo.</d>', '<d>[Portuguese] Agora não.</d>', '[Shot 2]', 'overall_soundscape: rain', '<Picture 1> is ANA', 'ANA (S1) says']) assert.ok(o2.includes(k), k);
+  console.log('ok   guru: prompt de 1500 (Hailuo H3) guarda falas e som, tira a descrição longa');
+}

@@ -34,6 +34,9 @@ export function speechSeconds(text: string): number {
 export function wan2gpSafeSettings(settings: Record<string, unknown>): Record<string, unknown> {
   const out = { ...settings };
   for (const k of ['prompt', 'negative_prompt', 'alt_prompt']) if (typeof out[k] === 'string') out[k] = (out[k] as string).replace(/\{/g, '(').replace(/\}/g, ')');
+  /* pedido de VÁRIAS linhas (subject_definitions do Ref2VA, planos do H3) é UM vídeo: o Wan2GP novo trata cada linha como
+     um pedido separado ('PG') e recusa a tarefa — 'FG' mantém as linhas num pedido só */
+  if (typeof out['prompt'] === 'string' && (out['prompt'] as string).includes('\n') && out['multi_prompts_gen_type'] === undefined) out['multi_prompts_gen_type'] = 'FG';
   return out;
 }
 

@@ -7,8 +7,11 @@ import { Cdp } from './flow';
  * se a página deslogar, o app entra de novo sozinho com a senha que o próprio navegador guardou — guruAutoLogin).
  * O app usa a própria página logada: envia as referências e o pedido pelos mesmos endereços que o botão
  * "Gerar Vídeo" da página usa, acompanha o histórico e baixa o clipe pronto. Um pedido por vez (a página bloqueia dois).
- * Padrão: Byte · Seedance 2.5 · 720p · 10 s · até 9 referências · prompt de até 5000 caracteres.
+ * Padrão de VÍDEO: Leonardo Motion · MiniMax Hailuo H3 Turbo (hailuo-03) · com áudio · 6/10/15 s · até 3 referências OU
+ * quadro de início/fim (não os dois) · prompt de até 1500 caracteres (o limite vem da página e o prompt é encurtado pelo guruFit).
  */
+/** modelo de vídeo principal do Guru Studio (id da página); binding.model troca */
+export const GURU_VIDEO_DEFAULT = 'hailuo-03';
 
 export const GURU_URL = 'https://hubguru.ferramentasguru.com/guru-studio';
 export const GURU_MAX_PROMPT = 5000;
@@ -83,6 +86,25 @@ export function guruFit(text: string, max = GURU_MAX_PROMPT): string {
     parts.splice(i, 1); t = parts.join(' ');
     if (t.length <= max) return t;
   }
+  /* limite curto (MiniMax Hailuo H3 Turbo: 1500): a fala e o som valem mais que a descrição — encurta a voz de quem fala,
+     os detalhes de câmera e o layout borrado; depois tira as frases descritivas mais longas, nunca as falas (<d>…</d>),
+     o som, as marcas [Shot N] nem o mapa das imagens */
+  const tight: Array<[RegExp, string]> = [
+    [/(\(S\d+\)),[^<]*?\b(says)\b/g, '$1 $2'],
+    [/ with (?:small|medium|large) amplitude at (?:slow|medium|fast) speed/g, ''],
+    [/;? ?<Picture \d+> is a blurred layout[^;.]*(?:\(framing only\))?\.?/g, '.'],
+    [/, (?:one person|two people|two people's hands|three people) in frame/g, ''],
+    [/Only ([A-Z][A-Z' -]+) moves the lips, everyone else stays silent\./g, ''],
+  ];
+  for (const [re, by] of tight) { t = t.replace(re, by).replace(/\.\s*\./g, '.').replace(/\s+/g, ' ').trim(); if (t.length <= max) return t; }
+  const keep = (p: string) => /<d>|overall_soundscape|\[Shot \d+\]|<Picture \d+>/.test(p);
+  let parts = t.split(/(?<=\.) (?=[A-Z<\[])/);
+  while (parts.join(' ').length > max) {
+    const cand = parts.map((p, i) => [p.length, i] as const).filter(([, i]) => !keep(parts[i]!)).sort((a, b) => b[0] - a[0])[0];
+    if (!cand) break;
+    parts = parts.filter((_, i) => i !== cand[1]);
+  }
+  t = parts.join(' ');
   return guruPrompt(t, max);
 }
 
@@ -251,12 +273,12 @@ export interface GuruPageModel { id: string; name: string; media: string; audio:
  * não deixa ler a lista; com a lista da página, os dados dela vencem.
  */
 export const GURU_AUDIO_VIDEO: GuruPageModel[] = [
+  { id: 'hailuo-03', name: 'MiniMax Hailuo H3 Turbo', provider: 'Leonardo Motion', media: 'video', audio: true, maxRefs: 3, maxFrames: 2, durations: [6, 10, 15] },
   { id: 'byte-seedance-2-5', name: 'Seedance 2.5', provider: 'Byte', media: 'video', audio: true, maxRefs: 9, maxFrames: 2, durations: [5, 10, 15] },
   { id: 'akool-pixverse-v6', name: 'PixVerse V6 (Akool)', provider: 'Akool AI', media: 'video', audio: true, maxRefs: 10, maxFrames: 2, durations: [5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15] },
   { id: 'akool-pixverse-c1-reference', name: 'PixVerse C1 Reference (Akool)', provider: 'Akool AI', media: 'video', audio: true, maxRefs: 7, maxFrames: 0, durations: [5, 8, 10] },
   { id: 'akool-pixverse-v5-6-reference', name: 'PixVerse V5.6 Reference (Akool)', provider: 'Akool AI', media: 'video', audio: true, maxRefs: 7, maxFrames: 0, durations: [5, 8, 10] },
   { id: 'byte-seedance-2-0-mini', name: 'Seedance 2.0 Mini', provider: 'Byte', media: 'video', audio: true, maxRefs: 4, maxFrames: 2, durations: [5] },
-  { id: 'hailuo-03', name: 'MiniMax Hailuo H3 Turbo', provider: 'Leonardo Motion', media: 'video', audio: true, maxRefs: 3, maxFrames: 2, durations: [6, 10, 15] },
   { id: 'ff-kling-3.0-omni', name: 'Kling 3.0 Omni O3 (Firefly)', provider: 'Adobe Firefly', media: 'video', audio: true, maxRefs: 0, maxFrames: 2, durations: [5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15] },
   { id: 'ff-kling-3.0', name: 'Kling 3.0 (Firefly)', provider: 'Adobe Firefly', media: 'video', audio: true, maxRefs: 0, maxFrames: 2, durations: [5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15] },
   { id: 'ff-veo-3.1-fast', name: 'Veo 3.1 Fast (Firefly)', provider: 'Adobe Firefly', media: 'video', audio: true, maxRefs: 0, maxFrames: 2, durations: [4, 6, 8] },

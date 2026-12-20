@@ -22,7 +22,7 @@ import { runShowrunner, showrunnerKind } from './showrunner';
 import * as prov from './providers';
 import * as ff from './ffmpeg';
 import { clipDefectScore, judgeClipWith } from './vision';
-import { GURU_SLOTS, guruAccountError, guruProviderOutage, GURU_OUTAGE_TRIES, guruGenerate, guruLoginAt, guruHealth, guruSeconds, guruNote, guruPageModels, guruPlan, guruPrompt, guruVideoCandidates, guruWants, GURU_AUDIO_VIDEO, GURU_IMAGE_DEFAULT, GURU_MAX_PROMPT, GURU_MAX_REFS, GURU_MODELS, type GuruInputs, type GuruPageModel } from './guru';
+import { GURU_SLOTS, guruAccountError, guruProviderOutage, GURU_OUTAGE_TRIES, guruGenerate, guruLoginAt, guruHealth, guruSeconds, guruNote, guruPageModels, guruPlan, guruPrompt, guruVideoCandidates, guruWants, GURU_AUDIO_VIDEO, GURU_IMAGE_DEFAULT, GURU_VIDEO_DEFAULT, GURU_MAX_PROMPT, GURU_MAX_REFS, GURU_MODELS, type GuruInputs, type GuruPageModel } from './guru';
 import { graphFamily, injectModelLora, projectPeriod } from '../shared/period-style';
 import { CINE_LORA_STRENGTH, defaultCineLora, photoRealStyle } from '../shared/h3-loras';
 import { depthBlurClip, depthBlurSigma } from './depth-blur';
@@ -2827,7 +2827,7 @@ async function guruExec(c: ExecContext): Promise<ExecResult> {
     /* duração: a da etapa, senão a da cena (antes sempre 10 s — a cena de 6 s vinha com 4 s sobrando) */
     /* 5 a 10 s por clipe (pedido do usuário); o modelo arredonda para cima, dentro do que aceita */
     const wantSec = Math.min(10, Math.max(5, b.seconds ?? (Math.round(Number(scene.durationSec) || 0) || 10)));
-    const seconds = guruSeconds(wantSec, GURU_MODELS[b.model ?? 'seedance-2-5'] ?? GURU_MODELS['seedance-2-5']!);
+    const seconds = guruSeconds(wantSec, GURU_MODELS[b.model ?? GURU_VIDEO_DEFAULT] ?? GURU_MODELS['seedance-2-5']!);
     let prompt: string; let images: string[] = [];
     /* texto sem o mapa "<Picture N> é …" (modo quadros ou só texto: as imagens não são as referências) */
     let promptNoPics: string | undefined;
@@ -2850,13 +2850,13 @@ async function guruExec(c: ExecContext): Promise<ExecResult> {
     }
     const sent = guruPrompt(prompt);
     if (sent.length < prompt.replace(/\s+/g, ' ').trim().length) c.log(`Guru Studio: prompt de ${prompt.length} caracteres cortado em ${sent.length} (limite ${GURU_MAX_PROMPT})`);
-    saveScenePrompt(c, sent, `Guru Studio ${GURU_MODELS[b.model ?? 'seedance-2-5']?.name ?? 'Seedance 2.5'}`);
+    saveScenePrompt(c, sent, `Guru Studio ${GURU_MODELS[b.model ?? GURU_VIDEO_DEFAULT]?.name ?? GURU_AUDIO_VIDEO.find((x) => x.id === (b.model ?? GURU_VIDEO_DEFAULT))?.name ?? b.model ?? GURU_VIDEO_DEFAULT}`);
     const port = await ensureFlowBrowser(c.settings, acc.id, c.log, { headless: true });
     const relogin = isHeadlessBrowser(acc.id) ? () => withVisibleBrowser(c.settings, acc.id, 'about:blank', c.log, (p) => guruLoginAt(p, c.log, c.signal)) : undefined;
     const dest = primaryFile('video', c);
     /* o modelo pedido falhou → os OUTROS modelos de vídeo com áudio/fala que a página oferece; todos falharam → o erro sobe
        e a etapa segue para a reserva (MiniMax H3 Taomate no ComfyUI) só nesta cena */
-    const preferred = GURU_MODELS[b.model ?? 'seedance-2-5']?.id ?? String(b.model);
+    const preferred = GURU_MODELS[b.model ?? GURU_VIDEO_DEFAULT]?.id ?? String(b.model);
     /* ordem: o pedido (se não anda falhando), quem gerou por último, os de referência de personagem e os de só texto, todos com áudio */
     /* o que a cena tem: 1º/último quadro (storyboard ou escolhido), retratos (referências) e a imagem da cena */
     const abs = (f?: string) => (f ? (path.isAbsolute(f) ? f : path.join(c.projectDir, f)) : '');
@@ -2877,9 +2877,9 @@ async function guruExec(c: ExecContext): Promise<ExecResult> {
         const plan = guruPlan(spec, have);
         if (i > 0 || plan.mode !== want) c.log(`Guru Studio: ${m.name} — ${plan.why}`);
         const mapped = plan.mode === 'elements' && plan.refs.every((r, k) => r === images[k]);
-        await guruGenerate({ port, prompt: mapped || !promptNoPics ? sent : guruPrompt(promptNoPics), images: plan.refs, frames: plan.first ? { first: plan.first, last: plan.last } : undefined, aspect: c.project.aspect ?? '16:9', seconds, model: b.model, modelId: id === preferred && GURU_MODELS[b.model ?? 'seedance-2-5'] ? undefined : id,
+        await guruGenerate({ port, prompt: mapped || !promptNoPics ? sent : guruPrompt(promptNoPics), images: plan.refs, frames: plan.first ? { first: plan.first, last: plan.last } : undefined, aspect: c.project.aspect ?? '16:9', seconds, model: b.model, modelId: id === preferred && GURU_MODELS[b.model ?? GURU_VIDEO_DEFAULT] ? undefined : id,
           /* modelo principal escolhido pelo id da página (ex.: akool-pixverse-v6): vai com a ficha dele, não a do Seedance */
-          spec: id === preferred && GURU_MODELS[b.model ?? 'seedance-2-5'] ? undefined : { durations: m.durations, maxRefs: spec.maxRefs ?? 0, name: m.name }, dest, log: c.log, signal: c.signal, relogin });
+          spec: id === preferred && GURU_MODELS[b.model ?? GURU_VIDEO_DEFAULT] ? undefined : { durations: m.durations, maxRefs: spec.maxRefs ?? 0, name: m.name }, dest, log: c.log, signal: c.signal, relogin });
         guruNote(id, true);
         if (id !== preferred) c.log(`Guru Studio: cena gerada com ${m.name} (${m.provider ?? 'Guru Studio'}) — o modelo pedido falhou`);
         return { files: [dest] };
