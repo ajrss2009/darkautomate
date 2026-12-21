@@ -326,6 +326,8 @@ export function cacheKey(project: Project, step: RouteStep, binding: Binding, sc
         tn: project.tracks?.narration?.muted || undefined, tm: project.tracks?.music?.muted || undefined, tx: project.tracks?.sfx?.muted || undefined };
       return Object.values(m).some((v) => v !== undefined) ? m : undefined;
     })() : undefined,
+    /* regra de áudio da montagem v2: fala nativa do clipe quando não há narração (montagens mudas antigas são refeitas) */
+    av: step.kind === 'edit' ? 2 : undefined,
     /* nome do personagem na tela: ligar/desligar refaz a montagem */
     nc: step.kind === 'edit' && project.nameCards ? 1 : undefined,
     fsh: project.faceSheets && (step.kind === 'video' || (step.bindings ?? []).some((b) => (b as { tool?: string }).tool === 'library-refs')) ? 1 : undefined,
