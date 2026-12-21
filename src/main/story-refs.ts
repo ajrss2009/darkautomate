@@ -548,6 +548,11 @@ export function cloneCharacterRef(s: Settings, p: Project, projectDir: string): 
 export interface Ref2vRefs { pictures: RefPicture[]; files: string[]; wardrobe: string; ages: Array<{ name: string; age: string }>; identities: Array<{ name: string; look: string }> }
 
 /** Referências de UMA cena, na ordem: personagens em quadro, cenário, objetos e o painel de composição (máx. 9). */
+/** skill "Remix pela descrição": quadros e vídeo gerados pela descrição das cenas, sem imagens do vídeo original */
+export function remixByDescription(p: Pick<Project, 'skillId' | 'routeId'> & { skill?: { id?: string }; route?: { id?: string } }): boolean {
+  return /remix-descricao/.test(`${p.skillId ?? p.skill?.id ?? ''} ${p.routeId ?? p.route?.id ?? ''}`);
+}
+
 export function ref2vPictures(s: Settings, p: Project, projectDir: string, scene: Scene, opts: { direct?: boolean; noSet?: boolean; storyboard?: boolean } = {}): Ref2vRefs {
   const pictures: RefPicture[] = []; const files: string[] = [];
   const cast = castInShots(projectDir, scene).slice(0, 4);
@@ -614,6 +619,8 @@ export function ref2vPictures(s: Settings, p: Project, projectDir: string, scene
   /* quadro do ORIGINAL nítido: com 3 pessoas o H3 copiou os ROSTOS das atrizes do original em vez das folhas do elenco
      (test-remix-3, s01). Vai um GUIA DESFOCADO: posições, distância, ângulo, luz e cor — sem rosto nenhum. */
   const isOrig = !!pf && /[\\/]targets[\\/]p\d+\.jpg$/i.test(pf);
+  /* REMIX PELA DESCRIÇÃO: nenhuma imagem do vídeo original vai ao gerador (nem guia desfocado) — o quadro sai do texto da cena */
+  if (isOrig && remixByDescription(p)) pf = undefined;
   if (pf && isOrig) pf = guideFrame(s, pf);
   else if (pf) pf = descreenPanel(s, panelCrop(s, pf, scene.panelNote));
   /* quadro de GIBI num vídeo REALISTA: nítido, o H3 copiava os traços — chuva em riscos, balões, árvore e gente desenhada

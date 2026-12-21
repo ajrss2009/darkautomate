@@ -837,3 +837,17 @@ console.log('drama-extras tests: OK');
   assert.ok(g.guruProviderOutage('Upload de anexo ao CDN Byte falhou (HTTP 500): {"error":"Upload failed"}') && g.guruProviderOutage('Your render is still going') && !g.guruProviderOutage('limite diário'));
   console.log('ok   Guru: serviço do modelo fora do ar espera o mesmo modelo');
 }
+
+{
+  const ns = require('../main/ns-builtin') as typeof import('../main/ns-builtin');
+  const sr = require('../main/story-refs') as typeof import('../main/story-refs');
+  const sk = ns.NS_SKILLS.find((s) => s.id === 'remix-descricao');
+  const rt = ns.NS_ROUTES.find((r) => r.id === 'remix-descricao');
+  assert.ok(sk && rt, 'skill e rota padrão "Remix pela descrição"');
+  assert.equal(sk!.routeId, 'remix-descricao');
+  assert.ok(rt!.steps.some((st) => st.id === 'storyboard_frames' && /descrição/.test(st.label ?? '')));
+  assert.ok(/NÃO vão para os geradores/.test(String((sk as unknown as { steps: Record<string, string> }).steps.scene_plan)));
+  assert.ok(sr.remixByDescription({ skillId: 'remix-descricao', routeId: 'remix-descricao' }));
+  assert.ok(!sr.remixByDescription({ skillId: 'remix-video-referencia', routeId: 'remix-video-referencia' }));
+  console.log('ok   remix pela descrição: skill padrão, quadros pelo texto, sem o original');
+}

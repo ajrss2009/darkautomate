@@ -1815,3 +1815,29 @@ export const NS_ROUTES = [
     NS_ROUTES.push(route);
   }
 }
+
+/* REMIX PELA DESCRIÇÃO: o mesmo remix (mede, transcreve, elenco fixo, mesmo ritmo), mas os quadros do storyboard e o vídeo
+   saem da DESCRIÇÃO de cada cena — nenhuma imagem do vídeo original vai aos geradores (nem quadro, nem guia desfocado).
+   O 1º quadro de cada cena é gerado no MiniMax H3 Image com os retratos do elenco; o vídeo começa nele. */
+{
+  const sk = NS_SKILLS.find((s) => s.id === 'remix-video-referencia');
+  const rt = NS_ROUTES.find((r) => r.id === 'remix-video-referencia');
+  if (sk && rt && !NS_SKILLS.some((s) => s.id === 'remix-descricao')) {
+    const rules = `\n\nREMIX PELA DESCRIÇÃO: as imagens do vídeo original servem só para você ENTENDER a história (quem é quem, o que acontece, em que ordem). Elas NÃO vão para os geradores: o 1º quadro de cada cena é desenhado do zero a partir do TEXTO da cena. Por isso cada cena precisa de uma descrição visual COMPLETA e autossuficiente em INGLÊS: no 1º plano (shots[0]) diga o enquadramento (wide/medium/close-up), onde cada personagem está no quadro (esquerda/direita/centro, em pé/sentado/deitado), para onde olha, o que segura, o cenário (lugar, época, mobília), a hora do dia e a luz. Nunca escreva "como no original" nem "same as the reference": o gerador não vê o original.`;
+    const skill = JSON.parse(JSON.stringify(sk));
+    Object.assign(skill, {
+      id: 'remix-descricao', routeId: 'remix-descricao',
+      name: 'Remix pela descrição — quadros gerados pelas cenas (sem imagens do original) · MiniMax H3',
+      description: 'Remix de um vídeo de referência (mesmas medições, transcrição e modos do Remix de vídeo), mas os quadros do storyboard e os clipes são criados pela DESCRIÇÃO de cada cena: nenhuma imagem do vídeo original vai aos geradores. O 1º quadro de cada cena sai do MiniMax H3 Image com os retratos do elenco, e o vídeo começa nele.',
+      global: String(sk.global ?? '') + rules,
+      outputStyle: '🎞 Remix pela descrição · mede cortes e transcreve as falas do original\n✍ quadros criados pelo texto de cada cena (nenhuma imagem do original nos geradores)\n🖼 1º quadro no MiniMax H3 Image com os retratos do elenco\n🎬 vídeo MiniMax H3 a partir do quadro',
+    });
+    if (skill.steps?.scene_plan) skill.steps.scene_plan = String(skill.steps.scene_plan) + rules;
+    NS_SKILLS.push(skill);
+    const route = JSON.parse(JSON.stringify(rt));
+    route.id = 'remix-descricao';
+    route.name = 'Remix pela descrição — MiniMax H3 Image (quadro pelo texto) + MiniMax H3 vídeo';
+    for (const st of route.steps) if (st.id === 'storyboard_frames') st.label = 'Storyboard: 1º quadro de cada cena criado pela descrição (MiniMax H3 Image + retratos, sem o original) — você troca ou edita antes do vídeo';
+    NS_ROUTES.push(route);
+  }
+}
