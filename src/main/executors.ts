@@ -4047,7 +4047,9 @@ const builtinExec = (o: ExecutorOptions): Executor => async (c) => {
       c.log(`acabamento do vídeo final: ${fin.length} filtro(s)`);
     }
     /* só áudio: out/ também tem marcadores (ex.: music-source.json) e listas de faixas */
-    const music = fs.readdirSync(c.outDir).find((f) => /^music.(mp3|wav|m4a|ogg|flac|aac)$/i.test(f));
+    /* a trilha MAIS NOVA (trocar de provedor deixa music.wav velha ao lado de music.mp3 nova) */
+    const music = fs.readdirSync(c.outDir).filter((f) => /^music.(mp3|wav|m4a|ogg|flac|aac)$/i.test(f))
+      .sort((a, b) => fs.statSync(path.join(c.outDir, b)).mtimeMs - fs.statSync(path.join(c.outDir, a)).mtimeMs)[0];
     /* volume da trilha: o do editor (projeto) vence o da rota; 0 = mudo (mudo da faixa também) */
     const musicVol = c.project.tracks?.music?.muted ? 0 : (c.project.musicVolume ?? Number(params.musicVolume ?? 0.05));
     /* TRILHA REATIVA (histórias): o volume sobe e desce com a intensidade de cada cena, na timeline real */
