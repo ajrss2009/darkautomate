@@ -2067,7 +2067,7 @@ if (!NS_SKILLS.some((s) => s.id === 'quadrinho-episodios')) {
    "timeoutSec": 2400,
    "id": "video",
    "kind": "video",
-   "label": "Clipe com fala — Guru Studio (1º) · MiniMax H3 ref2v",
+   "label": "Clipe com fala — Guru Studio (1º) · MiniMax H3 UltraFrame ref2v (ComfyUI) · Taomate ref2v",
    "scope": "scene",
    "onlySceneKinds": [
     "video"
@@ -2080,6 +2080,11 @@ if (!NS_SKILLS.some((s) => s.id === 'quadrinho-episodios')) {
      "account": "g1",
      "model": "akool-pixverse-v6"
     },
+     {
+      "type": "comfyui",
+      "server": "local",
+      "workflow": "minimax-h3-ultraframe-ref2v.json"
+     },
     {
      "type": "comfyui",
      "server": "local",

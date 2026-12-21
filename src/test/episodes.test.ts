@@ -47,4 +47,5 @@ assert.equal(ed.params!.episodes, true);
 assert.equal(ed.params!.compilation16x9, true);
 assert.equal(ed.params!.musicVolume, 0.02);
 assert.equal(rt!.steps.find((s) => s.id === 'video')!.bindings[0]!.site, 'guru');
+assert.equal((rt!.steps.find((s) => s.id === 'video')!.bindings[1] as { workflow?: string }).workflow, 'minimax-h3-ultraframe-ref2v.json');
 console.log('episodes ok');

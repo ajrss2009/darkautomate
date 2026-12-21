@@ -1568,6 +1568,21 @@ const comfyExec = (o: ExecutorOptions): Executor => async (c) => {
       c.log(`storyboard do original: H3 image-to-video a partir do quadro-chave${useLast ? ' até o último quadro do storyboard' : ''} (${W}x${H}, ${usePi ? 'pi-H3 1.5 DWD' : 'LoRA turbo'}, ${g2['15']!.inputs['steps']} passos)`);
     }
   }
+  /* workflows com VÁRIOS nós ref2v (UltraFrame: fase em baixa e em alta resolução): as referências, as vozes e o prompt do
+     primeiro valem para todos; UltraFrame em projeto vertical sai em Portrait 1080p */
+  {
+    const gg = graph as Record<string, { class_type?: string; inputs?: Record<string, unknown> }>;
+    const refNodes = Object.values(gg).filter((n) => n?.class_type === 'MiniMaxH3ReferenceToVideo');
+    if (refNodes.length > 1) {
+      const src = refNodes[0]!.inputs ?? {};
+      for (const n of refNodes.slice(1)) {
+        n.inputs ??= {};
+        for (const [k, v] of Object.entries(src)) if (/^ref_(images|audios)\./.test(k) || k === 'prompt') n.inputs[k] = v;
+      }
+    }
+    if (c.project.aspect === '9:16') for (const n of Object.values(gg)) if (n?.class_type === 'DWDUltraFrameConfig' && !/^Portrait/.test(String(n.inputs?.['resolution_preset'] ?? '')))
+      Object.assign(n.inputs ??= {}, { resolution_preset: 'Portrait 1080p (1088x1920 <- 768x1344)', low_res_width: 768, low_res_height: 1344, high_res_width: 1088, high_res_height: 1920 });
+  }
   saveScenePrompt(c, graphPrompts(graph as Record<string, { class_type?: string; inputs?: Record<string, unknown> }>), `ComfyUI ${b.workflow ?? ''}`);
   const pid = await client.submit(graph);
   c.log(`ComfyUI prompt_id=${pid}`);

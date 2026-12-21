@@ -1,0 +1,8 @@
+{
+  "_doc": "MiniMax H3 Ref2VA pruned int8 + DWD UltraFrame (Relic Studios) com REFERÊNCIAS: 2 passos em baixa resolução, upscale latente (h3_upscaler_lms_v0.1) e 1 passo em 1080p. Sem quadro fixo: o app envia como <Picture N> os retratos do elenco em quadro, o cenário, os objetos e o painel, nas DUAS fases (nós 16 e 17), e monta o prompt de uma linha a partir dos planos da cena. Projeto 9:16 → preset Portrait 1080p. Low VRAM + FFN em blocos para 12 GB. Saída: nó 29.",
+  "outputNode": "29",
+  "vars": {},
+  "ref2vFull": true,
+  "label": "ComfyUI · MiniMax H3 DWD UltraFrame 2+1 — ref2v (elenco + cenário + painel) → 1080p com áudio",
+  "capability": "video"
+}
