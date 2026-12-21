@@ -1,5 +1,6 @@
 import * as assert from 'node:assert/strict';
-import { seriesTargetSec, isEpisodesSkill, protagonistOf, hookScene, recapLine, recapShots, recapSeconds, voiceRefScene, episodeLabels, splitLongParts } from '../main/episodes';
+import { seriesTargetSec, isEpisodesSkill, protagonistOf, hookScene, recapLine, recapShots, recapSeconds, voiceRefScene, episodeLabels, splitLongParts, recapLinePrompt, parseRecapLine } from '../main/episodes';
+import { stepTimeoutSec } from '../main/timeouts';
 import { partPlan } from '../main/series-parts';
 import { NS_SKILLS, NS_ROUTES } from '../main/ns-builtin';
 
@@ -69,4 +70,11 @@ console.log('episodes ok');
   const same = splitLongParts([parts[1]!], sc, tl);
   assert.equal(same.parts.length, 1);
 }
+assert.equal(parseRecapLine('ok {"recap":"Acordei casada com um morto que abriu os olhos."}'), 'Acordei casada com um morto que abriu os olhos.');
+assert.equal(parseRecapLine('{"recap":"..."}'), undefined);
+assert.equal(parseRecapLine('nada'), undefined);
+assert.ok(recapLinePrompt({ part: 1, from: 0, to: 9, scenes: ['a'] }, [{ id: 'a', shots: [{ speaker: 'JÚLIA', line: 'Onde estou?', thought: true }] }] as never[], 'JÚLIA').includes('JÚLIA (pensando): "Onde estou?"'));
+/* montagem em episódios: prazo maior que o da rota (a voz clonada espera a fila da GPU) */
+assert.equal(stepTimeoutSec({ id: 'edit', kind: 'edit', timeoutSec: 1800, params: { episodes: true } }, 830), 3600 + 7 * 900);
+assert.equal(stepTimeoutSec({ id: 'edit', kind: 'edit', timeoutSec: 1800 }, 830), 1800);
 console.log('episodes split ok');

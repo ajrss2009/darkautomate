@@ -81,7 +81,7 @@ import * as libChars from './characters';
 const ADOPTED = new Set<string>();
 import { clipInsertAt, insertClipAt, insertProductClip, productClipInfoFile } from './product-clip';
 import { buildSeries, partPlan } from './series-parts';
-import { buildEpisodes, episodeLabels, protagonistOf, voiceRefScene, splitLongParts, EPISODE_MAX_SEC, EPISODE_MIN_SEC } from './episodes';
+import { buildEpisodes, episodeLabels, protagonistOf, voiceRefScene, splitLongParts, recapLine, recapLinePrompt, parseRecapLine, EPISODE_MAX_SEC, EPISODE_MIN_SEC } from './episodes';
 import { castNames as storyCast, readRecapInfo, buildRecap, parseRecapPick, prevClips, recapInfoFile, recapPickFile, recapPickPrompt, recapPlan, RECAP_VOICE_MIN, RECAP_VOICE_MAX } from './recap';
 import { IMAGE_EXT, takeMedia, bankCoverage, words as mediaWords } from './media-bank';
 import { llmJson } from './editor';
@@ -2606,6 +2606,10 @@ function protagonistNarrator(c: ExecContext, o: ExecutorOptions): (text: string,
   return async (text, dest) => {
     ref ??= refAudio().catch(() => undefined);
     const r = await ref;
+    /* voz clonada guardada: nova tentativa ou nova montagem não volta para a fila da GPU */
+    const kept = r ? path.join(c.outDir, 'recap-voz-clonada', crypto.createHash('sha1').update(text).update(fs.readFileSync(r)).digest('hex').slice(0, 16) + '.mp3') : undefined;
+    if (kept && fs.existsSync(kept)) { fs.copyFileSync(kept, dest); return dest; }
+    const keep = () => { if (kept) { fs.mkdirSync(path.dirname(kept), { recursive: true }); fs.copyFileSync(dest, kept); } return dest; };
     const wf = resolveWorkflowPath(o.workflowsDir, c.settings, 'omnivoice-clone-tts.json');
     const srv = c.settings.comfyServers.find((x) => x.id === 'local') ?? c.settings.comfyServers[0];
     if (r && srv && fs.existsSync(wf)) {
@@ -2616,7 +2620,7 @@ function protagonistNarrator(c: ExecContext, o: ExecutorOptions): (text: string,
           const graph = applyVariables(JSON.parse(fs.readFileSync(wf, 'utf8')), { ...(side.vars ?? {}), text, seed: 7, ref_audio: await client.upload(r) }, side.mapping);
           const pid = await client.submit(graph);
           const a = collectOutputs(await client.waitFor(pid, c.signal, () => {}), side.outputNode).find((x) => x.kind === 'audio');
-          if (a) { await client.download(a, dest); return dest; }
+          if (a) { await client.download(a, dest); return keep(); }
         }
       } catch (e) { if (c.signal.aborted) throw e; c.log(`episódios: OmniVoice no ComfyUI falhou (${(e as Error).message.slice(0, 120)}) — tentando o OmniVoice do Wan2GP`); }
     }
@@ -2630,7 +2634,7 @@ function protagonistNarrator(c: ExecContext, o: ExecutorOptions): (text: string,
         applyWan2gpReferenceVoice(settings, r);
         const g = await client.generate('omnivoice', settings, c.signal, () => {});
         const f = g.files.find((x) => /\.(wav|mp3|flac|m4a|ogg)$/i.test(x)) ?? g.files[0];
-        if (f && fs.existsSync(f)) { fs.copyFileSync(f, dest); return dest; }
+        if (f && fs.existsSync(f)) { fs.copyFileSync(f, dest); return keep(); }
       } catch (e) { if (c.signal.aborted) throw e; c.log(`episódios: OmniVoice do Wan2GP falhou (${(e as Error).message.slice(0, 120)}) — voz do Google`); }
     }
     c.log('⚠ episódios: sem clonagem de voz disponível — recapitulação com a voz do Google (diferente da voz dos clipes)');
@@ -4256,10 +4260,25 @@ const builtinExec = (o: ExecutorOptions): Executor => async (c) => {
         const sp = splitLongParts(plan.parts, c.project.scenes, timeline, maxEp, EPISODE_MIN_SEC);
         for (const x of sp.splits) c.log(`episódios: o episódio ${x.from} passava de ${maxEp} s — dividido em ${x.into}`);
         plan.parts = sp.parts;
+        /* o episódio que nasceu da divisão também recapitula: a frase vem do harness do projeto (guardada para as próximas montagens) */
+        const recapFile = path.join(c.outDir, 'recap-episodios.json');
+        const saved: Record<string, string> = (() => { try { return JSON.parse(fs.readFileSync(recapFile, 'utf8')); } catch { return {}; } })();
+        const epScenes = c.project.scenes.map((s) => ({ ...s }));
+        for (const [i, p] of plan.parts.entries()) {
+          if (i === 0 || !sp.splits.length || recapLine(p, epScenes)) continue;
+          const prev = plan.parts[i - 1]!, prompt = recapLinePrompt(prev, epScenes, protagonistOf(epScenes), c.project.language);
+          const key = crypto.createHash('sha1').update(prompt).digest('hex').slice(0, 16);
+          try {
+            const line = saved[key] ?? parseRecapLine(await askProjectHarness(c, prompt, [], c.outDir));
+            if (!line) { c.log(`⚠ episódio ${p.part}: sem frase de recapitulação`); continue; }
+            saved[key] = line; fs.writeFileSync(recapFile, JSON.stringify(saved, null, 1));
+            epScenes.find((s) => s.id === p.scenes[0])!.recap = line;
+          } catch (e) { if (c.signal.aborted) throw e; c.log(`⚠ episódio ${p.part}: sem frase de recapitulação (${(e as Error).message.slice(0, 120)})`); }
+        }
         if (plan.parts.length >= 1) {
           const off = readRecapInfo(c.outDir)?.seconds ?? 0;
           const narrate = protagonistNarrator(c, o);
-          await buildEpisodes({ ffmpeg: c.settings.ffmpeg, ffprobe: c.settings.ffprobe, final, outDir: c.outDir, parts: plan.parts, scenes: c.project.scenes,
+          await buildEpisodes({ ffmpeg: c.settings.ffmpeg, ffprobe: c.settings.ffprobe, final, outDir: c.outDir, parts: plan.parts, scenes: epScenes,
             timeline, language: c.project.language, offset: off, signal: c.signal, log: c.log, narrate });
           if (plan.parts.length >= 2 && params.compilation16x9 !== false) {
             const r = await buildSeries({ ffmpeg: c.settings.ffmpeg, ffprobe: c.settings.ffprobe, final, outDir: c.outDir, parts: plan.parts, language: c.project.language, offset: off, signal: c.signal, compilation: true, skipParts: true, label: episodeLabels(c.project.language).ep });

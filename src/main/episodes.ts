@@ -78,6 +78,19 @@ export function recapLine(part: PartCut, scenes: SceneLike[]): string | undefine
   return undefined;
 }
 
+/** Pede a frase da recapitulação de um episódio que nasceu de uma divisão (o plano de cenas não a escreveu). Função pura. */
+export function recapLinePrompt(prev: PartCut, scenes: SceneLike[], who: string | undefined, language = 'pt-BR'): string {
+  const byId = new Map(scenes.map((s) => [s.id, s]));
+  const rows = prev.scenes.map((id) => byId.get(id)).filter((s): s is SceneLike => !!s)
+    .map((s) => `${s.id} ${s.title ?? ''}: ${(s.shots ?? []).filter((x) => x.line).map((x) => `${x.speaker ?? '?'}${x.thought ? ' (pensando)' : ''}: "${x.line}"`).join(' ')}`);
+  return `Estas são as cenas do episódio anterior de uma série:\n${rows.join('\n')}\n\nEscreva UMA frase em ${language}, de 8 a 14 palavras, em que ${who ?? 'a protagonista'} recapitula em pensamento, na primeira pessoa, o que mais importa desse episódio. Só fatos das cenas acima. Responda SOMENTE com JSON: {"recap":"..."}`;
+}
+export function parseRecapLine(out: string): string | undefined {
+  const m = [...String(out ?? '').matchAll(/"recap"\s*:\s*("(?:[^"\\]|\\.)*")/g)].pop();
+  if (!m) return undefined;
+  try { const s = String(JSON.parse(m[1]!)).trim(); const n = s.split(/\s+/).length; return n >= 4 && n <= 20 ? s : undefined; } catch { return undefined; }
+}
+
 /** Planos da recapitulação: as cenas mais intensas do episódio anterior, em ordem, divididas no tempo dado. Função pura. */
 export function recapShots(prev: PartCut, scenes: SceneLike[], timeline: TL, seconds: number, max = 3): Array<{ id: string; start: number; seconds: number }> {
   const byId = new Map(scenes.map((s) => [s.id, s]));
