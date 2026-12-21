@@ -1155,6 +1155,8 @@ export interface AutomationsConfig {
   agyAccount?: string;
   /** conta Google usada para enviar ao YouTube (vazio = a primeira com login) */
   youtubeAccount?: string;
+  /** Guru Studio com a janela do navegador à vista enquanto gera (padrão: sem janela; o login sempre aparece) */
+  showGuruBrowser?: boolean;
 }
 
 export type EngineEvent =

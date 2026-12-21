@@ -21,7 +21,7 @@ export interface AutoCtx { forge: Api; toast: (m: string, bad?: boolean) => void
 
 type Account = GoogleAccount & { dir: string; hasProfile: boolean; downloads: number; hasAgy: boolean; running: boolean };
 interface State {
-  config: { browserPath?: string; extensionDir?: string; flowUrl?: string; agyAccount?: string; youtubeAccount?: string };
+  config: { browserPath?: string; extensionDir?: string; flowUrl?: string; agyAccount?: string; youtubeAccount?: string; showGuruBrowser?: boolean };
   accounts: Account[]; browser: { path?: string; kind: string; extensions: boolean; note: string }; max: number; flowUrl: string;
 }
 interface Dl { file: string; name: string; size: number; at: string; kind: 'video' | 'image' | 'audio' | 'other' }
@@ -57,6 +57,13 @@ export async function renderAutomations(c: AutoCtx) {
           if (d) { await c.forge['autoSetConfig']({ extensionDir: d }); again(); }
         }) }, 'Escolher pasta…'),
         h('button', { onclick: () => void guard(async () => { await c.forge['autoSetConfig']({ extensionDir: ext.value }); c.toast('Extensão salva'); again(); }) }, 'Salvar')),
+      h('label', { class: 'row', title: 'Desligado (padrão): o Guru Studio gera sem janela e o navegador só aparece quando precisa entrar na conta. Ligado: a janela fica à vista enquanto gera. Vale na próxima geração (o app reabre o navegador no modo escolhido).' },
+        h('input', { type: 'checkbox', 'data-field': 'show-guru', ...(st.config.showGuruBrowser ? { checked: '' } : {}), onchange: (e: Event) => void guard(async () => {
+          const on = (e.target as HTMLInputElement).checked;
+          await c.forge['autoSetConfig']({ showGuruBrowser: on });
+          c.toast(on ? 'Guru Studio: a janela do navegador aparece na próxima geração' : 'Guru Studio: gera sem janela (o login ainda aparece quando precisar)');
+        }) }),
+        h('span', {}, '👁 Mostrar o navegador do Guru Studio enquanto gera'), h('span', { class: 'muted' }, '(padrão: sem janela; o login sempre aparece)')),
       !st.browser.extensions && st.config.extensionDir ? h('div', { class: 'tag running' }, '⚠ Este navegador não carrega extensões por pasta: instale a extensão pela loja dentro do navegador da conta (fica salva no perfil).') : null);
   };
 

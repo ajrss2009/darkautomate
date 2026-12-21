@@ -2899,7 +2899,7 @@ async function guruExec(c: ExecContext): Promise<ExecResult> {
       const prompt = guruPrompt(k === 'thumbnail' ? thumbnailPrompt(c) : visualPrompt(c));
       const imgs = c.scene ? charactersInScene(c.projectDir, c.scene, 4).map((ch) => characterPhoto(c.project, c.projectDir, ch.name) ?? portraitFile(c.projectDir, ch.name)).filter((f): f is string => !!f && fs.existsSync(f)) : [];
       saveScenePrompt(c, prompt, `Guru Studio ${b.model || GURU_IMAGE_DEFAULT}`);
-      const port = await ensureFlowBrowser(c.settings, acc.id, c.log, { headless: true });
+      const port = await ensureFlowBrowser(c.settings, acc.id, c.log, { headless: !c.settings.automations?.showGuruBrowser });
       const relogin = isHeadlessBrowser(acc.id) ? () => withVisibleBrowser(c.settings, acc.id, 'about:blank', c.log, (p) => guruLoginAt(p, c.log, c.signal)) : undefined;
       const dest = primaryFile(k, c);
       await guruGenerate({ port, prompt, images: imgs, aspect: c.project.aspect ?? '16:9', media: 'image', modelId: b.model, dest, log: c.log, signal: c.signal, relogin });
@@ -2935,7 +2935,7 @@ async function guruExec(c: ExecContext): Promise<ExecResult> {
     const sent = guruPrompt(prompt);
     if (sent.length < prompt.replace(/\s+/g, ' ').trim().length) c.log(`Guru Studio: prompt de ${prompt.length} caracteres cortado em ${sent.length} (limite ${GURU_MAX_PROMPT})`);
     saveScenePrompt(c, sent, `Guru Studio ${GURU_MODELS[b.model ?? GURU_VIDEO_DEFAULT]?.name ?? GURU_AUDIO_VIDEO.find((x) => x.id === (b.model ?? GURU_VIDEO_DEFAULT))?.name ?? b.model ?? GURU_VIDEO_DEFAULT}`);
-    const port = await ensureFlowBrowser(c.settings, acc.id, c.log, { headless: true });
+    const port = await ensureFlowBrowser(c.settings, acc.id, c.log, { headless: !c.settings.automations?.showGuruBrowser });
     const relogin = isHeadlessBrowser(acc.id) ? () => withVisibleBrowser(c.settings, acc.id, 'about:blank', c.log, (p) => guruLoginAt(p, c.log, c.signal)) : undefined;
     const dest = primaryFile('video', c);
     /* o modelo pedido falhou → os OUTROS modelos de vídeo com áudio/fala que a página oferece; todos falharam → o erro sobe

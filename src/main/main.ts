@@ -2570,9 +2570,10 @@ function registerIpc() {
   const autoState = () => ({ config: auto.config(settings), accounts: auto.listAccounts(settings), browser: auto.detectBrowser(settings), max: auto.MAX_ACCOUNTS, flowUrl: auto.config(settings).flowUrl || auto.DEFAULT_FLOW_URL });
   const autoSave = () => { saveSettings(settings); return autoState(); };
   h('auto:get', () => autoState());
-  h('auto:set-config', (patch: { browserPath?: string; extensionDir?: string; flowUrl?: string }) => {
+  h('auto:set-config', (patch: { browserPath?: string; extensionDir?: string; flowUrl?: string; showGuruBrowser?: boolean }) => {
     const cfg = auto.config(settings);
     for (const k of ['browserPath', 'extensionDir', 'flowUrl'] as const) if (k in patch) cfg[k] = String(patch[k] ?? '').trim() || undefined;
+    if ('showGuruBrowser' in patch) cfg.showGuruBrowser = patch.showGuruBrowser === true || undefined;
     return autoSave();
   });
   h('auto:account-add', (label: string, email?: string) => { auto.addAccount(settings, label, email); return autoSave(); });

@@ -47,15 +47,34 @@ export function closeFlowBrowser(id: string): boolean {
 }
 /** Garante o navegador da conta aberto com a porta de automação; abre se preciso. */
 export async function ensureFlowBrowser(s: Settings, id: string, log: (l: string) => void, opts: { headless?: boolean } = {}): Promise<number> {
+  /* uma troca de modo por vez por conta (várias cenas podem pedir o navegador ao mesmo tempo) */
+  const prev = modeSwitch.get(id);
+  if (prev) await prev.catch(() => undefined);
   const port = portFor(id);
   const up = async () => { try { return (await fetch(`http://127.0.0.1:${port}/json/version`, { signal: AbortSignal.timeout(5000) })).ok; } catch { return false; } };
-  if (await up()) return port;
+  if (await up()) {
+    /* o navegador já aberto está no modo errado (com janela quando a geração pede sem janela, ou o contrário):
+       fecha salvando a sessão e reabre no modo pedido — nunca durante um login à vista */
+    const isHidden = headlessIds.has(id) && running.has(id);
+    if (opts.headless === undefined || isHidden === !!opts.headless || visibleRuns.has(id)) return port;
+    const job = (async () => {
+      log(opts.headless ? `navegador da conta ${id} estava com janela — reabrindo sem janela (Configurações → Automações → "Mostrar o navegador do Guru" para ver)` : `reabrindo o navegador da conta ${id} com janela`);
+      await closeGracefully(id);
+      openBrowser(s, id, 'url', 'about:blank', !!opts.headless);
+      for (let i = 0; i < 30; i++) { await new Promise((r) => setTimeout(r, 500)); if (await up()) return; }
+      throw new Error('o navegador da conta não respondeu na porta de automação depois de reabrir');
+    })();
+    modeSwitch.set(id, job);
+    try { await job; } finally { modeSwitch.delete(id); }
+    return port;
+  }
   if (running.has(id)) throw new Error('o navegador da conta está aberto sem a porta de automação — feche-o e tente de novo');
   log(opts.headless ? `abrindo o navegador da conta ${id} sem janela (só aparece se precisar entrar na conta)…` : `abrindo o navegador da conta ${id} para o Flow…`);
   openBrowser(s, id, 'url', 'about:blank', !!opts.headless);
   for (let i = 0; i < 30; i++) { await new Promise((r) => setTimeout(r, 500)); if (await up()) return port; }
   throw new Error('o navegador da conta não respondeu na porta de automação (se ele já estava aberto, feche e tente de novo)');
 }
+const modeSwitch = new Map<string, Promise<void>>();
 /** fecha o navegador da conta pelo próprio protocolo (grava cookies/sessão no perfil antes de sair) e espera a porta cair */
 async function closeGracefully(id: string): Promise<void> {
   const port = portFor(id);
