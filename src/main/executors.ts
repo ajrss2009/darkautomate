@@ -81,7 +81,7 @@ import * as libChars from './characters';
 const ADOPTED = new Set<string>();
 import { clipInsertAt, insertClipAt, insertProductClip, productClipInfoFile } from './product-clip';
 import { buildSeries, partPlan } from './series-parts';
-import { buildEpisodes, episodeLabels, protagonistOf, voiceRefScene } from './episodes';
+import { buildEpisodes, episodeLabels, protagonistOf, voiceRefScene, splitLongParts, EPISODE_MAX_SEC, EPISODE_MIN_SEC } from './episodes';
 import { castNames as storyCast, readRecapInfo, buildRecap, parseRecapPick, prevClips, recapInfoFile, recapPickFile, recapPickPrompt, recapPlan, RECAP_VOICE_MIN, RECAP_VOICE_MAX } from './recap';
 import { IMAGE_EXT, takeMedia, bankCoverage, words as mediaWords } from './media-bank';
 import { llmJson } from './editor';
@@ -4251,6 +4251,11 @@ const builtinExec = (o: ExecutorOptions): Executor => async (c) => {
       try {
         const plan = partPlan(c.project.scenes, timeline, { maxParts: Number(params.maxParts) || 60, minSec: 60, maxSec: 180 });
         for (const w of plan.warnings) c.log(`⚠ episódios: ${w}`);
+        /* episódio acima de 180 s: divide na reviravolta mais perto do meio (o plano de cenas pode ter marcado longo demais) */
+        const maxEp = Number(params.episodeMaxSec) || EPISODE_MAX_SEC;
+        const sp = splitLongParts(plan.parts, c.project.scenes, timeline, maxEp, EPISODE_MIN_SEC);
+        for (const x of sp.splits) c.log(`episódios: o episódio ${x.from} passava de ${maxEp} s — dividido em ${x.into}`);
+        plan.parts = sp.parts;
         if (plan.parts.length >= 1) {
           const off = readRecapInfo(c.outDir)?.seconds ?? 0;
           const narrate = protagonistNarrator(c, o);

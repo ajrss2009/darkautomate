@@ -4,7 +4,10 @@
  *      1) GANCHO: 2,5 s do momento mais forte DESTE episódio (prévia), antes de tudo;
  *      2) RECAPITULAÇÃO (do 2º em diante): até 5 s de cenas do episódio anterior com a PROTAGONISTA narrando em
  *         pensamento (voz clonada do próprio clipe, com eco), o som das cenas baixo por baixo;
- *      3) o episódio, que termina no gancho (reviravolta) — "CONTINUA NO EPISÓDIO N+1";
+ *      3) o episódio, que termina na reviravolta;
+ *      4) GANCHO DO PRÓXIMO: a prévia (2,5 s) do episódio seguinte com "CONTINUA NO EPISÓDIO N+1" — a mesma prévia
+ *         que abre o próximo, então quem viu o fim reconhece o começo;
+ *  - episódio acima de 180 s é dividido (splitLongParts) logo depois da cena mais intensa perto do meio;
  *  - a compilação 16:9 para o YouTube: os MESMOS clipes (o final.mp4), sem ganchos nem recapitulações entre os
  *    episódios — feita por buildSeries (series-parts.ts).
  * O plano de cenas marca "part" (episódio), "hook": true (a prévia) e "recap" (a frase da recapitulação) nas cenas.
@@ -94,6 +97,48 @@ export function recapSeconds(voiceSec: number, kind: 'short' | 'long'): number {
   return Math.max(min, Math.min(max, (voiceSec || 0) + 0.4));
 }
 
+export const EPISODE_MAX_SEC = 180;
+export const EPISODE_MIN_SEC = 60;
+
+/** Episódio acima do máximo vira 2+ episódios: cada corte numa troca de cena perto da fração ideal, logo depois da cena
+ *  mais intensa (a reviravolta que segura para o próximo). Os episódios são renumerados em ordem. Função pura. */
+export function splitLongParts(parts: PartCut[], scenes: SceneLike[], timeline: TL, maxSec = EPISODE_MAX_SEC, minSec = EPISODE_MIN_SEC): { parts: PartCut[]; splits: Array<{ from: number; into: number }> } {
+  const byId = new Map(scenes.map((s) => [s.id, s]));
+  const tl = new Map(timeline.scenes.map((t) => [t.id, t]));
+  const out: PartCut[] = []; const splits: Array<{ from: number; into: number }> = [];
+  for (const p of parts) {
+    const rows = p.scenes.map((id) => tl.get(id)).filter((t): t is { id: string; start: number; seconds: number } => !!t);
+    const dur = p.to - p.from;
+    const k = Math.min(rows.length, Math.ceil(dur / maxSec));
+    if (k < 2 || rows.length < 2) { out.push({ ...p, scenes: [...p.scenes] }); continue; }
+    const cuts: number[] = [];
+    for (let j = 1; j < k; j++) {
+      const target = p.from + (dur * j) / k, win = (dur / k) * 0.3;
+      const prevCut = cuts[cuts.length - 1] ?? 0;
+      const prevStart = prevCut ? rows[prevCut]!.start : p.from;
+      let best = -1, score = -Infinity;
+      for (let i = prevCut + 1; i < rows.length; i++) {
+        const b = rows[i]!.start, d = Math.abs(b - target);
+        if (d > win) continue;
+        /* nenhum pedaço abaixo do mínimo (se der) nem acima do máximo */
+        const short = b - prevStart < minSec || p.to - b < minSec ? 20 : 0;
+        const sc = sceneIntensity((byId.get(rows[i - 1]!.id) ?? {}) as Scene) * 10 - (d / win) * 10 - short;
+        if (sc > score) { score = sc; best = i; }
+      }
+      if (best < 0) best = rows.findIndex((r, i) => i > prevCut && r.start >= target);
+      if (best > 0 && best > prevCut) cuts.push(best);
+    }
+    const bounds = [0, ...cuts, rows.length];
+    for (let b = 0; b < bounds.length - 1; b++) {
+      const seg = rows.slice(bounds[b], bounds[b + 1]);
+      out.push({ part: 0, from: b === 0 ? p.from : seg[0]!.start, to: b === bounds.length - 2 ? p.to : seg[seg.length - 1]!.start + seg[seg.length - 1]!.seconds, scenes: seg.map((r) => r.id) });
+    }
+    splits.push({ from: p.part, into: bounds.length - 1 });
+  }
+  out.forEach((p, i) => { p.part = i + 1; });
+  return { parts: out, splits };
+}
+
 /** Trecho de referência da voz da protagonista: uma cena em que só ela fala (para clonar a voz). Função pura. */
 export function voiceRefScene(scenes: SceneLike[], who: string): string | undefined {
   const W = upper(who);
@@ -180,14 +225,26 @@ export async function buildEpisodes(o: EpisodeOpts): Promise<string[]> {
     const from = p.from + off, to = i === o.parts.length - 1 ? total : p.to + off, dur = Math.max(1, to - from);
     pieces.push(await cut(from, dur, path.join(tmp, `e${p.part}-corpo.mp4`), [
       `drawtext=${ff.fontArg()}textfile='${txt(`t${p.part}.txt`, `${lab.ep} ${p.part}`)}':expansion=none:fontsize=${f1}:fontcolor=white:borderw=4:bordercolor=black@0.7:x=(w-text_w)/2:y=h*0.12:enable='lt(t,2.2)'`,
-      ...(i < o.parts.length - 1 ? [`drawtext=${ff.fontArg()}textfile='${txt(`n${p.part}.txt`, `${lab.next} ${p.part + 1}`)}':expansion=none:fontsize=${f2}:fontcolor=0xF5C518:borderw=3:bordercolor=black@0.7:x=(w-text_w)/2:y=h*0.80:enable='gte(t,${(dur - 3).toFixed(2)})'`] : []),
     ], `afade=t=in:d=0.1,afade=t=out:st=${Math.max(0, dur - 0.4).toFixed(2)}:d=0.4`));
+    /* 4) GANCHO DO PRÓXIMO: a prévia do episódio seguinte, com "CONTINUA NO EPISÓDIO N+1" */
+    const nxt = o.parts[i + 1];
+    let teaser: string | undefined;
+    if (nxt) {
+      const nid = hookScene(nxt, o.scenes), nt = o.timeline.scenes.find((t) => t.id === nid);
+      if (nt) {
+        const hs = Math.min(HOOK_SEC, nt.seconds), nf = nt.start + off + Math.max(0, (nt.seconds - hs) / 2);
+        pieces.push(await cut(nf, hs, path.join(tmp, `e${p.part}-proximo.mp4`), [
+          `drawtext=${ff.fontArg()}textfile='${txt(`n${p.part}.txt`, `${lab.next} ${nxt.part}`)}':expansion=none:fontsize=${f2}:fontcolor=0xF5C518:borderw=3:bordercolor=black@0.7:x=(w-text_w)/2:y=h*0.80`,
+        ], `afade=t=in:d=0.1,afade=t=out:st=${(hs - 0.3).toFixed(2)}:d=0.3`));
+        teaser = nid;
+      }
+    }
     const file = path.join(dir, `episodio-${p.part}.mp4`);
     if (pieces.length === 1) fs.copyFileSync(pieces[0]!, file);
     else await ff.run(o.ffmpeg, ['-y', '-v', 'error', ...pieces.flatMap((x) => ['-i', x]), '-filter_complex',
       `${pieces.map((_, k) => `[${k}:v][${k}:a]`).join('')}concat=n=${pieces.length}:v=1:a=1[v][a]`, '-map', '[v]', '-map', '[a]', ...enc, '-movflags', '+faststart', file], o.signal);
     files.push(file);
-    o.log?.(`🎬 episódio ${p.part}: ${Math.round(await ff.duration(o.ffprobe, file))} s (${hid ? `prévia ${hid}` : 'sem prévia'}${line ? ' · recapitulação' : ''} · ${p.scenes[0]}–${p.scenes[p.scenes.length - 1]})`);
+    o.log?.(`🎬 episódio ${p.part}: ${Math.round(await ff.duration(o.ffprobe, file))} s (${hid ? `prévia ${hid}` : 'sem prévia'}${line ? ' · recapitulação' : ''}${teaser ? ` · gancho do próximo ${teaser}` : ''} · ${p.scenes[0]}–${p.scenes[p.scenes.length - 1]})`);
   }
   fs.rmSync(tmp, { recursive: true, force: true });
   fs.writeFileSync(path.join(dir, 'episodios.json'), JSON.stringify({ episodes: o.parts.map((p, i) => ({ ...p, file: path.basename(files[i]!), hook: hookScene(p, o.scenes), recap: i > 0 ? recapLine(p, o.scenes) : undefined })) }, null, 1));

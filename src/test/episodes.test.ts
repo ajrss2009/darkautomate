@@ -1,5 +1,5 @@
 import * as assert from 'node:assert/strict';
-import { seriesTargetSec, isEpisodesSkill, protagonistOf, hookScene, recapLine, recapShots, recapSeconds, voiceRefScene, episodeLabels } from '../main/episodes';
+import { seriesTargetSec, isEpisodesSkill, protagonistOf, hookScene, recapLine, recapShots, recapSeconds, voiceRefScene, episodeLabels, splitLongParts } from '../main/episodes';
 import { partPlan } from '../main/series-parts';
 import { NS_SKILLS, NS_ROUTES } from '../main/ns-builtin';
 
@@ -54,3 +54,19 @@ assert.equal(seriesTargetSec(0), undefined);
 assert.ok(isEpisodesSkill({ skillId: 'quadrinho-episodios' }) && !isEpisodesSkill({ skillId: 'x' }));
 assert.match(sk!.steps!.scene_plan!, /TODAS AS PÁGINAS/);
 console.log('episodes ok');
+
+/* episódio acima de 180 s é dividido na reviravolta perto do meio, renumerando os seguintes */
+{
+  const tl = { scenes: Array.from({ length: 30 }, (_, i) => ({ id: `x${i}`, start: i * 10, seconds: 10 })) };
+  const sc = tl.scenes.map((t, i) => ({ id: t.id, mood: i === 12 ? 'shock' : 'calm', shots: [] })) as never[];
+  const parts = [{ part: 1, from: 0, to: 250, scenes: tl.scenes.slice(0, 25).map((t) => t.id) }, { part: 2, from: 250, to: 300, scenes: tl.scenes.slice(25).map((t) => t.id) }];
+  const r = splitLongParts(parts, sc, tl);
+  assert.equal(r.parts.length, 3);
+  assert.deepEqual(r.parts.map((p) => p.part), [1, 2, 3]);
+  assert.ok(r.parts[0]!.to - r.parts[0]!.from <= 180 && r.parts[1]!.to - r.parts[1]!.from <= 180);
+  assert.equal(r.parts[2]!.scenes[0], 'x25');
+  assert.deepEqual(r.splits, [{ from: 1, into: 2 }]);
+  const same = splitLongParts([parts[1]!], sc, tl);
+  assert.equal(same.parts.length, 1);
+}
+console.log('episodes split ok');
