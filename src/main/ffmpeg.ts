@@ -926,6 +926,22 @@ export function nameCardFilters(nc: { file: string; subFile?: string }, seconds:
   return out;
 }
 
+/** nível médio (dB) das falas normais nos clipes: o pensamento sobe até ele */
+export const THOUGHT_TARGET_DB = -19;
+/** ganho do trecho de pensamento: só sobe (nunca abaixa), no máximo +18 dB; sem medida, um leve +2 dB (compensa o eco) */
+export function thoughtGainDb(mean: number | undefined): number {
+  if (mean === undefined || !Number.isFinite(mean) || mean < -80) return 2;
+  return Math.max(0, Math.min(18, THOUGHT_TARGET_DB - mean));
+}
+/** volume médio (dB) só onde a condição de tempo vale */
+async function meanVolumeIn(ffmpeg: string, input: string, cond: string, signal?: AbortSignal): Promise<number | undefined> {
+  try {
+    const r = await run(ffmpeg, ['-hide_banner', '-i', input, '-af', `aselect='gt(${cond},0)',volumedetect`, '-f', 'null', '-'], signal);
+    const m = /mean_volume:\s*(-?[\d.]+)/.exec(`${r.stderr ?? ''}${r.stdout ?? ''}`);
+    return m ? Number(m[1]) : undefined;
+  } catch (e) { if (signal?.aborted) throw e; return undefined; }
+}
+
 /**
  * Voz de pensamento: eco/reverberação leve (e um pouco mais suave) só nos trechos [a, b] da fala; o resto fica seco.
  * Saída WAV com a mesma duração da entrada.
@@ -936,5 +952,13 @@ export async function thoughtVoice(ffmpeg: string, input: string, out: string, r
     `[w]aecho=0.8:0.7:60|130|210:0.38|0.24|0.14,lowpass=f=6500,volume=0.95[e];` +
     `[d]volume='if(gt(${cond},0),0,1)':eval=frame[dd];[e]volume='if(gt(${cond},0),1,0)':eval=frame[ee];` +
     `[dd][ee]amix=inputs=2:duration=first:normalize=0[a]`;
-  await run(ffmpeg, ['-y', '-v', 'error', '-i', input, '-filter_complex', graph, '-map', '[a]', '-c:a', 'pcm_s16le', out], signal);
+  const wet = out.replace(/\.wav$/i, '') + '.eco.wav';
+  await run(ffmpeg, ['-y', '-v', 'error', '-i', input, '-filter_complex', graph, '-map', '[a]', '-c:a', 'pcm_s16le', wet], signal);
+  /* MESMO VOLUME DAS FALAS: o clipe do pensamento sai baixo (−25 a −28 dB) e o eco tira mais ~5 dB; mede o trecho JÁ com eco
+     e sobe só ele até o nível médio das falas (THOUGHT_TARGET_DB), com limitador para não estourar */
+  const gain = thoughtGainDb(await meanVolumeIn(ffmpeg, wet, cond, signal));
+  try {
+    if (gain < 0.5) { fs.copyFileSync(wet, out); return; }
+    await run(ffmpeg, ['-y', '-v', 'error', '-i', wet, '-af', `volume='if(gt(${cond},0),${Math.pow(10, gain / 20).toFixed(4)},1)':eval=frame,alimiter=limit=0.89:level=false`, '-c:a', 'pcm_s16le', out], signal);
+  } finally { fs.rmSync(wet, { force: true }); }
 }

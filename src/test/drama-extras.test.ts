@@ -845,9 +845,11 @@ console.log('drama-extras tests: OK');
   const rt = ns.NS_ROUTES.find((r) => r.id === 'remix-descricao');
   assert.ok(sk && rt, 'skill e rota padrão "Remix pela descrição"');
   assert.equal(sk!.routeId, 'remix-descricao');
-  assert.ok(rt!.steps.some((st) => st.id === 'storyboard_frames' && /descrição/.test(st.label ?? '')));
+  assert.ok(!rt!.steps.some((st) => st.id === 'storyboard_frames' || (st.dependsOn ?? []).includes('storyboard_frames')), 'sem quadros de storyboard');
+  assert.ok(rt!.steps.some((st) => st.kind === 'video') && rt!.steps.some((st) => st.id === 'refs'), 'vídeo pelas referências');
   assert.ok(/NÃO vão para os geradores/.test(String((sk as unknown as { steps: Record<string, string> }).steps.scene_plan)));
   assert.ok(sr.remixByDescription({ skillId: 'remix-descricao', routeId: 'remix-descricao' }));
   assert.ok(!sr.remixByDescription({ skillId: 'remix-video-referencia', routeId: 'remix-video-referencia' }));
-  console.log('ok   remix pela descrição: skill padrão, quadros pelo texto, sem o original');
+  { const ff = require('../main/ffmpeg') as typeof import('../main/ffmpeg'); assert.equal(ff.thoughtGainDb(-32), 13); assert.equal(ff.thoughtGainDb(-15), 0); assert.equal(ff.thoughtGainDb(-60), 18); assert.equal(ff.thoughtGainDb(undefined), 2); }
+  console.log('ok   remix pela descrição: sem quadros, referências + texto · pensamento no volume das falas');
 }

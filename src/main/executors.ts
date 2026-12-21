@@ -2544,21 +2544,6 @@ async function remixStoryboardFrames(c: ExecContext, o: ExecutorOptions): Promis
   const rel = (f: string) => path.relative(c.projectDir, f).split(path.sep).join('/');
   const refs = ref2vPictures(c.settings, c.project, c.projectDir, sc, { storyboard: true });
   const files: string[] = [];
-  /* REMIX PELA DESCRIÇÃO: o 1º quadro sai do TEXTO da cena (MiniMax H3 Image com os retratos), sem o plano do original;
-     sem último quadro (o vídeo termina onde a ação levar) */
-  if (remixByDescription(c.project)) {
-    const auto = path.join(board, `${sc.id}-inicio.png`);
-    const cur = abs(sc.firstFrame);
-    if (cur && fs.existsSync(cur) && path.resolve(cur) !== path.resolve(auto)) { c.log('storyboard: 1º quadro escolhido por você — mantido'); return { files: [cur] }; }
-    if (fs.existsSync(auto) && cur && path.resolve(cur) === path.resolve(auto)) { c.log('storyboard: 1º quadro já gerado pela descrição — mantido'); return { files: [auto] }; }
-    const kf = await descriptionKeyframe(c, o, refs, path.join(dir, 'inicio-descricao.png'));
-    if (!kf) throw new Error('storyboard pela descrição: MiniMax H3 Image indisponível no ComfyUI');
-    fs.copyFileSync(kf, auto);
-    sc.firstFrame = rel(auto);
-    delete sc.lastFrame; delete sc.frameMode;
-    c.log(`storyboard: 1º quadro gerado pela descrição da cena (${rel(auto)})`);
-    return { files: [auto] };
-  }
   for (const end of [false, true]) {
     const key = end ? 'lastFrame' : 'firstFrame';
     const label = end ? 'último quadro' : '1º quadro';
@@ -2586,45 +2571,6 @@ async function remixStoryboardFrames(c: ExecContext, o: ExecutorOptions): Promis
   }
   if (sc.firstFrame) sc.frameMode = 'first_last';
   return { files };
-}
-
-/** REMIX PELA DESCRIÇÃO: quadro de abertura da cena só pelo texto (1º plano, cenário, elenco) no MiniMax H3 Image t2i,
- *  com os retratos/folhas do elenco, cenário e objetos como <Picture N> — nenhuma imagem do vídeo original */
-async function descriptionKeyframe(c: ExecContext, o: ExecutorOptions, refs: { pictures: Array<{ role: string; name: string }>; files: string[] }, dest: string): Promise<string | undefined> {
-  const wfPath = resolveWorkflowPath(o.workflowsDir, c.settings, 'minimax-h3-image-t2i.json');
-  const srv = c.settings.comfyServers.find((x) => x.id === 'local') ?? c.settings.comfyServers[0];
-  if (!srv || !fs.existsSync(wfPath) || !c.scene) return undefined;
-  const client = new ComfyClient(srv);
-  for (let w = 0; !(await client.ping().catch(() => ({ ok: false }))).ok; w++) { if (w >= 60) return undefined; if (w === 0) c.log('MiniMax H3 Image: ComfyUI fora do ar — esperando voltar (até 10 min)…'); await new Promise<void>((r) => setTimeout(r, 10_000)); if (c.signal.aborted) throw new Error('cancelado'); }
-  const side = fs.existsSync(wfPath.replace(/\.json$/, '.map.json')) ? JSON.parse(fs.readFileSync(wfPath.replace(/\.json$/, '.map.json'), 'utf8')) : {};
-  const pics = refs.pictures.map((p, i) => ({ p, f: refs.files[i]! })).filter((x) => x.p.role !== 'panel' && x.f && fs.existsSync(x.f)).slice(0, 8);
-  const tags = pics.map((x, i) => x.p.role === 'character' ? `<Picture ${i + 1}> is ${x.p.name}: keep exactly this face, hair, age, body and outfit`
-    : x.p.role === 'location' ? `<Picture ${i + 1}> is the location ${x.p.name} (architecture, light and colors)` : `<Picture ${i + 1}> is the object ${x.p.name}`).join('. ');
-  const sc = c.scene;
-  const shot1 = (sc.shots ?? [])[0];
-  const first = shot1 ? [shot1.framing, shot1.action].filter(Boolean).join(': ') : '';
-  const prompt = [first ? `Opening frame of the scene, the FIRST shot only: ${first}` : 'Opening frame of the scene',
-    tags, visualPrompt(c).slice(0, 2500),
-    'Photorealistic cinematic film still, natural skin texture, real lighting, one single moment, each character appears only once. No text, letters, captions, subtitles, logos or watermarks.'].filter(Boolean).join('. ');
-  const max = Number(side.maxSide) || 1536, mul = Number(side.multiple) || 32;
-  const [aw, ah] = c.project.aspect === '9:16' ? [9, 16] : c.project.aspect === '1:1' ? [1, 1] : c.project.aspect === '4:5' ? [4, 5] : [16, 9];
-  const k = max / Math.max(aw, ah), width = Math.round((aw * k) / mul) * mul, height = Math.round((ah * k) / mul) * mul;
-  fs.mkdirSync(path.dirname(dest), { recursive: true });
-  fs.writeFileSync(dest.replace(/\.png$/, '-prompt.txt'), prompt);
-  const seed = ((projectSeed(c.project, c.settings) || 1234567) + sc.index * 7919 + (sc.variation ?? 0) * 104729) % 2147483647;
-  const graph = applyVariables(JSON.parse(fs.readFileSync(wfPath, 'utf8')), { ...(side.vars ?? {}), seed, prompt, width, height }, side.mapping) as Record<string, { class_type: string; inputs: Record<string, unknown> }>;
-  const enc = Object.entries(graph).find(([, n]) => n.class_type === 'MiniMaxH3ImageConditioning')?.[0];
-  for (const [i, x] of pics.entries()) {
-    if (!enc) break;
-    graph[`r${i + 1}`] = { class_type: 'LoadImage', inputs: { image: await client.upload(x.f) } };
-    graph[enc]!.inputs[`images.image_${i + 1}`] = [`r${i + 1}`, 0];
-  }
-  c.log(`storyboard pela descrição: MiniMax H3 Image (${width}x${height}) com ${pics.length} referência(s)${pics.length ? ` (${pics.map((x) => x.p.name).join(', ')})` : ''}…`);
-  const pid = await client.submit(graph);
-  const outs = collectOutputs(await client.waitFor(pid, c.signal, () => {}), side.outputNode).filter((x) => x.kind === 'images');
-  if (!outs.length) throw new Error('ComfyUI (MiniMax H3 Image) não devolveu imagem');
-  await client.download(outs[0]!, dest);
-  return dest;
 }
 
 /** quadro do original sem legendas, marcas d'água e logos (o revisor do projeto aponta as caixas; o ffmpeg apaga só nelas) */
