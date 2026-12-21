@@ -1,0 +1,50 @@
+import * as assert from 'node:assert/strict';
+import { protagonistOf, hookScene, recapLine, recapShots, recapSeconds, voiceRefScene, episodeLabels } from '../main/episodes';
+import { partPlan } from '../main/series-parts';
+import { NS_SKILLS, NS_ROUTES } from '../main/ns-builtin';
+
+const scenes = Array.from({ length: 40 }, (_, i) => ({
+  id: `s${String(i + 1).padStart(2, '0')}`, part: i < 14 ? 1 : i < 27 ? 2 : 3,
+  narration: i % 5 === 0 ? 'Grito! Socorro! Não pode ser!' : 'fala calma',
+  shots: i % 4 === 0 ? [{ speaker: 'JUDITH', line: 'hmm', thought: true }] : i % 4 === 1 ? [{ speaker: 'ERNE', line: 'oi' }] : [{ speaker: 'JUDITH', line: 'oi' }],
+  ...(i === 14 ? { recap: 'Ontem meu marido morto acordou no caixão.' } : {}), ...(i === 20 ? { hook: true } : {}),
+})) as never[];
+const timeline = { scenes: (scenes as Array<{ id: string }>).map((s, i) => ({ id: s.id, start: i * 7, seconds: 7 })) };
+
+assert.equal(protagonistOf(scenes), 'JUDITH');
+const plan = partPlan(scenes, timeline, { maxParts: 60, minSec: 60, maxSec: 180 });
+assert.equal(plan.source, 'plan');
+assert.equal(plan.parts.length, 3);
+assert.deepEqual(plan.parts.map((p) => p.scenes.length), [14, 13, 13]);
+/* prévia: a marcada; sem marca, a mais intensa (nunca a última do episódio) */
+assert.equal(hookScene(plan.parts[1]!, scenes), 's21');
+const h1 = hookScene(plan.parts[0]!, scenes)!;
+assert.ok(h1 !== 's14' && h1 !== 's01', h1);
+assert.equal(recapLine(plan.parts[1]!, scenes), 'Ontem meu marido morto acordou no caixão.');
+assert.equal(recapLine(plan.parts[2]!, scenes), undefined);
+const rs = recapShots(plan.parts[0]!, scenes, timeline, 4.5);
+assert.ok(rs.length >= 2 && rs.length <= 3);
+assert.ok(Math.abs(rs.reduce((a, s) => a + s.seconds, 0) - 4.5) < 0.01);
+assert.ok(rs.every((s, i) => i === 0 || s.start > rs[i - 1]!.start), 'em ordem');
+assert.equal(recapSeconds(3.1, 'short'), 3.5);
+assert.equal(recapSeconds(9, 'short'), 5);
+assert.equal(recapSeconds(2, 'long'), 5);
+assert.equal(recapSeconds(20, 'long'), 15);
+assert.ok(voiceRefScene(scenes, 'JUDITH'));
+assert.equal(episodeLabels('pt-BR').ep, 'EPISÓDIO');
+/* episódios além de 3 */
+const many = Array.from({ length: 60 }, (_, i) => ({ id: `e${i}`, part: Math.floor(i / 10) + 1, narration: 'x' })) as never[];
+const tl2 = { scenes: (many as Array<{ id: string }>).map((s, i) => ({ id: s.id, start: i * 8, seconds: 8 })) };
+assert.equal(partPlan(many, tl2, { maxParts: 60, minSec: 60, maxSec: 180 }).parts.length, 6);
+/* skill + rota padrão */
+const sk = NS_SKILLS.find((s) => s.id === 'quadrinho-episodios') as { aspect?: string; routeId?: string; steps?: Record<string, string> } | undefined;
+assert.ok(sk && sk.aspect === '9:16' && sk.routeId === 'quadrinho-episodios');
+assert.match(sk!.steps!.scene_plan!, /"recap"/);
+assert.match(sk!.steps!.scene_plan!, /"hook": true/);
+const rt = NS_ROUTES.find((r) => r.id === 'quadrinho-episodios') as { steps: Array<{ id: string; params?: Record<string, unknown>; bindings: Array<{ type: string; site?: string }> }> } | undefined;
+const ed = rt!.steps.find((s) => s.id === 'edit')!;
+assert.equal(ed.params!.episodes, true);
+assert.equal(ed.params!.compilation16x9, true);
+assert.equal(ed.params!.musicVolume, 0.02);
+assert.equal(rt!.steps.find((s) => s.id === 'video')!.bindings[0]!.site, 'guru');
+console.log('episodes ok');

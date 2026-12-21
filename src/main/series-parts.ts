@@ -78,8 +78,8 @@ export const partLabels = (language?: string) => LABEL[String(language ?? 'pt').
 
 const mmss = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 /** Capítulos do YouTube para o compilado (função pura). */
-export const youtubeChapters = (parts: PartCut[], language?: string, offset = 0): string =>
-  parts.map((p, i) => `${mmss(i === 0 ? 0 : p.from + offset)} ${partLabels(language).part} ${p.part}`).join('\n');
+export const youtubeChapters = (parts: PartCut[], language?: string, offset = 0, label?: string): string =>
+  parts.map((p, i) => `${mmss(i === 0 ? 0 : p.from + offset)} ${label ?? partLabels(language).part} ${p.part}`).join('\n');
 
 async function size(ffprobe: string, file: string, signal?: AbortSignal): Promise<{ w: number; h: number }> {
   const r = await ff.run(ffprobe, ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height', '-of', 'csv=p=0:s=x', file], signal);
@@ -90,7 +90,9 @@ async function size(ffprobe: string, file: string, signal?: AbortSignal): Promis
 const text = (dir: string, name: string, s: string) => { const f = path.join(dir, name); fs.writeFileSync(f, s); return ff.filterPath(f); };
 
 /** Corta o final.mp4 nas partes e grava o compilado horizontal (se o vídeo for vertical). */
-export async function buildSeries(o: { ffmpeg: string; ffprobe: string; final: string; outDir: string; parts: PartCut[]; language?: string; offset?: number; signal?: AbortSignal; compilation?: boolean }): Promise<{ parts: string[]; compilation?: string; chapters?: string }> {
+export async function buildSeries(o: { ffmpeg: string; ffprobe: string; final: string; outDir: string; parts: PartCut[]; language?: string; offset?: number; signal?: AbortSignal; compilation?: boolean;
+  /** episódios: só a compilação (os episódios saem de buildEpisodes) e o rótulo dos capítulos ("EPISÓDIO") */
+  skipParts?: boolean; label?: string }): Promise<{ parts: string[]; compilation?: string; chapters?: string }> {
   const dir = path.join(o.outDir, 'partes');
   fs.rmSync(dir, { recursive: true, force: true });
   fs.mkdirSync(dir, { recursive: true });
@@ -99,7 +101,7 @@ export async function buildSeries(o: { ffmpeg: string; ffprobe: string; final: s
   const L = partLabels(o.language), off = o.offset ?? 0, total = await ff.duration(o.ffprobe, o.final);
   const fs1 = Math.round(Math.min(w, h) * 0.075), fs2 = Math.round(Math.min(w, h) * 0.05);
   const out: string[] = [];
-  for (const [i, p] of o.parts.entries()) {
+  for (const [i, p] of (o.skipParts ? [] : o.parts).entries()) {
     /* a 1ª parte leva o resumo/clip que a montagem pôs no começo; as outras começam na cena */
     const from = i === 0 ? 0 : p.from + off, to = i === o.parts.length - 1 ? total : p.to + off, dur = Math.max(1, to - from);
     const vf = [
@@ -116,15 +118,15 @@ export async function buildSeries(o: { ffmpeg: string; ffprobe: string; final: s
   let compilation: string | undefined, chapters: string | undefined;
   if (o.compilation !== false && h > w) {
     /* compilado 16:9: o vídeo em pé no centro, o próprio vídeo desfocado no fundo e o título de cada parte na virada */
-    const titles = o.parts.slice(1).map((p) => `drawtext=${ff.fontArg()}textfile='${text(tmp, `c${p.part}.txt`, `${L.part} ${p.part}`)}':expansion=none:fontsize=72:fontcolor=white:borderw=4:bordercolor=black@0.7:x=(w-text_w)/2:y=h*0.08:enable='between(t,${(p.from + off).toFixed(2)},${(p.from + off + 2.5).toFixed(2)})'`);
+    const titles = o.parts.slice(1).map((p) => `drawtext=${ff.fontArg()}textfile='${text(tmp, `c${p.part}.txt`, `${o.label ?? L.part} ${p.part}`)}':expansion=none:fontsize=72:fontcolor=white:borderw=4:bordercolor=black@0.7:x=(w-text_w)/2:y=h*0.08:enable='between(t,${(p.from + off).toFixed(2)},${(p.from + off + 2.5).toFixed(2)})'`);
     compilation = path.join(dir, 'compilado-youtube.mp4');
     await ff.run(o.ffmpeg, ['-y', '-i', o.final, '-filter_complex',
       `[0:v]split=2[a][b];[a]scale=1920:1080:force_original_aspect_ratio=increase,crop=1920:1080,boxblur=40:2,eq=brightness=-0.08[bg];[b]scale=-2:1080[fg];[bg][fg]overlay=(W-w)/2:0${titles.length ? `,${titles.join(',')}` : ''},format=yuv420p[v]`,
       '-map', '[v]', '-map', '0:a?', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-c:a', 'copy', '-movflags', '+faststart', compilation], o.signal);
     chapters = path.join(dir, 'capitulos-youtube.txt');
-    fs.writeFileSync(chapters, youtubeChapters(o.parts, o.language, off) + '\n');
+    fs.writeFileSync(chapters, youtubeChapters(o.parts, o.language, off, o.label) + '\n');
   }
   fs.rmSync(tmp, { recursive: true, force: true });
-  fs.writeFileSync(path.join(dir, 'partes.json'), JSON.stringify({ parts: o.parts.map((p, i) => ({ ...p, file: path.basename(out[i]!) })), compilation: compilation && path.basename(compilation) }, null, 1));
+  fs.writeFileSync(path.join(dir, 'partes.json'), JSON.stringify({ parts: o.parts.map((p, i) => ({ ...p, file: out[i] ? path.basename(out[i]!) : undefined })), compilation: compilation && path.basename(compilation) }, null, 1));
   return { parts: out, compilation, chapters };
 }

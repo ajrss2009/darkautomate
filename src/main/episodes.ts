@@ -1,0 +1,187 @@
+/**
+ * QUADRINHO EM EPISÓDIOS (skill "quadrinho-episodios"): a história é gerada UMA vez (um projeto, 9:16) e entregue como
+ *  - episódios de 60 a 180 s para TikTok/Instagram/Facebook (out/episodios/episodio-N.mp4), cada um:
+ *      1) GANCHO: 2,5 s do momento mais forte DESTE episódio (prévia), antes de tudo;
+ *      2) RECAPITULAÇÃO (do 2º em diante): até 5 s de cenas do episódio anterior com a PROTAGONISTA narrando em
+ *         pensamento (voz clonada do próprio clipe, com eco), o som das cenas baixo por baixo;
+ *      3) o episódio, que termina no gancho (reviravolta) — "CONTINUA NO EPISÓDIO N+1";
+ *  - a compilação 16:9 para o YouTube: os MESMOS clipes (o final.mp4), sem ganchos nem recapitulações entre os
+ *    episódios — feita por buildSeries (series-parts.ts).
+ * O plano de cenas marca "part" (episódio), "hook": true (a prévia) e "recap" (a frase da recapitulação) nas cenas.
+ * As funções de escolha são puras; o ffmpeg fica em buildEpisodes.
+ */
+import * as fs from 'node:fs';
+import * as path from 'node:path';
+import * as ff from './ffmpeg';
+import type { Scene } from '../shared/types';
+import { sceneIntensity } from './music-brief';
+import type { PartCut } from './series-parts';
+
+export const HOOK_SEC = 2.5;
+/** recapitulação: episódio curto (até 5 s) · parte longa (5 a 15 s) */
+export const RECAP_SHORT_MAX = 5;
+export const RECAP_LONG_MIN = 5;
+export const RECAP_LONG_MAX = 15;
+
+type SceneLike = Pick<Scene, 'id'> & Partial<Scene> & { hook?: boolean; recap?: string; part?: number };
+type TL = { scenes: Array<{ id: string; start: number; seconds: number }> };
+
+const upper = (s?: string) => String(s ?? '').normalize('NFC').trim().toUpperCase();
+
+/** Protagonista: quem mais "pensa" (planos thought) e, sem isso, quem mais fala. Função pura. */
+export function protagonistOf(scenes: SceneLike[]): string | undefined {
+  const think = new Map<string, number>(), talk = new Map<string, number>();
+  for (const s of scenes) {
+    for (const sh of s.shots ?? []) {
+      const who = upper(sh.speaker);
+      if (!who) continue;
+      (sh.thought ? think : talk).set(who, ((sh.thought ? think : talk).get(who) ?? 0) + 1);
+    }
+    const sp = upper(s.speaker);
+    if (sp && !(s.shots ?? []).length) talk.set(sp, (talk.get(sp) ?? 0) + 1);
+  }
+  const top = (m: Map<string, number>) => [...m.entries()].sort((a, b) => b[1] - a[1])[0]?.[0];
+  return top(think) ?? top(talk);
+}
+
+/** Cena da prévia do episódio: a marcada "hook" ou a mais intensa (nunca a última: ela é o gancho final). Função pura. */
+export function hookScene(part: PartCut, scenes: SceneLike[]): string | undefined {
+  const byId = new Map(scenes.map((s) => [s.id, s]));
+  const ids = part.scenes.length > 1 ? part.scenes.slice(0, -1) : part.scenes;
+  const marked = ids.find((id) => byId.get(id)?.hook === true);
+  if (marked) return marked;
+  let best: string | undefined, score = -1;
+  for (const [i, id] of ids.entries()) {
+    const s = byId.get(id); if (!s) continue;
+    /* empate: a mais tardia (a tensão cresce para o fim), mas a 1ª cena só se não houver outra */
+    const sc = sceneIntensity(s as Scene) * 10 + i * 0.01 - (i === 0 && ids.length > 1 ? 5 : 0);
+    if (sc > score) { score = sc; best = id; }
+  }
+  return best;
+}
+
+/** Frase da recapitulação do episódio (a cena 1 do episódio leva "recap"); sem ela, nada de recapitulação. */
+export function recapLine(part: PartCut, scenes: SceneLike[]): string | undefined {
+  const byId = new Map(scenes.map((s) => [s.id, s]));
+  for (const id of part.scenes) { const r = String(byId.get(id)?.recap ?? '').trim(); if (r) return r; }
+  return undefined;
+}
+
+/** Planos da recapitulação: as cenas mais intensas do episódio anterior, em ordem, divididas no tempo dado. Função pura. */
+export function recapShots(prev: PartCut, scenes: SceneLike[], timeline: TL, seconds: number, max = 3): Array<{ id: string; start: number; seconds: number }> {
+  const byId = new Map(scenes.map((s) => [s.id, s]));
+  const rows = timeline.scenes.filter((t) => prev.scenes.includes(t.id));
+  if (!rows.length || seconds <= 0) return [];
+  const n = Math.max(1, Math.min(max, rows.length, Math.round(seconds / 1.6)));
+  const picked = rows.map((r, i) => ({ r, i, sc: sceneIntensity((byId.get(r.id) ?? {}) as Scene) * 10 + i * 0.01 }))
+    .sort((a, b) => b.sc - a.sc).slice(0, n).sort((a, b) => a.i - b.i);
+  const each = seconds / picked.length;
+  /* o miolo de cada cena (o começo costuma ser o plano de entrada) */
+  return picked.map(({ r }) => ({ id: r.id, start: r.start + Math.max(0, (r.seconds - each) / 2), seconds: Math.min(each, r.seconds) }));
+}
+
+/** Duração da recapitulação: a fala + respiro, dentro dos limites do formato. Função pura. */
+export function recapSeconds(voiceSec: number, kind: 'short' | 'long'): number {
+  const min = kind === 'short' ? 2.5 : RECAP_LONG_MIN, max = kind === 'short' ? RECAP_SHORT_MAX : RECAP_LONG_MAX;
+  return Math.max(min, Math.min(max, (voiceSec || 0) + 0.4));
+}
+
+/** Trecho de referência da voz da protagonista: uma cena em que só ela fala (para clonar a voz). Função pura. */
+export function voiceRefScene(scenes: SceneLike[], who: string): string | undefined {
+  const W = upper(who);
+  const solo = scenes.filter((s) => (s.shots ?? []).length && (s.shots ?? []).every((x) => !x.speaker || upper(x.speaker) === W) && (s.shots ?? []).some((x) => upper(x.speaker) === W));
+  return (solo.find((s) => !(s.shots ?? []).some((x) => x.thought)) ?? solo[0] ?? scenes.find((s) => upper(s.speaker) === W))?.id;
+}
+
+const L: Record<string, { ep: string; next: string }> = {
+  pt: { ep: 'EPISÓDIO', next: 'CONTINUA NO EPISÓDIO' }, en: { ep: 'EPISODE', next: 'TO BE CONTINUED — EPISODE' },
+  es: { ep: 'EPISODIO', next: 'CONTINÚA EN EL EPISODIO' }, fr: { ep: 'ÉPISODE', next: 'SUITE DANS L’ÉPISODE' },
+};
+export const episodeLabels = (language?: string) => L[String(language ?? 'pt').slice(0, 2).toLowerCase()] ?? L.pt!;
+
+export interface EpisodeOpts {
+  ffmpeg: string; ffprobe: string; final: string; outDir: string; parts: PartCut[]; scenes: SceneLike[]; timeline: TL;
+  language?: string; offset?: number; signal?: AbortSignal; log?: (s: string) => void;
+  /** narra a frase com a voz da protagonista; devolve o arquivo de áudio (ou undefined: sem recapitulação) */
+  narrate?: (text: string, dest: string) => Promise<string | undefined>;
+}
+
+/** Episódios verticais: gancho + recapitulação narrada + episódio. */
+export async function buildEpisodes(o: EpisodeOpts): Promise<string[]> {
+  const dir = path.join(o.outDir, 'episodios');
+  fs.rmSync(dir, { recursive: true, force: true });
+  fs.mkdirSync(dir, { recursive: true });
+  const tmp = path.join(dir, '.tmp'); fs.mkdirSync(tmp, { recursive: true });
+  const r0 = await ff.run(o.ffprobe, ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height', '-of', 'csv=p=0:s=x', o.final], o.signal);
+  const [w, h] = r0.stdout.trim().split('x').map(Number) as [number, number];
+  const W = w || 1080, H = h || 1920, off = o.offset ?? 0, total = await ff.duration(o.ffprobe, o.final);
+  const lab = episodeLabels(o.language);
+  const f1 = Math.round(Math.min(W, H) * 0.075), f2 = Math.round(Math.min(W, H) * 0.05);
+  const txt = (name: string, s: string) => { const f = path.join(tmp, name); fs.writeFileSync(f, s); return ff.filterPath(f); };
+  const norm = `scale=${W}:${H}:force_original_aspect_ratio=decrease,pad=${W}:${H}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=30`;
+  const enc = ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '19', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-ar', '44100', '-ac', '2', '-b:a', '192k'];
+  const cut = async (from: number, dur: number, out: string, vfExtra: string[] = [], af = 'anull') => {
+    await ff.run(o.ffmpeg, ['-y', '-v', 'error', '-ss', from.toFixed(3), '-i', o.final, '-t', dur.toFixed(3), '-vf', [norm, ...vfExtra, 'format=yuv420p'].join(','), '-af', af, ...enc, out], o.signal);
+    return out;
+  };
+  const files: string[] = [];
+  for (const [i, p] of o.parts.entries()) {
+    const pieces: string[] = [];
+    /* 1) GANCHO: prévia do momento mais forte do episódio */
+    const hid = hookScene(p, o.scenes);
+    const ht = o.timeline.scenes.find((t) => t.id === hid);
+    if (ht) {
+      const hs = Math.min(HOOK_SEC, ht.seconds), from = ht.start + off + Math.max(0, (ht.seconds - hs) / 2);
+      pieces.push(await cut(from, hs, path.join(tmp, `e${p.part}-gancho.mp4`), [], `afade=t=in:d=0.05,afade=t=out:st=${(hs - 0.15).toFixed(2)}:d=0.15`));
+    }
+    /* 2) RECAPITULAÇÃO narrada (do 2º episódio em diante) */
+    const line = i > 0 ? recapLine(p, o.scenes) : undefined;
+    if (line && o.narrate) {
+      try {
+        const raw = await o.narrate(line, path.join(tmp, `e${p.part}-recap-voz.mp3`));
+        if (raw && fs.existsSync(raw)) {
+          const voice = path.join(tmp, `e${p.part}-recap-voz.wav`);
+          await ff.thoughtVoice(o.ffmpeg, raw, voice, [[0, 60]], o.signal);
+          let vs = await ff.duration(o.ffprobe, voice);
+          /* fala maior que o limite do episódio curto: acelera até 1,4× (nunca corta a frase no meio) */
+          if (vs > RECAP_SHORT_MAX - 0.4) {
+            const k = Math.min(1.4, vs / (RECAP_SHORT_MAX - 0.4)), fast = voice.replace(/\.wav$/, '.rapida.wav');
+            await ff.run(o.ffmpeg, ['-y', '-v', 'error', '-i', voice, '-af', `atempo=${k.toFixed(3)}`, fast], o.signal);
+            fs.renameSync(fast, voice); vs = await ff.duration(o.ffprobe, voice);
+            if (vs > RECAP_SHORT_MAX - 0.2) o.log?.(`⚠ episódio ${p.part}: frase da recapitulação longa demais (${vs.toFixed(1)} s mesmo acelerada) — use 8 a 14 palavras`);
+          }
+          const rs = recapSeconds(vs, 'short');
+          const shots = recapShots(o.parts[i - 1]!, o.scenes, o.timeline, rs);
+          const bits: string[] = [];
+          for (const [k, s] of shots.entries()) bits.push(await cut(s.start + off, s.seconds, path.join(tmp, `e${p.part}-r${k}.mp4`), ['eq=saturation=0.75:brightness=-0.03']));
+          if (bits.length) {
+            const joined = path.join(tmp, `e${p.part}-recap-img.mp4`);
+            await ff.run(o.ffmpeg, ['-y', '-v', 'error', ...bits.flatMap((b) => ['-i', b]), '-filter_complex',
+              `${bits.map((_, k) => `[${k}:v][${k}:a]`).join('')}concat=n=${bits.length}:v=1:a=1[v][a]`, '-map', '[v]', '-map', '[a]', ...enc, joined], o.signal);
+            const rec = path.join(tmp, `e${p.part}-recap.mp4`);
+            /* a voz dela por cima; o som das cenas a 12% por baixo */
+            await ff.run(o.ffmpeg, ['-y', '-v', 'error', '-i', joined, '-i', voice, '-filter_complex',
+              `[0:a]volume=0.12[b];[1:a]adelay=200|200,apad[n];[b][n]amix=inputs=2:duration=first:normalize=0[a]`, '-map', '0:v', '-map', '[a]', ...enc, rec], o.signal);
+            pieces.push(rec);
+            o.log?.(`episódio ${p.part}: recapitulação de ${rs.toFixed(1)} s narrada em pensamento — "${line.slice(0, 80)}"`);
+          }
+        }
+      } catch (e) { if (o.signal?.aborted) throw e; o.log?.(`⚠ episódio ${p.part}: recapitulação não feita (${(e as Error).message.slice(0, 140)})`); }
+    }
+    /* 3) o episódio: título no começo e "continua" no fim */
+    const from = p.from + off, to = i === o.parts.length - 1 ? total : p.to + off, dur = Math.max(1, to - from);
+    pieces.push(await cut(from, dur, path.join(tmp, `e${p.part}-corpo.mp4`), [
+      `drawtext=${ff.fontArg()}textfile='${txt(`t${p.part}.txt`, `${lab.ep} ${p.part}`)}':expansion=none:fontsize=${f1}:fontcolor=white:borderw=4:bordercolor=black@0.7:x=(w-text_w)/2:y=h*0.12:enable='lt(t,2.2)'`,
+      ...(i < o.parts.length - 1 ? [`drawtext=${ff.fontArg()}textfile='${txt(`n${p.part}.txt`, `${lab.next} ${p.part + 1}`)}':expansion=none:fontsize=${f2}:fontcolor=0xF5C518:borderw=3:bordercolor=black@0.7:x=(w-text_w)/2:y=h*0.80:enable='gte(t,${(dur - 3).toFixed(2)})'`] : []),
+    ], `afade=t=in:d=0.1,afade=t=out:st=${Math.max(0, dur - 0.4).toFixed(2)}:d=0.4`));
+    const file = path.join(dir, `episodio-${p.part}.mp4`);
+    if (pieces.length === 1) fs.copyFileSync(pieces[0]!, file);
+    else await ff.run(o.ffmpeg, ['-y', '-v', 'error', ...pieces.flatMap((x) => ['-i', x]), '-filter_complex',
+      `${pieces.map((_, k) => `[${k}:v][${k}:a]`).join('')}concat=n=${pieces.length}:v=1:a=1[v][a]`, '-map', '[v]', '-map', '[a]', ...enc, '-movflags', '+faststart', file], o.signal);
+    files.push(file);
+    o.log?.(`🎬 episódio ${p.part}: ${Math.round(await ff.duration(o.ffprobe, file))} s (${hid ? `prévia ${hid}` : 'sem prévia'}${line ? ' · recapitulação' : ''} · ${p.scenes[0]}–${p.scenes[p.scenes.length - 1]})`);
+  }
+  fs.rmSync(tmp, { recursive: true, force: true });
+  fs.writeFileSync(path.join(dir, 'episodios.json'), JSON.stringify({ episodes: o.parts.map((p, i) => ({ ...p, file: path.basename(files[i]!), hook: hookScene(p, o.scenes), recap: i > 0 ? recapLine(p, o.scenes) : undefined })) }, null, 1));
+  return files;
+}

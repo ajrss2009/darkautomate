@@ -13,6 +13,9 @@ import * as ff from './ffmpeg';
 
 export const RECAP_MIN_SEC = 10;
 export const RECAP_MAX_SEC = 20;
+/** narrada pela protagonista (partes longas): 5 a 15 s, do tamanho da fala */
+export const RECAP_VOICE_MIN = 5;
+export const RECAP_VOICE_MAX = 15;
 const RECAP_TARGET_SEC = 16;
 
 export interface RecapShot { sceneId: string; file: string; start: number; seconds: number; name?: string }
@@ -36,15 +39,17 @@ export function castNames(p: CastSource): string[] {
  * Total entre 10 e 20 s; sem clipes que somem 10 s, não há resumo (shots vazio + aviso).
  */
 export function recapPlan(prev: CastSource & { scenes?: Array<Pick<Scene, 'id' | 'speaker' | 'narration'>> }, clips: Map<string, Clip>, current: CastSource,
-  o: { target?: number; key?: string[] } = {}): RecapPlan {
+  o: { target?: number; key?: string[]; /** narrado pela protagonista: 5–15 s */ min?: number; max?: number } = {}): RecapPlan {
+  const MIN = o.min ?? RECAP_MIN_SEC, MAX = o.max ?? RECAP_MAX_SEC;
   const warnings: string[] = [];
   const prevNames = castNames(prev), curNames = new Set(castNames(current).map(norm));
   const byNorm = new Map(prevNames.map((n) => [norm(n), n]));
   const cands = (prev.scenes ?? []).map((s, i) => ({ s, i, clip: clips.get(s.id) })).filter((x): x is { s: typeof x.s; i: number; clip: Clip } => !!x.clip && x.clip.seconds >= 1.5);
   if (!cands.length) return { shots: [], total: 0, names: [], warnings: ['a parte anterior não tem clipes de vídeo prontos'] };
   const score = (x: (typeof cands)[number]) => (x.s.speaker && byNorm.has(norm(x.s.speaker)) ? 2 : 0) + (String(x.s.narration ?? '').trim() ? 1 : 0);
-  const k = Math.min(cands.length, cands.length >= 8 ? 5 : 4);
-  const target = Math.max(RECAP_MIN_SEC, Math.min(RECAP_MAX_SEC, o.target ?? RECAP_TARGET_SEC));
+  const target = Math.max(MIN, Math.min(MAX, o.target ?? RECAP_TARGET_SEC));
+  /* recapitulação curta (narrada): menos trechos, ~2,5 s cada */
+  const k = Math.min(cands.length, cands.length >= 8 ? 5 : 4, Math.max(2, Math.round(target / 2.5)));
   const last = cands[cands.length - 1]!;
   const picked: Array<(typeof cands)[number]> = [];
   const fracs = k === 1 ? [] : Array.from({ length: k - 1 }, (_, j) => 0.12 + (0.86 - 0.12) * (j / Math.max(1, k - 2)));
@@ -73,12 +78,14 @@ export function recapPlan(prev: CastSource & { scenes?: Array<Pick<Scene, 'id' |
   let total = shots.reduce((a, s) => a + s.seconds, 0);
   /* faltou tempo (clipes curtos): estica os trechos até o tamanho do clipe */
   for (const s of shots) {
-    if (total >= RECAP_MIN_SEC) break;
-    const c = picked.find((x) => x.s.id === s.sceneId)!.clip.seconds, more = Math.min(c - s.seconds, RECAP_MIN_SEC - total);
+    if (total >= MIN) break;
+    const c = picked.find((x) => x.s.id === s.sceneId)!.clip.seconds, more = Math.min(c - s.seconds, MIN - total);
     if (more > 0) { s.seconds += more; total += more; }
   }
-  if (total > RECAP_MAX_SEC) { const k2 = RECAP_MAX_SEC / total; shots = shots.map((s) => ({ ...s, seconds: s.seconds * k2 })); total = RECAP_MAX_SEC; }
-  if (total < RECAP_MIN_SEC - 0.01) return { shots: [], total: 0, names: [], warnings: [...warnings, `clipes da parte anterior somam só ${total.toFixed(1)} s (mínimo ${RECAP_MIN_SEC} s)`] };
+  /* narrado: o tempo é o da fala (o alvo); sem narração, o teto */
+  const cap = o.min !== undefined ? Math.min(MAX, target) : MAX;
+  if (total > cap) { const k2 = cap / total; shots = shots.map((s) => ({ ...s, seconds: s.seconds * k2 })); total = cap; }
+  if (total < MIN - 0.01) return { shots: [], total: 0, names: [], warnings: [...warnings, `clipes da parte anterior somam só ${total.toFixed(1)} s (mínimo ${MIN} s)`] };
   const names = [...new Set(shots.map((s) => s.name).filter((n): n is string => !!n))];
   for (const n of names) if (!curNames.has(norm(n))) warnings.push(`"${n}" aparece no resumo mas não está no elenco desta parte (nome trocado?)`);
   return { shots, total, names, warnings };
@@ -88,7 +95,7 @@ export function recapPlan(prev: CastSource & { scenes?: Array<Pick<Scene, 'id' |
  * Pedido ao harness do projeto: das cenas da parte anterior, quais (até `n`, fora a última) mais importam para entender
  * a parte nova. Vai a lista numerada (id, quem fala, fala/título) e o começo da parte nova. Função pura.
  */
-export function recapPickPrompt(prev: { name: string; scenes?: Array<Pick<Scene, 'id' | 'title' | 'speaker' | 'narration'>> }, next: { name: string; idea?: string; scenes?: Array<Pick<Scene, 'title' | 'narration'>> }, n = 4): string {
+export function recapPickPrompt(prev: { name: string; scenes?: Array<Pick<Scene, 'id' | 'title' | 'speaker' | 'narration'>> }, next: { name: string; idea?: string; scenes?: Array<Pick<Scene, 'title' | 'narration'>> }, n = 4, narrator?: string): string {
   const sc = prev.scenes ?? [];
   const line = (s: (typeof sc)[number]) => `${s.id} | ${s.speaker || '—'} | ${String(s.narration || s.title || '').replace(/\s+/g, ' ').trim().slice(0, 160)}`;
   const start = (next.scenes ?? []).slice(0, 6).map((s) => String(s.narration || s.title || '').replace(/\s+/g, ' ').trim()).filter(Boolean).join(' / ');
@@ -101,20 +108,23 @@ export function recapPickPrompt(prev: { name: string; scenes?: Array<Pick<Scene,
     'CENAS DA PARTE ANTERIOR (id | quem fala | fala ou título):',
     ...sc.map(line),
     '',
-    `Responda SÓ com JSON, sem texto em volta: {"key":["sNN", ...], "why":"uma frase"} — exatamente ${n} ids, em ordem da história.`,
+    ...(narrator ? [`NARRAÇÃO: escreva também "line" = o PENSAMENTO de ${narrator} (a protagonista) em primeira pessoa, em pt-BR, de 15 a 30 palavras, resumindo com ironia ou tensão o que importa da parte anterior para entender a nova (ela narra por cima dos trechos). Sem nomes que não estejam na lista.`] : []),
+    narrator ? `Responda SÓ com JSON, sem texto em volta: {"key":["sNN", ...], "line":"pensamento dela", "why":"uma frase"} — exatamente ${n} ids, em ordem da história.`
+      : `Responda SÓ com JSON, sem texto em volta: {"key":["sNN", ...], "why":"uma frase"} — exatamente ${n} ids, em ordem da história.`,
   ].filter((x) => x !== '').join('\n');
 }
 
 /** Resposta do harness → ids válidos (da parte anterior, sem a última, sem repetir) e o motivo. Função pura. */
-export function parseRecapPick(out: string, validIds: string[]): { key: string[]; why?: string } {
+export function parseRecapPick(out: string, validIds: string[]): { key: string[]; why?: string; line?: string } {
   const m = /\{[\s\S]*"key"[\s\S]*\}/.exec(out ?? '');
   if (!m) return { key: [] };
   try {
-    const j = JSON.parse(m[0]) as { key?: unknown; why?: unknown };
+    const j = JSON.parse(m[0]) as { key?: unknown; why?: unknown; line?: unknown };
     const valid = new Set(validIds.slice(0, -1));
     const key = [...new Set((Array.isArray(j.key) ? j.key : []).map((x) => String(x).trim()).filter((x) => valid.has(x)))];
     key.sort((a, b) => validIds.indexOf(a) - validIds.indexOf(b));
-    return { key, why: typeof j.why === 'string' ? j.why.slice(0, 300) : undefined };
+    const line = typeof j.line === 'string' && j.line.trim() ? j.line.replace(/\s+/g, ' ').trim().slice(0, 300) : undefined;
+    return { key, why: typeof j.why === 'string' ? j.why.slice(0, 300) : undefined, ...(line ? { line } : {}) };
   } catch { return { key: [] }; }
 }
 
@@ -147,7 +157,7 @@ export async function prevClips(ffprobe: string, prevDir: string, prev: Pick<Pro
 
 /** Monta out/recap.mp4 (trechos com fade, "ANTERIORMENTE" + título no topo, nome de quem fala). */
 export async function buildRecap(o: { ffmpeg: string; ffprobe: string; plan: RecapPlan; prevName: string; language?: string; w: number; h: number; fps: number;
-  outDir: string; signal?: AbortSignal }): Promise<{ file: string; seconds: number }> {
+  outDir: string; signal?: AbortSignal; /** pensamento da protagonista (já com eco): vai por cima, o som dos trechos a 12% */ voice?: string }): Promise<{ file: string; seconds: number }> {
   const dir = path.join(o.outDir, 'recap');
   fs.rmSync(dir, { recursive: true, force: true }); fs.mkdirSync(dir, { recursive: true });
   const head = path.join(dir, 'header.txt'), sub = path.join(dir, 'title.txt');
@@ -175,8 +185,10 @@ export async function buildRecap(o: { ffmpeg: string; ffprobe: string; plan: Rec
   }
   const file = path.join(o.outDir, 'recap.mp4');
   const graph = `${segs.map((_, j) => `[${j}:v][${j}:a]`).join('')}concat=n=${segs.length}:v=1:a=1[v][a]`;
-  await ff.run(o.ffmpeg, ['-y', ...segs.flatMap((f) => ['-i', f]), '-filter_complex', graph, '-map', '[v]', '-map', '[a]',
-    '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18', '-c:a', 'aac', '-b:a', '192k', '-ar', '48000', file], o.signal);
+  const voiced = !!o.voice && fs.existsSync(o.voice);
+  await ff.run(o.ffmpeg, ['-y', ...segs.flatMap((f) => ['-i', f]), ...(voiced ? ['-i', o.voice!] : []), '-filter_complex',
+    voiced ? `${graph.replace('[v][a]', '[v][ca]')};[ca]volume=0.12[b];[${segs.length}:a]aresample=48000,adelay=250|250,apad[n];[b][n]amix=inputs=2:duration=first:normalize=0[a]` : graph,
+    '-map', '[v]', '-map', '[a]', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18', '-c:a', 'aac', '-b:a', '192k', '-ar', '48000', file], o.signal);
   fs.rmSync(dir, { recursive: true, force: true });
   return { file, seconds: (await ff.duration(o.ffprobe, file)) || o.plan.total };
 }

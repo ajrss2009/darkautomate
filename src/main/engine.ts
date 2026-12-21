@@ -831,7 +831,11 @@ export async function runRoute(opts: RunOptions): Promise<{ ok: boolean; error?:
           : undefined,
         panel: str(sx.panel, 200),
         panelNote: str(sx.panelNote, 120),
-        part: Number(sx.part) >= 1 && Number(sx.part) <= 3 ? Math.round(Number(sx.part)) : undefined,
+        /* parte/episódio (quadrinho viral: 1–3; quadrinho em episódios: até 60) */
+        part: Number(sx.part) >= 1 && Number(sx.part) <= 60 ? Math.round(Number(sx.part)) : undefined,
+        /* episódios: a cena da prévia (gancho) e a frase da recapitulação (pensamento da protagonista) */
+        hook: sx.hook === true ? true : undefined,
+        recap: str(sx.recap, 200),
         setting: str(sx.setting, 400),
         soundscape: str(sx.soundscape, 400),
         music: str(sx.music, 300),

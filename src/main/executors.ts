@@ -36,7 +36,7 @@ import { TEXT_KINDS, isLyricVideo, buildPrompt, buildPromptMarked, dedupeDestruc
 import { fetchForScene } from './stock';
 import { orderStockSources } from '../shared/stock-sources';
 import { cutWords, estimateWords, readWords, stampWords, transcribe, wordsFresh, wordsPath, type WordTime } from './whisper';
-import { PROJECT_FPS, buildNarrationStem, ensureTimeline, narrationAudio, sceneSeconds as sceneSecondsOf } from './timeline';
+import { PROJECT_FPS, buildNarrationStem, clipSpeechEnd, ensureTimeline, narrationAudio, sceneSeconds as sceneSecondsOf } from './timeline';
 import { checkSync, snapSceneWords, speechSegments, syncQaLine, type Segment } from './subtitle-qa';
 import { avQaLine, checkAv, conformAv } from './av-qa';
 import { checkThumb, thumbQaLine } from './thumb-qa';
@@ -81,7 +81,8 @@ import * as libChars from './characters';
 const ADOPTED = new Set<string>();
 import { clipInsertAt, insertClipAt, insertProductClip, productClipInfoFile } from './product-clip';
 import { buildSeries, partPlan } from './series-parts';
-import { castNames as storyCast, readRecapInfo, buildRecap, parseRecapPick, prevClips, recapInfoFile, recapPickFile, recapPickPrompt, recapPlan } from './recap';
+import { buildEpisodes, episodeLabels, protagonistOf, voiceRefScene } from './episodes';
+import { castNames as storyCast, readRecapInfo, buildRecap, parseRecapPick, prevClips, recapInfoFile, recapPickFile, recapPickPrompt, recapPlan, RECAP_VOICE_MIN, RECAP_VOICE_MAX } from './recap';
 import { IMAGE_EXT, takeMedia, bankCoverage, words as mediaWords } from './media-bank';
 import { llmJson } from './editor';
 import { languageName, remixReferenceMissing } from './prompts';
@@ -2573,6 +2574,55 @@ async function remixStoryboardFrames(c: ExecContext, o: ExecutorOptions): Promis
   return { files };
 }
 
+/** EPISÓDIOS: narra uma frase com a voz da PROTAGONISTA — clona a voz de uma fala dela num clipe (OmniVoice no ComfyUI);
+ *  sem ComfyUI/OmniVoice, a voz grátis do Google em pt-BR */
+function protagonistNarrator(c: ExecContext, o: ExecutorOptions): (text: string, dest: string) => Promise<string | undefined> {
+  let ref: Promise<string | undefined> | undefined;
+  const refAudio = async (): Promise<string | undefined> => {
+    const who = protagonistOf(c.project.scenes); if (!who) return undefined;
+    const sid = voiceRefScene(c.project.scenes, who); if (!sid) return undefined;
+    const clip = path.join(c.projectDir, 'scenes', sid, 'clips', 'clip.mp4'); if (!fs.existsSync(clip)) return undefined;
+    const sp = await clipSpeechEnd(c.settings.ffprobe, clip);
+    const out = path.join(c.outDir, 'voz-protagonista-ref.wav');
+    await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-ss', '0.2', '-i', clip, '-t', Math.max(3, Math.min(9, (sp?.end ?? 8) - 0.2)).toFixed(2), '-vn', '-ac', '1', '-ar', '24000', out], c.signal);
+    c.log(`episódios: voz de ${who} clonada da cena ${sid} para as recapitulações`);
+    return out;
+  };
+  return async (text, dest) => {
+    ref ??= refAudio().catch(() => undefined);
+    const r = await ref;
+    const wf = resolveWorkflowPath(o.workflowsDir, c.settings, 'omnivoice-clone-tts.json');
+    const srv = c.settings.comfyServers.find((x) => x.id === 'local') ?? c.settings.comfyServers[0];
+    if (r && srv && fs.existsSync(wf)) {
+      try {
+        const client = new ComfyClient(srv);
+        if ((await client.ping()).ok) {
+          const side = fs.existsSync(wf.replace(/\.json$/, '.map.json')) ? JSON.parse(fs.readFileSync(wf.replace(/\.json$/, '.map.json'), 'utf8')) : {};
+          const graph = applyVariables(JSON.parse(fs.readFileSync(wf, 'utf8')), { ...(side.vars ?? {}), text, seed: 7, ref_audio: await client.upload(r) }, side.mapping);
+          const pid = await client.submit(graph);
+          const a = collectOutputs(await client.waitFor(pid, c.signal, () => {}), side.outputNode).find((x) => x.kind === 'audio');
+          if (a) { await client.download(a, dest); return dest; }
+        }
+      } catch (e) { if (c.signal.aborted) throw e; c.log(`episódios: OmniVoice no ComfyUI falhou (${(e as Error).message.slice(0, 120)}) — tentando o OmniVoice do Wan2GP`); }
+    }
+    /* alternativa: a mesma clonagem com a OmniVoice do Wan2GP */
+    if (r && c.settings.wan2gp?.root) {
+      try {
+        const client = Wan2gpClient.get(c.settings.wan2gp, path.join(o.toolsDir ?? path.resolve(__dirname, '../../tools'), 'wan2gp_bridge.py'));
+        const settings: Record<string, unknown> = { prompt: text, alt_prompt: '', audio_prompt_type: 'A', model_mode: wan2gpLanguage(c.project.language).name,
+          multi_prompts_gen_type: 'FG', duration_seconds: 0, pause_seconds: 0.2, num_inference_steps: 32, guidance_scale: 2.0, temperature: 0.1, seed: 7,
+          image_mode: 0, video_length: 0, batch_size: 1, repeat_generation: 1 };
+        applyWan2gpReferenceVoice(settings, r);
+        const g = await client.generate('omnivoice', settings, c.signal, () => {});
+        const f = g.files.find((x) => /\.(wav|mp3|flac|m4a|ogg)$/i.test(x)) ?? g.files[0];
+        if (f && fs.existsSync(f)) { fs.copyFileSync(f, dest); return dest; }
+      } catch (e) { if (c.signal.aborted) throw e; c.log(`episódios: OmniVoice do Wan2GP falhou (${(e as Error).message.slice(0, 120)}) — voz do Google`); }
+    }
+    c.log('⚠ episódios: sem clonagem de voz disponível — recapitulação com a voz do Google (diferente da voz dos clipes)');
+    return prov.googleFreeTts('', '', text, dest, c.signal, c.project.language ?? 'pt-BR');
+  };
+}
+
 /** quadro do original sem legendas, marcas d'água e logos (o revisor do projeto aponta as caixas; o ffmpeg apaga só nelas) */
 async function cleanTextFrame(c: ExecContext, orig: string, out: string): Promise<string> {
   try {
@@ -4110,23 +4160,40 @@ const builtinExec = (o: ExecutorOptions): Executor => async (c) => {
         /* MOMENTOS-CHAVE: o harness do projeto lê a parte anterior e aponta as cenas que mais importam para entender esta
            parte (guardado em out/recap-pick.json); sem resposta válida, vale a regra de posição */
         const ids = (prev.scenes ?? []).map((s) => s.id), sig = `${cont.id}:${ids.length}:${ids.at(-1) ?? ''}`;
-        let pick: { sig?: string; key: string[]; why?: string } | undefined;
-        try { pick = JSON.parse(fs.readFileSync(recapPickFile(c.outDir), 'utf8')); if (pick?.sig !== sig) pick = undefined; } catch { pick = undefined; }
+        /* a PROTAGONISTA narra a recapitulação em pensamento (quem mais pensa/fala na parte anterior) */
+        const narrator = params.recapVoice === false ? undefined : protagonistOf(prev.scenes ?? []);
+        let pick: { sig?: string; key: string[]; why?: string; line?: string } | undefined;
+        try { pick = JSON.parse(fs.readFileSync(recapPickFile(c.outDir), 'utf8')); if (pick?.sig !== sig || (narrator && !pick?.line)) pick = undefined; } catch { pick = undefined; }
         if (!pick) {
           try {
-            const ans = await askProjectHarness(c, recapPickPrompt(prev, c.project, 4), [], c.projectDir);
+            const ans = await askProjectHarness(c, recapPickPrompt(prev, c.project, 4, narrator), [], c.projectDir);
             const got = parseRecapPick(ans, ids);
             if (got.key.length >= 2) { pick = { sig, ...got }; fs.writeFileSync(recapPickFile(c.outDir), JSON.stringify(pick, null, 2)); }
             else c.log('⚠ resumo da parte anterior: o harness não indicou cenas válidas — vale a regra de posição');
           } catch (e) { if (c.signal.aborted) throw e; c.log(`⚠ resumo da parte anterior: harness indisponível (${(e as Error).message.slice(0, 120)}) — vale a regra de posição`); }
         }
         if (pick) c.log(`resumo da parte anterior: momentos-chave do harness ${pick.key.join(', ')}${pick.why ? ` — ${pick.why}` : ''}`);
-        const plan = recapPlan(prev, await prevClips(c.settings.ffprobe, prevDir, prev), c.project, { key: pick?.key });
+        /* narração: a voz dela (clonada do clipe) com eco de pensamento; a recapitulação dura o que a fala dura (5–15 s) */
+        let voice: string | undefined, voiceSec = 0;
+        if (narrator && pick?.line) {
+          try {
+            fs.mkdirSync(path.join(c.outDir, 'recap-voz'), { recursive: true });
+            const raw = await protagonistNarrator(c, o)(pick.line, path.join(c.outDir, 'recap-voz', 'fala.mp3'));
+            if (raw && fs.existsSync(raw)) {
+              voice = path.join(c.outDir, 'recap-voz', 'pensamento.wav');
+              await ff.thoughtVoice(c.settings.ffmpeg, raw, voice, [[0, 60]], c.signal);
+              voiceSec = await ff.duration(c.settings.ffprobe, voice);
+              c.log(`resumo da parte anterior: ${narrator} narra em pensamento (${voiceSec.toFixed(1)} s) — "${pick.line.slice(0, 100)}"`);
+            }
+          } catch (e) { if (c.signal.aborted) throw e; voice = undefined; c.log(`⚠ resumo da parte anterior: narração não gerada (${(e as Error).message.slice(0, 120)}) — som original dos trechos`); }
+        }
+        const plan = recapPlan(prev, await prevClips(c.settings.ffprobe, prevDir, prev), c.project, voice
+          ? { key: pick?.key, min: RECAP_VOICE_MIN, max: RECAP_VOICE_MAX, target: voiceSec + 0.5 } : { key: pick?.key });
         for (const w of plan.warnings) c.log(`⚠ resumo da parte anterior: ${w}`);
         if (plan.shots.length) {
           c.log(`resumo da parte anterior: ${plan.shots.length} trecho(s) de "${prev.name}" (${plan.shots.map((s) => s.sceneId).join(', ')}), ${plan.total.toFixed(1)} s — elenco conferido: ${plan.names.join(', ') || 'sem falas com nome'}`);
           const { w, h } = ff.resolution(c.project.aspect);
-          const rc = await buildRecap({ ffmpeg: c.settings.ffmpeg, ffprobe: c.settings.ffprobe, plan, prevName: prev.name, language: c.project.language, w, h, fps: PROJECT_FPS, outDir: c.outDir, signal: c.signal });
+          const rc = await buildRecap({ ffmpeg: c.settings.ffmpeg, ffprobe: c.settings.ffprobe, plan, prevName: prev.name, language: c.project.language, w, h, fps: PROJECT_FPS, outDir: c.outDir, signal: c.signal, voice });
           const total = (await ff.duration(c.settings.ffprobe, final)) || timeline.total;
           const ins = await insertClipAt({ ffmpeg: c.settings.ffmpeg, ffprobe: c.settings.ffprobe, final, file: rc.file, at: 0, total, w, h, fps: PROJECT_FPS, outDir: c.outDir, signal: c.signal });
           fs.writeFileSync(recapInfoFile(c.outDir), JSON.stringify({ seconds: ins.seconds, from: prev.name, shots: plan.shots.map((s) => ({ scene: s.sceneId, name: s.name, seconds: Number(s.seconds.toFixed(2)) })) }, null, 2));
@@ -4162,6 +4229,25 @@ const builtinExec = (o: ExecutorOptions): Executor => async (c) => {
           c.log(`🎞 ${plan.parts.length} partes (${plan.source === 'plan' ? 'marcadas no plano de cenas' : 'divididas pelo tempo, no gancho'}): ${plan.parts.map((p) => `parte ${p.part} ${Math.round(p.to - p.from)} s (${p.scenes[0]}–${p.scenes[p.scenes.length - 1]})`).join(' · ')} → out/partes${r.compilation ? ' + compilado 16:9 para o YouTube' : ''}`);
         } else c.log('partes: a história é curta demais para dividir — fica uma parte só');
       } catch (e) { if (c.signal.aborted) throw e; c.log(`⚠ partes não geradas: ${(e as Error).message.slice(0, 200)}`); }
+    }
+    /* QUADRINHO EM EPISÓDIOS: episódios 9:16 de 60–180 s (prévia + recapitulação narrada + episódio) e a compilação 16:9
+       com os MESMOS clipes, sem prévias nem recapitulações entre os episódios */
+    if (params.episodes === true) {
+      try {
+        const plan = partPlan(c.project.scenes, timeline, { maxParts: Number(params.maxParts) || 60, minSec: 60, maxSec: 180 });
+        for (const w of plan.warnings) c.log(`⚠ episódios: ${w}`);
+        if (plan.parts.length >= 1) {
+          const off = readRecapInfo(c.outDir)?.seconds ?? 0;
+          const narrate = protagonistNarrator(c, o);
+          await buildEpisodes({ ffmpeg: c.settings.ffmpeg, ffprobe: c.settings.ffprobe, final, outDir: c.outDir, parts: plan.parts, scenes: c.project.scenes,
+            timeline, language: c.project.language, offset: off, signal: c.signal, log: c.log, narrate });
+          if (plan.parts.length >= 2 && params.compilation16x9 !== false) {
+            const r = await buildSeries({ ffmpeg: c.settings.ffmpeg, ffprobe: c.settings.ffprobe, final, outDir: c.outDir, parts: plan.parts, language: c.project.language, offset: off, signal: c.signal, compilation: true, skipParts: true, label: episodeLabels(c.project.language).ep });
+            if (r.compilation) c.log(`🖥 compilação 16:9 para o YouTube (${plan.parts.length} episódios, sem prévias nem recapitulações): ${path.relative(c.projectDir, r.compilation)}`);
+          }
+          c.log(`📱 ${plan.parts.length} episódio(s) ${plan.source === 'plan' ? 'marcados no plano de cenas' : 'divididos pelo tempo, no gancho'} em out/episodios`);
+        }
+      } catch (e) { if (c.signal.aborted) throw e; c.log(`⚠ episódios não gerados: ${(e as Error).message.slice(0, 200)}`); }
     }
     /* QA DE A/V: o teste que fecha o loop — mede o arquivo que vai ao ar, não a conta */
     try {

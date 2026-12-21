@@ -73,3 +73,19 @@ assert.equal(recapHeader('en-US'), 'PREVIOUSLY');
 assert.equal(recapTitle('Ressuscitei meu Marido por Acidente parte 2'), 'Ressuscitei meu Marido por Acidente');
 assert.deepEqual(castNames({ characters: chars('Clara'), cast: [{ speaker: 'Narrador' }, { speaker: 'LUCAS' }] as never }), ['Clara', 'LUCAS']);
 console.log('recap tests: OK');
+
+/* recapitulação NARRADA (partes longas): 5–15 s do tamanho da fala; pedido com a frase da protagonista */
+{
+  const p = recapPlan(prev, clips, prev, { min: 5, max: 15, target: 7.2 });
+  assert.ok(p.total >= 5 && p.total <= 7.3, `narrado ${p.total}`);
+  assert.ok(p.shots.length >= 2 && p.shots.length <= 3, `trechos ${p.shots.length}`);
+  assert.equal(p.shots.at(-1)!.sceneId, 's30');
+  const q = recapPlan(prev, clips, prev, { min: 5, max: 15, target: 30 });
+  assert.ok(q.total <= 15.01, `teto ${q.total}`);
+  const pr = recapPickPrompt({ name: 'A', scenes: [{ id: 's01', title: 'A', speaker: 'JUDITH', narration: 'x' }, { id: 's02', title: 'B', narration: 'y' }] as never }, { name: 'B' }, 1, 'JUDITH');
+  assert.match(pr, /PENSAMENTO de JUDITH/);
+  assert.match(pr, /"line"/);
+  const r = parseRecapPick('{"key":["s01"],"line":"  Meu marido   voltou dos mortos. ","why":"w"}', ['s01', 's02']);
+  assert.equal(r.line, 'Meu marido voltou dos mortos.');
+}
+console.log('recap narrado ok');
