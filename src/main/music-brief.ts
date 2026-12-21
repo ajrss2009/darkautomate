@@ -55,6 +55,9 @@ export function userMusicTags(text: string | undefined): string[] {
 const GENRES: Array<{ re: RegExp; tags: string }> = [
   { re: /feiti[cç]|magia|m[aá]gic|\balmas?\b|esp[ií]rito|ritual|necro|bruxa|\bmagos?\b|feiticeir|maldi[cç]|vampir|sorcer|spell|\bsouls?\b|ghost|witch|curse|g[oó]tic|gothic|fantasia|fantasy|receptáculo|vessel/gi,
     tags: 'gothic fantasy score, dark romantic strings, haunting choir pads, harp and celesta' },
+  /* fantasia de época / nobreza (romance de transmigração, mansão, condessa, cavaleiro, império) */
+  { re: /mans[aã]o|condess|duquesa|duque\b|cavaleir|imp[eé]rio|imperial|pr[ií]ncipe|princesa|nobre|nobreza|heran[cç]a|t[ií]tulo de nobreza|lorde|\blady\b|consorte|transmigr|countess|duke|knight|empire|noble|heir/gi,
+    tags: 'romantic period fantasy drama, sweeping waltz strings, harpsichord, harp' },
   { re: /terror|horror|assombr|dem[oô]ni|possess|haunt|demon|monstro|monster/gi, tags: 'dark horror ambience, dissonant strings, low drones' },
   { re: /\bnaves?\b|espacia|alien|rob[oô]|futur|cyber|android|space ?ship|galax/gi, tags: 'sci-fi atmosphere, analog synths, pulsing arpeggios' },
   { re: /\blutas?\b|tiroteio|persegui|explos|batalha|\bfight|chase|battle|\bguns?\b|espada|sword/gi, tags: 'driving percussion, staccato strings, epic brass hits' },
