@@ -1259,7 +1259,16 @@ export async function runRoute(opts: RunOptions): Promise<{ ok: boolean; error?:
   function olderThanDeps(step: RouteStep, hit: string[]): string | undefined {
     const mine = Math.min(...hit.map((f) => fs.statSync(f).mtimeMs));
     /* dependência de escopo projeto: arquivos desta execução; de escopo cena: artefatos das cenas (ex.: trilha de 84 s guardada e cenas novas) */
-    for (const d of step.dependsOn) for (const f of projectOut.get(d) ?? project.scenes.flatMap((sc) => sc.artifacts?.[d] ?? [])) {
+    /* só esta etapa rodando ("Montar de novo"): a dependência de projeto não está em projectOut — usa o resultado
+       guardado dela (trilha refeita antes e montagem em cache com a trilha velha) */
+    const cachedOf = (d: string): string[] | undefined => {
+      const ds = route.steps.find((x) => x.id === d);
+      if (!ds || ds.scope !== 'project') return undefined;
+      /* a trilha pode ter saído de um provedor que o motor põe na frente (YuE do ComfyUI) */
+      for (const b of [...preferComfyMusic(ds, ds.bindings ?? []), { type: 'builtin', tool: 'music-code' } as Binding]) { const h = cache[cacheKey(project, ds, b)]; if (h?.length && h.every((x) => fs.existsSync(x))) return h; }
+      return undefined;
+    };
+    for (const d of step.dependsOn) for (const f of projectOut.get(d) ?? cachedOf(d) ?? project.scenes.flatMap((sc) => sc.artifacts?.[d] ?? [])) {
       try { if (fs.statSync(f).mtimeMs > mine + 1000) return d; } catch { /* sumiu: o próprio passo trata */ }
     }
     return undefined;
