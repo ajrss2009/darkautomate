@@ -2078,7 +2078,7 @@ if (!NS_SKILLS.some((s) => s.id === 'quadrinho-episodios')) {
      "type": "flow",
      "site": "guru",
      "account": "g1",
-     "model": "akool-pixverse-v6"
+     "model": "hailuo-03"
     },
      {
       "type": "comfyui",
