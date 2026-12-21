@@ -4004,12 +4004,17 @@ const builtinExec = (o: ExecutorOptions): Executor => async (c) => {
       /* vídeo de referência: o ritmo medido nele (corte seco / fade / fusão) vira a transição padrão da montagem */
       const effects = autoMotion(s, editParamsFromRef(c.project, params));
       /* cena sem fala: o audio tem de vir do PROPRIO CLIPE (narration.wav pode nao existir e a cena ficava muda) */
-      const clipAudio = !String(s.narration ?? '').trim() && visual && /\.(mp4|webm|mov|mkv)$/i.test(visual) ? visual : undefined;
+      /* cena COM texto mas SEM arquivo de narração (drama de vídeo com fala nativa: Guru/H3/PixVerse com áudio):
+         a fala está DENTRO do clipe — usar o som dele. Antes o segmento saía mudo e o vídeo ficava só com a música. */
+      const isClip = !!visual && /\.(mp4|webm|mov|mkv)$/i.test(visual);
+      const narrFile = sceneAudio(dir);
+      const clipAudio = isClip && (!String(s.narration ?? '').trim() || !narrFile)
+        && await ff.hasAudioStream(c.settings.ffprobe, visual!, c.signal).catch(() => false) ? visual : undefined;
       const narrVol = c.project.tracks?.narration?.muted ? 0 : c.project.narrationVolume;
       const noVoice = s.audioOverride?.contract === 'musica' || s.audioOverride?.contract === 'silencio';
       const sfxVol = c.project.tracks?.sfx?.muted ? 0 : (c.project.sfxVolume ?? SFX_DEFAULT_VOLUME);
       /* PENSAMENTO: eco leve só nos trechos de voz interior (cena inteira ou os planos marcados) */
-      let segAudio = clipAudio ?? sceneAudio(dir);
+      let segAudio = clipAudio ?? narrFile;
       const tr = thoughtRanges(s, seconds);
       if (tr.length && segAudio) {
         const wet = path.join(segDir, `thought-${s.id}.wav`);
