@@ -1,4 +1,5 @@
 import { providerNeedsKey } from './providers';
+import { isEpisodesSkill, seriesTargetSec } from './episodes';
 import { ensureCutTimes } from './references';
 import { remixPace, remixTargets } from './remix-long';
 import { musicKey, writeMusicSource } from './soundtrack';
@@ -437,6 +438,17 @@ export async function runRoute(opts: RunOptions): Promise<{ ok: boolean; error?:
       sc.kind = pick.kind;
     }
   };
+  /* QUADRINHO EM EPISÓDIOS: a série cobre TODAS as páginas — a duração-alvo sai do número de páginas (≈ 25 s cada),
+     senão o roteiro resumia a HQ na duração padrão da skill */
+  if (isEpisodesSkill(project)) {
+    const pages = (project.attachments ?? []).filter((a) => a.use === 'scene' && a.kind === 'image').length;
+    const want = seriesTargetSec(pages);
+    if (want && project.targetDurationSec !== want) {
+      emit({ t: 'log', line: `episódios: ${pages} páginas → duração total ≈ ${Math.round(want / 60)} min (todas as páginas viram episódios de 60–180 s)` });
+      project.targetDurationSec = want;
+      saveProject(projectDir, project);
+    }
+  }
   emit({ t: 'run.start', projectId: project.id });
   const cachePath = path.join(projectDir, 'cache', 'index.json');
   const cache = toAbs(readJson<Record<string, string[]>>(cachePath, {}), projectDir);

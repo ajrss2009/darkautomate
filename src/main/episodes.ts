@@ -22,6 +22,14 @@ export const HOOK_SEC = 2.5;
 export const RECAP_SHORT_MAX = 5;
 export const RECAP_LONG_MIN = 5;
 export const RECAP_LONG_MAX = 15;
+/** segundos de vídeo por página da HQ (medido no Ressuscitei: 17 a 35 s, mediana ≈ 25 s) */
+export const SEC_PER_PAGE = 25;
+
+/** Duração total da série: TODAS as páginas viram episódios (nada de resumir a HQ). Função pura. */
+export function seriesTargetSec(pages: number): number | undefined {
+  return pages > 0 ? Math.max(60, Math.round(pages * SEC_PER_PAGE / 10) * 10) : undefined;
+}
+export const isEpisodesSkill = (p: { skillId?: string; skill?: { id?: string } }) => (p.skillId ?? p.skill?.id) === 'quadrinho-episodios';
 
 type SceneLike = Pick<Scene, 'id'> & Partial<Scene> & { hook?: boolean; recap?: string; part?: number };
 type TL = { scenes: Array<{ id: string; start: number; seconds: number }> };

@@ -1,5 +1,5 @@
 import * as assert from 'node:assert/strict';
-import { protagonistOf, hookScene, recapLine, recapShots, recapSeconds, voiceRefScene, episodeLabels } from '../main/episodes';
+import { seriesTargetSec, isEpisodesSkill, protagonistOf, hookScene, recapLine, recapShots, recapSeconds, voiceRefScene, episodeLabels } from '../main/episodes';
 import { partPlan } from '../main/series-parts';
 import { NS_SKILLS, NS_ROUTES } from '../main/ns-builtin';
 
@@ -48,4 +48,9 @@ assert.equal(ed.params!.compilation16x9, true);
 assert.equal(ed.params!.musicVolume, 0.02);
 assert.equal(rt!.steps.find((s) => s.id === 'video')!.bindings[0]!.site, 'guru');
 assert.equal((rt!.steps.find((s) => s.id === 'video')!.bindings[1] as { workflow?: string }).workflow, 'minimax-h3-ultraframe-ref2v.json');
+assert.equal(seriesTargetSec(20), 500);
+assert.equal(seriesTargetSec(2), 60);
+assert.equal(seriesTargetSec(0), undefined);
+assert.ok(isEpisodesSkill({ skillId: 'quadrinho-episodios' }) && !isEpisodesSkill({ skillId: 'x' }));
+assert.match(sk!.steps!.scene_plan!, /TODAS AS PÁGINAS/);
 console.log('episodes ok');
