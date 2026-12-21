@@ -65,6 +65,16 @@ export function primaryFileFor(c: Pick<ExecContext, 'step' | 'projectDir' | 'out
   return primaryFile(c.step.kind, c);
 }
 
+/** série em episódios já montada: a descrição usa a divisão REAL (o roteiro dizia 6 episódios e a montagem fez 7) */
+export function episodeChaptersNote(c: { outDir: string; project: { scenes: Array<{ id: string; title?: string }> } }): string {
+  try {
+    const chap = fs.readFileSync(path.join(c.outDir, 'partes', 'capitulos-youtube.txt'), 'utf8').trim().split(/\r?\n/);
+    const eps = (JSON.parse(fs.readFileSync(path.join(c.outDir, 'episodios', 'episodios.json'), 'utf8')) as { episodes: Array<{ scenes: string[] }> }).episodes;
+    if (!chap[0] || chap.length !== eps.length) return '';
+    const t = new Map(c.project.scenes.map((s) => [s.id, s.title ?? '']));
+    return `\nSÉRIE EM EPISÓDIOS: a montagem final tem ${eps.length} episódios. Use EXATAMENTE estes ${eps.length} capítulos e tempos (ignore a divisão e o número de episódios do roteiro; dê a cada um um título curto pelas cenas dele):\n${chap.map((l, i) => `${l} — cenas: ${eps[i]!.scenes.map((id) => t.get(id)).filter(Boolean).join('; ')}`).join('\n')}\n`;
+  } catch { return ''; }
+}
 export const TEXT_KINDS: StepKind[] = ['ideation', 'script', 'scene_plan', 'asset_design', 'metadata', 'review', 'brief'];
 
 const SCRIPT_KINDS = new Set<string>(['ideation', 'script', 'scene_plan', 'brief', 'free', 'narration']);
@@ -1471,7 +1481,7 @@ export function buildPromptMarked(c: ExecContext): string {
       return head + sceneInfo + `\nAvalie os artefatos da cena e escreva JSON {"score":0-10,"issues":[...]}.`;
     }
     case 'metadata':
-      return head + (fs.existsSync(path.join(c.outDir, 'tracklist.txt')) ? `\nCOLETÂNEA: use EXATAMENTE estes inícios de faixa como capítulos (e cite a duração total real no título):\n${excerpt(path.join(c.outDir, 'tracklist.txt'), 4000)}\n` : '') + `\nCom base em ${path.join(c.projectDir, 'script.md')} e nas cenas (${p.scenes.map((x) => `${x.index}:${x.title}`).join(' | ')}), gere JSON SEO para YouTube no idioma ${p.language}: ` +
+      return head + (fs.existsSync(path.join(c.outDir, 'tracklist.txt')) ? `\nCOLETÂNEA: use EXATAMENTE estes inícios de faixa como capítulos (e cite a duração total real no título):\n${excerpt(path.join(c.outDir, 'tracklist.txt'), 4000)}\n` : '') + episodeChaptersNote(c) + `\nCom base em ${path.join(c.projectDir, 'script.md')} e nas cenas (${p.scenes.map((x) => `${x.index}:${x.title}`).join(' | ')}), gere JSON SEO para YouTube no idioma ${p.language}: ` +
         `{"title" (até 60 caracteres, palavra-chave no início), "titleOptions":[3 variantes {"title","type":"busca|navegação|híbrido"}], "description" (2 primeiras linhas = gancho com palavra-chave nas primeiras 25 palavras; depois resumo, capítulos com tempo mm:ss calculados pelas durações das cenas, fontes/créditos de mídias de bancos se houver, 3–5 hashtags do mais específico ao mais amplo), "tags":[10–15 termos, começando pela palavra-chave exata], "chapters":[{"time","title"} a partir de 0:00, no mínimo 3], "thumbnailText" (até 3 palavras que NÃO repetem o título), "shopping" (opcional: [{"name","url","platform","note","chapter"}] — só produtos com link REAL fornecido no pedido/canal, nunca invente URL; "link de afiliado" na mesma linha; máximo 3 por capítulo)}.\n` +
         `REGRAS DE TÍTULO:\n${TITLE_RULES}` +
         (p.titleModel ? `\nESTRUTURA DE TÍTULO DE REFERÊNCIA (${p.titleModel.source}): ${p.titleModel.pattern}${p.titleModel.chosen ? `\nTÍTULO ESCOLHIDO PELO USUÁRIO: "${p.titleModel.chosen}" — use-o como "title" (ajuste só se passar de 100 caracteres).` : ' Siga esse esqueleto no "title".'}${p.titleModel.thumbText ? `\nTexto da thumbnail escolhido: "${p.titleModel.thumbText}".` : ''}` : '');

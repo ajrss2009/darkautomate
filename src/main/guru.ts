@@ -365,6 +365,15 @@ export function guruVideoCandidates(page: GuruPageModel[], preferred: string, he
   return [...head, ...okFirst(well.slice(head.length)), ...sick];
 }
 
+/** Confere o clipe que chegou: há modelo da página que ignora a proporção ou entrega sem som (MiniMax só texto: 1280x720 mudo numa
+ *  história 9:16 — Ressuscitei s06/s07). Devolve o defeito ou undefined. Função pura. */
+export function guruClipDefect(aspect: string | undefined, w: number, h: number, hasAudio: boolean, wantAudio = true): string | undefined {
+  const [aw, ah] = String(aspect ?? '16:9').split(':').map(Number);
+  if (w && h && aw && ah && aw !== ah && w !== h && (aw > ah) !== (w > h)) return `clipe ${w}x${h} fora da proporção ${aspect}`;
+  if (wantAudio && !hasAudio) return 'clipe sem som';
+  return undefined;
+}
+
 /** Lê da página do Guru Studio os modelos que ela oferece (pelo registro usado por getModelById); [] se não achar. */
 export async function guruPageModels(port: number): Promise<GuruPageModel[]> {
   const cdp = await Cdp.connect(port);

@@ -1,5 +1,10 @@
 import * as assert from 'node:assert/strict';
 import { seriesTargetSec, isEpisodesSkill, protagonistOf, hookScene, recapLine, recapShots, recapSeconds, voiceRefScene, episodeLabels, splitLongParts, recapLinePrompt, parseRecapLine } from '../main/episodes';
+import { guruClipDefect } from '../main/guru';
+import { episodeChaptersNote } from '../main/prompts';
+import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
 import { stepTimeoutSec } from '../main/timeouts';
 import { partPlan } from '../main/series-parts';
 import { NS_SKILLS, NS_ROUTES } from '../main/ns-builtin';
@@ -77,4 +82,20 @@ assert.ok(recapLinePrompt({ part: 1, from: 0, to: 9, scenes: ['a'] }, [{ id: 'a'
 /* montagem em episódios: prazo maior que o da rota (a voz clonada espera a fila da GPU) */
 assert.equal(stepTimeoutSec({ id: 'edit', kind: 'edit', timeoutSec: 1800, params: { episodes: true } }, 830), 3600 + 7 * 900);
 assert.equal(stepTimeoutSec({ id: 'edit', kind: 'edit', timeoutSec: 1800 }, 830), 1800);
+/* Guru: clipe deitado ou mudo é recusado */
+assert.match(guruClipDefect('9:16', 1280, 720, true) ?? '', /propor/);
+assert.match(guruClipDefect('9:16', 720, 1280, false) ?? '', /sem som/);
+assert.equal(guruClipDefect('9:16', 720, 1280, false, false), undefined);
+assert.equal(guruClipDefect('9:16', 768, 1376, true), undefined);
+assert.equal(guruClipDefect('16:9', 1280, 720, true), undefined);
+/* metadados: capítulos da montagem real */
+{
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'ff-cap-'));
+  assert.equal(episodeChaptersNote({ outDir: d, project: { scenes: [] } }), '');
+  fs.mkdirSync(path.join(d, 'partes')); fs.mkdirSync(path.join(d, 'episodios'));
+  fs.writeFileSync(path.join(d, 'partes', 'capitulos-youtube.txt'), '0:00 EPISÓDIO 1\n1:46 EPISÓDIO 2\n');
+  fs.writeFileSync(path.join(d, 'episodios', 'episodios.json'), JSON.stringify({ episodes: [{ scenes: ['a'] }, { scenes: ['b'] }] }));
+  const n = episodeChaptersNote({ outDir: d, project: { scenes: [{ id: 'a', title: 'O ritual' }, { id: 'b', title: 'Acordou' }] } });
+  assert.ok(n.includes('tem 2 episódios') && n.includes('1:46 EPISÓDIO 2 — cenas: Acordou'));
+}
 console.log('episodes split ok');

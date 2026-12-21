@@ -22,7 +22,7 @@ import { runShowrunner, showrunnerKind } from './showrunner';
 import * as prov from './providers';
 import * as ff from './ffmpeg';
 import { clipDefectScore, judgeClipWith } from './vision';
-import { GURU_SLOTS, guruAccountError, guruProviderOutage, GURU_OUTAGE_TRIES, guruGenerate, guruLoginAt, guruHealth, guruSeconds, guruNote, guruPageModels, guruPlan, guruPrompt, guruVideoCandidates, guruWants, guruNeedsFlowFrame, GURU_AUDIO_VIDEO, GURU_IMAGE_DEFAULT, GURU_VIDEO_DEFAULT, GURU_MAX_PROMPT, GURU_MAX_REFS, GURU_MODELS, type GuruInputs, type GuruPageModel } from './guru';
+import { GURU_SLOTS, guruClipDefect, guruAccountError, guruProviderOutage, GURU_OUTAGE_TRIES, guruGenerate, guruLoginAt, guruHealth, guruSeconds, guruNote, guruPageModels, guruPlan, guruPrompt, guruVideoCandidates, guruWants, guruNeedsFlowFrame, GURU_AUDIO_VIDEO, GURU_IMAGE_DEFAULT, GURU_VIDEO_DEFAULT, GURU_MAX_PROMPT, GURU_MAX_REFS, GURU_MODELS, type GuruInputs, type GuruPageModel } from './guru';
 import { graphFamily, injectModelLora, projectPeriod } from '../shared/period-style';
 import { CINE_LORA_STRENGTH, defaultCineLora, photoRealStyle } from '../shared/h3-loras';
 import { depthBlurClip, depthBlurSigma } from './depth-blur';
@@ -2952,7 +2952,8 @@ async function guruExec(c: ExecContext): Promise<ExecResult> {
     const have: GuruInputs = { first: first && fs.existsSync(first) ? first : undefined, last: last && fs.existsSync(last) ? last : undefined, refs: images, frame: fs.existsSync(still) ? still : undefined };
     const want = guruWants(have);
     const page = await guruPageModels(port).catch(() => [] as GuruPageModel[]);
-    const order = guruVideoCandidates(page, preferred, guruHealth, Date.now(), want, !!have.last);
+    const all = guruVideoCandidates(page, preferred, guruHealth, Date.now(), want, !!have.last);
+    const order = b.onlyModel ? all.filter((m) => m.id === preferred) : all;
     c.log(`Guru Studio: a cena vai com ${want === 'frames' ? (have.last ? '1º e último quadro' : '1º quadro') : want === 'elements' ? `${images.length} referência(s)` : 'só o texto'}`);
     if (order[0]?.id !== preferred) c.log(`Guru Studio: ${preferred} falhou seguidamente nas últimas cenas — começando por ${order[0]?.name ?? order[0]?.id}`);
     let lastErr: Error | undefined;
@@ -2974,6 +2975,10 @@ async function guruExec(c: ExecContext): Promise<ExecResult> {
         await guruGenerate({ port, prompt: mapped || !promptNoPics ? sent : guruPrompt(promptNoPics), images: plan.refs, frames: plan.first ? { first: plan.first, last: plan.last } : undefined, aspect: c.project.aspect ?? '16:9', seconds, model: b.model, modelId: id === preferred && GURU_MODELS[b.model ?? GURU_VIDEO_DEFAULT] ? undefined : id,
           /* modelo principal escolhido pelo id da página (ex.: akool-pixverse-v6): vai com a ficha dele, não a do Seedance */
           spec: id === preferred && GURU_MODELS[b.model ?? GURU_VIDEO_DEFAULT] ? undefined : { durations: m.durations, maxRefs: spec.maxRefs ?? 0, name: m.name }, dest, log: c.log, signal: c.signal, relogin });
+        /* clipe deitado ou mudo não entra na história: conta como falha deste modelo e passa ao próximo */
+        const dim = (await ff.run(c.settings.ffprobe, ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height', '-of', 'csv=p=0:s=x', dest], c.signal)).stdout.trim().split('x').map(Number);
+        const defect = guruClipDefect(c.project.aspect, dim[0] ?? 0, dim[1] ?? 0, await ff.hasAudioStream(c.settings.ffprobe, dest, c.signal), scene.shots?.some((s) => !!s.line) ?? false);
+        if (defect) { fs.rmSync(dest, { force: true }); throw new Error(`Guru Studio: ${m.name} entregou ${defect}`); }
         guruNote(id, true);
         if (id !== preferred) c.log(`Guru Studio: cena gerada com ${m.name} (${m.provider ?? 'Guru Studio'}) — o modelo pedido falhou`);
         return { files: [dest] };
