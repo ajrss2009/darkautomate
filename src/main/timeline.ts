@@ -21,7 +21,7 @@ export interface SceneTiming {
   seconds: number;
   audio?: string;
   audioSeconds: number;
-  source: 'manual' | 'audio' | 'video-audio' | 'planned';
+  source: 'manual' | 'audio' | 'video-audio' | 'clip-speech' | 'planned';
   fromVideo: boolean;
   mtimeMs?: number;
   bytes?: number;
@@ -46,7 +46,8 @@ export interface TimelineScene {
 }
 
 export interface Timeline {
-  version: 1;
+  /** 2: a cena vai até o fim da fala dentro do clipe */
+  version: 2;
   fps: number;
   builtAt: string;
   total: number;
@@ -153,8 +154,54 @@ export async function sceneTiming(ffprobe: string, scene: Scene, sceneDir: strin
      termina depois, a cena vai até ela (+ 0,2 s, sem passar do áudio). Antes o remix cortava o fim das falas. */
   if (scene.manualDuration && scene.durationSec) return timing(guardsSpeech(scene, fromVideo) ? manualSeconds(scene.durationSec, sceneDir, audioSeconds) : scene.durationSec, 'manual');
   /* áudio extraído do próprio clipe H3: a cena dura o clipe inteiro (sem a folga de 0,15 s) */
+  if (audioSeconds > 0.2 && fromVideo) {
+    /* a fala extraída do clipe pode ter sido cortada na duração planejada (8 s de um clipe de 10 s): vale o fim da fala NO CLIPE */
+    const clipF = path.join(sceneDir, 'clips', 'clip.mp4');
+    const sp = fs.existsSync(clipF) ? await clipSpeechEnd(ffprobe, clipF) : undefined;
+    const sec = sp ? Math.max(audioSeconds, Math.min(sp.dur, sp.end + SPEECH_TAIL_CLIP)) : audioSeconds;
+    return timing(sec, 'video-audio', true);
+  }
   if (audioSeconds > 0.2) return timing(fromVideo ? audioSeconds : audioSeconds + 0.15, fromVideo ? 'video-audio' : 'audio', fromVideo);
-  return timing(scene.durationSec ?? 4, 'planned');
+  /* FALA DENTRO DO CLIPE (Guru/H3 com áudio, sem narração gravada): o clipe tem 10 s e a cena foi planejada com 7–8 s —
+     a montagem cortava a fala no meio. A cena vai até o fim da ÚLTIMA fala do clipe (+0,3 s), nunca menos que o planejado
+     e nunca além do clipe. */
+  const planned = scene.durationSec ?? 4;
+  const clip = path.join(sceneDir, 'clips', 'clip.mp4');
+  if (String(scene.narration ?? '').trim() && fs.existsSync(clip)) {
+    const sp = await clipSpeechEnd(ffprobe, clip);
+    if (sp && sp.end + SPEECH_TAIL_CLIP > planned + 0.05) return timing(Math.min(sp.dur, Math.max(planned, sp.end + SPEECH_TAIL_CLIP)), 'clip-speech');
+  }
+  return timing(planned, 'planned');
+}
+
+const SPEECH_TAIL_CLIP = 0.3;
+/** fim da última fala/som do clipe (silencedetect), guardado ao lado do clipe ({clip}.fala.json) pelo tamanho+data */
+export async function clipSpeechEnd(ffprobe: string, clip: string): Promise<{ end: number; dur: number } | undefined> {
+  let st: fs.Stats; try { st = fs.statSync(clip); } catch { return undefined; }
+  const memo = clip + '.fala.json';
+  try { const j = JSON.parse(fs.readFileSync(memo, 'utf8')); if (j.mtimeMs === st.mtimeMs && j.size === st.size) return j.end > 0 ? { end: j.end, dur: j.dur } : undefined; } catch { /* mede */ }
+  const ffmpeg = path.join(path.dirname(ffprobe), path.basename(ffprobe).replace(/ffprobe/i, 'ffmpeg'));
+  let end = 0, dur = 0;
+  try {
+    dur = await ff.duration(ffprobe, clip);
+    if (dur > 0 && await ff.hasAudioStream(ffprobe, clip)) {
+      const r = await ff.run(fs.existsSync(ffmpeg) ? ffmpeg : 'ffmpeg', ['-hide_banner', '-i', clip, '-vn', '-af', 'silencedetect=noise=-38dB:d=0.35', '-f', 'null', '-']);
+      end = speechEndFromSilence(r.stderr, dur);
+    }
+  } catch { return undefined; }
+  try { fs.writeFileSync(memo, JSON.stringify({ mtimeMs: st.mtimeMs, size: st.size, end, dur })); } catch { /* sem cache */ }
+  return end > 0 ? { end, dur } : undefined;
+}
+/** silencedetect → fim do último som: silêncio aberto até o fim do arquivo começa onde a fala acaba. Função pura. */
+export function speechEndFromSilence(log: string, dur: number): number {
+  const starts = [...log.matchAll(/silence_start:\s*(-?[\d.]+)/g)].map((m) => Number(m[1]));
+  const ends = [...log.matchAll(/silence_end:\s*(-?[\d.]+)/g)].map((m) => Number(m[1]));
+  if (!starts.length) return dur;
+  const last = starts[starts.length - 1]!;
+  /* o último silêncio não fechou (vai até o fim) ou fechou colado no fim: a fala acaba onde ele começa */
+  const closed = ends.length >= starts.length ? ends[ends.length - 1]! : undefined;
+  if (closed === undefined || closed >= dur - 0.15) return Math.max(0, last);
+  return dur;
 }
 
 /** Atalho: só a duração (para sfx/exportação, que não precisam do resto). */
@@ -178,7 +225,7 @@ export async function projectTimeline(settings: Pick<Settings, 'ffprobe'>, proje
     });
     acc += timing.frames;
   }
-  const timeline: Timeline = { version: 1, fps: PROJECT_FPS, builtAt: new Date().toISOString(), total: secondsOf(acc), scenes };
+  const timeline: Timeline = { version: 2, fps: PROJECT_FPS, builtAt: new Date().toISOString(), total: secondsOf(acc), scenes };
   if (opts.write !== false) writeTimeline(projectDir, timeline);
   return timeline;
 }
@@ -193,7 +240,7 @@ export function writeTimeline(projectDir: string, timeline: Timeline): string {
 export function readTimeline(projectDir: string): Timeline | undefined {
   try {
     const t = JSON.parse(fs.readFileSync(timelinePath(projectDir), 'utf8')) as Timeline;
-    return t && t.version === 1 && Array.isArray(t.scenes) ? t : undefined;
+    return t && t.version === 2 && Array.isArray(t.scenes) ? t : undefined;
   } catch { return undefined; }
 }
 
@@ -217,7 +264,9 @@ function timelineFresh(projectDir: string, project: Project, t: Timeline | undef
     if (ts.fromVideo !== fromVideo) return false;
     if (s.manualDuration && s.durationSec && ts.frames !== framesOf(guardsSpeech(s, fromVideo) ? manualSeconds(s.durationSec, dir, ts.audioSeconds) : s.durationSec)) return false;
     /* cena sem áudio definida por duração (plano): a duração editada também invalida */
-    if (!audio && s.durationSec && Math.abs(ts.seconds - s.durationSec) > 0.02) return false;
+    /* fala dentro do clipe: a duração vem do clipe (pode ter sido refeito) — recalcula (a medida fica guardada ao lado do clipe) */
+    if (ts.source === 'clip-speech') return false;
+    if (!audio && s.durationSec && ts.source === 'planned' && Math.abs(ts.seconds - s.durationSec) > 0.02) return false;
     if (audio) {
       try {
         const st = fs.statSync(audio);

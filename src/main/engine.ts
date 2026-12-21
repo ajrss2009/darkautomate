@@ -327,7 +327,8 @@ export function cacheKey(project: Project, step: RouteStep, binding: Binding, sc
       return Object.values(m).some((v) => v !== undefined) ? m : undefined;
     })() : undefined,
     /* regra de áudio da montagem v2: fala nativa do clipe quando não há narração (montagens mudas antigas são refeitas) */
-    av: step.kind === 'edit' ? 3 : undefined,   /* v3: pensamento no volume das falas */
+    tl: step.kind === 'subtitles' ? 2 : undefined,   /* linha do tempo v2 (cena até o fim da fala do clipe): legendas refeitas */
+    av: step.kind === 'edit' ? 4 : undefined,   /* v3: pensamento no volume das falas · v4: cena vai até o fim da fala do clipe */
     /* nome do personagem na tela: ligar/desligar refaz a montagem */
     nc: step.kind === 'edit' && project.nameCards ? 1 : undefined,
     fsh: project.faceSheets && (step.kind === 'video' || (step.bindings ?? []).some((b) => (b as { tool?: string }).tool === 'library-refs')) ? 1 : undefined,

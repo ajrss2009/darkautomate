@@ -853,3 +853,12 @@ console.log('drama-extras tests: OK');
   { const ff = require('../main/ffmpeg') as typeof import('../main/ffmpeg'); assert.equal(ff.thoughtGainDb(-32), 13); assert.equal(ff.thoughtGainDb(-15), 0); assert.equal(ff.thoughtGainDb(-60), 18); assert.equal(ff.thoughtGainDb(undefined), 2); }
   console.log('ok   remix pela descrição: sem quadros, referências + texto · pensamento no volume das falas');
 }
+
+{
+  const tl = require('../main/timeline') as typeof import('../main/timeline');
+  assert.equal(tl.speechEndFromSilence('[silencedetect] silence_start: 8.6\n', 10), 8.6, 'silêncio até o fim: a fala acaba onde ele começa');
+  assert.equal(tl.speechEndFromSilence('silence_start: 1.2\nsilence_end: 1.8\nsilence_start: 9.1\nsilence_end: 10.0', 10), 9.1);
+  assert.equal(tl.speechEndFromSilence('silence_start: 2.0\nsilence_end: 2.6', 10), 10, 'fala até o fim do clipe');
+  assert.equal(tl.speechEndFromSilence('', 10), 10);
+  console.log('ok   montagem: a cena vai até o fim da fala dentro do clipe');
+}

@@ -4009,7 +4009,9 @@ const builtinExec = (o: ExecutorOptions): Executor => async (c) => {
          a fala está DENTRO do clipe — usar o som dele. Antes o segmento saía mudo e o vídeo ficava só com a música. */
       const isClip = !!visual && /\.(mp4|webm|mov|mkv)$/i.test(visual);
       const narrFile = sceneAudio(dir);
-      const clipAudio = isClip && (!String(s.narration ?? '').trim() || !narrFile)
+      /* fala EXTRAÍDA do clipe (.from-video): o narration.wav pode estar cortado na duração planejada — o som vem do clipe inteiro */
+      const fromClip = fs.existsSync(path.join(dir, 'audio', '.from-video'));
+      const clipAudio = isClip && (!String(s.narration ?? '').trim() || !narrFile || fromClip)
         && await ff.hasAudioStream(c.settings.ffprobe, visual!, c.signal).catch(() => false) ? visual : undefined;
       const narrVol = c.project.tracks?.narration?.muted ? 0 : c.project.narrationVolume;
       const noVoice = s.audioOverride?.contract === 'musica' || s.audioOverride?.contract === 'silencio';
