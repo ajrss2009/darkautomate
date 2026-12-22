@@ -255,9 +255,15 @@ export function flowAspect(media: 'image' | 'video', aspect = '16:9'): string {
 }
 /** O Flow agora é um agente: o pedido diz o que gerar (1 mídia, proporção, duração). */
 /** Porta do navegador → até quando o limite diário do modelo de imagem padrão (Nano Banana 3) acabou nessa conta. */
+/* guardado em disco: outro processo (o app, uma execução avulsa, a próxima tentativa) também sabe que o limite acabou */
+const LIMIT_FILE = path.join(os.tmpdir(), 'filmforge-flow-limites.json');
 const imageLimitUntil = new Map<number, number>();
+try { for (const [k, v] of Object.entries(JSON.parse(fs.readFileSync(LIMIT_FILE, 'utf8')) as Record<string, number>)) imageLimitUntil.set(Number(k), v); } catch { /* sem registro */ }
 /** O agente avisou que o limite diário acabou: as próximas imagens desta conta pedem o Nano Banana 2.1 (por 6 h). */
-export function markImageLimit(port: number, now = Date.now()): void { imageLimitUntil.set(port, now + 6 * 3600_000); }
+export function markImageLimit(port: number, now = Date.now()): void {
+  imageLimitUntil.set(port, now + 6 * 3600_000);
+  try { fs.writeFileSync(LIMIT_FILE, JSON.stringify(Object.fromEntries(imageLimitUntil))); } catch { /* só em memória */ }
+}
 export const imageLimitReached = (port: number | undefined, now = Date.now()): boolean => !!port && (imageLimitUntil.get(port) ?? 0) > now;
 
 export function flowPrompt(job: Pick<FlowJob, 'prompt' | 'media' | 'aspect' | 'seconds' | 'model'> & { port?: number }): string {
