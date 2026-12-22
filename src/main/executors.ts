@@ -4485,6 +4485,9 @@ async function qwenSwapFrame(c: ExecContext, o: ExecutorOptions, frame: string, 
  *  no Wan2GP (Qwen Image 2.1 Viggle Image Swap) ou o quadro editado no Google Flow com as fotos de referência — na ordem de `editors`. */
 async function cloneEditedFrame(c: ExecContext, o: ExecutorOptions, frame: string, inp: ReturnType<typeof viggleInputs>, mode: ViggleMode, noCaptions: boolean, editors: string[], destName: string): Promise<string> {
   if (inp.editedFrame) { c.log(`quadro editado anexado: ${inp.editedFrame.file}`); return attachmentPath(c.projectDir, inp.editedFrame); }
+  /* nova tentativa da mesma execução (login refeito, conta ocupada): o quadro feito há pouco serve — antes ia outro pedido ao Flow */
+  const made = path.join(c.outDir, destName);
+  try { if (Date.now() - fs.statSync(made).mtimeMs < 30 * 60_000 && fs.statSync(made).size > 2000) { c.log(`quadro com o personagem novo reaproveitado (${destName})`); return made; } } catch { /* ainda não existe */ }
   const refFiles = inp.refs.map((x) => attachmentPath(c.projectDir, x)).filter((x) => fs.existsSync(x));
   for (const ed of editors) {
     try {
