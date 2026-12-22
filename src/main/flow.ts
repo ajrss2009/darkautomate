@@ -465,8 +465,11 @@ export async function flowGenerate(job: FlowJob): Promise<string> {
     let optsSeen = Number(await evaluate<string>(cdp, session, OPTS(false), 5000).catch(() => '0')) || 0;
     /* LIMITE DIÁRIO sem botões ("…desbloquear mais gerações, ou posso gerar usando um dos outros modelos: Nano Banana 2.1 ou
        2 Lite. Qual você prefere?"): o agente para e espera resposta. Falha já e a próxima tentativa pede o Nano Banana 2.1. */
-    const LIMIT = `(() => ((document.body.innerText || '').match(/limite di[aá]rio|daily limit|desbloquear mais gera[cç][oõ]es|unlock more generations/gi) || []).length)()`;
-    let lim0 = await evaluate<number>(cdp, session, LIMIT, 5000).catch(() => 0);
+    const head = flowPrompt(job).slice(0, 80);
+    /* só o que o agente respondeu DEPOIS deste pedido (a conversa guarda falhas antigas) e depois da última opção escolhida */
+    const LIMIT = (from: number) => `(() => { const t = document.body.innerText || ''; const i = t.lastIndexOf(${JSON.stringify(head)}); if (i < 0) return { hit: false, len: t.length };
+      const tail = t.slice(Math.max(i + ${JSON.stringify(head)}.length, ${from})); return { hit: /limite di[aá]rio|cota di[aá]ria|daily (limit|quota)|desbloquear mais gera[cç][oõ]es|unlock more generations|chegou ao limite de uso|reached (your|the) usage limit/i.test(tail), len: t.length }; })()`;
+    let limFrom = 0;
     let src = '';
     let got: { type: string; data: string } | undefined, small: typeof got;
     let lastErr = '';
@@ -488,11 +491,11 @@ export async function flowGenerate(job: FlowJob): Promise<string> {
         const chosen = await evaluate<string>(cdp, session, OPTS(true, optsSeen), 5000).catch(() => '');
         optsSeen = nOpts;
         if (chosen) job.log(`Flow: o agente perguntou como continuar — escolhido "${chosen}"`);
-        lim0 = await evaluate<number>(cdp, session, LIMIT, 5000).catch(() => lim0);
+        limFrom = (await evaluate<{ hit: boolean; len: number }>(cdp, session, LIMIT(0), 5000).catch(() => ({ hit: false, len: limFrom }))).len;
       } else {
         if (nOpts < optsSeen) optsSeen = nOpts;
-        const lim = await evaluate<number>(cdp, session, LIMIT, 5000).catch(() => lim0);
-        if (lim > lim0 && job.media === 'image' && !imageLimitReached(job.port)) {
+        const lim = await evaluate<{ hit: boolean; len: number }>(cdp, session, LIMIT(limFrom), 5000).catch(() => ({ hit: false, len: 0 }));
+        if (lim.hit && job.media === 'image' && !imageLimitReached(job.port)) {
           markImageLimit(job.port);
           await dbg('limite diário do modelo de imagem');
           throw new Error('o limite diário do Nano Banana 3 acabou nesta conta do Flow — a próxima tentativa pede o Nano Banana 2.1');
