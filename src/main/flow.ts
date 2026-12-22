@@ -447,6 +447,15 @@ export async function flowGenerate(job: FlowJob): Promise<string> {
        imediata (antes o app esperava até o tempo limite da etapa, 15–40 min, por uma mídia que nunca vinha) */
     const FAILS = `(() => { const t = document.body.innerText || ''; return (t.match(/n[aã]o houve cobran[cç]a por esta gera[cç][aã]o|you (were|have) not (been )?charged|weren.t charged/gi) || []).length; })()`;
     const fails0 = await evaluate<number>(cdp, session, FAILS, 5000).catch(() => 0);
+    /* PERGUNTA DO AGENTE com botões de opção ("resta apenas 1 imagem no seu limite diário do Nano Banana 3… Gerar 1 imagem
+       com Nano Banana 3 | Usar Nano Banana 2.1"): o app esperava a mídia até o tempo limite. Responde sozinho — a opção que
+       gera agora; senão a primeira (outro modelo). Só os botões que surgiram depois do envio. */
+    const OPTS = (click: boolean, seen = 0) => `(() => { const bs = [...document.querySelectorAll('button.option-button')].filter((b) => b.offsetParent && !b.disabled);
+      if (!${click}) return String(bs.length);
+      const fresh = bs.slice(${seen});
+      const pick = fresh.find((b) => /^\\s*(gerar|generate|criar|create|continuar|continue|sim\\b|yes\\b)/i.test(b.innerText || '')) || fresh[0];
+      if (!pick) return ''; pick.click(); return (pick.innerText || '').replace(/prompt_suggestion/g, '').replace(/\\s+/g, ' ').trim(); })()`;
+    let optsSeen = Number(await evaluate<string>(cdp, session, OPTS(false), 5000).catch(() => '0')) || 0;
     let src = '';
     let got: { type: string; data: string } | undefined, small: typeof got;
     let lastErr = '';
@@ -463,6 +472,12 @@ export async function flowGenerate(job: FlowJob): Promise<string> {
         const why = await evaluate<string>(cdp, session, `(() => { const m = (document.body.innerText || '').match(/(talvez viole nossas pol[ií]ticas|notamos uma atividade incomum|unusual activity|might violate our policies)[^\\n]{0,60}/i); return m ? m[0] : ''; })()`, 5000).catch(() => '');
         throw new Error(`o Flow recusou este pedido (${why || 'card de falha'}; não houve cobrança)`);
       }
+      const nOpts = Number(await evaluate<string>(cdp, session, OPTS(false), 5000).catch(() => '0')) || 0;
+      if (nOpts > optsSeen) {
+        const chosen = await evaluate<string>(cdp, session, OPTS(true, optsSeen), 5000).catch(() => '');
+        optsSeen = nOpts;
+        if (chosen) job.log(`Flow: o agente perguntou como continuar — escolhido "${chosen}"`);
+      } else if (nOpts < optsSeen) optsSeen = nOpts;
       let ms: Array<{ tag: string; src: string; w?: number; h?: number }> = [];
       try { ms = (await evaluate<{ medias: string[] }>(cdp, session, `(() => { ${PAGE_HELPERS} return { medias: medias() }; })()`, 10_000)).medias as unknown as typeof ms; } catch { continue; }
       /* a grade carrega itens ANTIGOS aos poucos (rolagem/lazy load): eles aparecem "novos" sem ser o resultado. Só vale a
