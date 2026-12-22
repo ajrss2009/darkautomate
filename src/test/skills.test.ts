@@ -84,6 +84,17 @@ function main() {
   assert.ok(fl[0]!.favorite && !fl[2]!.favorite); assert.equal(fl.length, all.length);
   setFavoriteSkill(sf, a, false); setFavoriteSkill(sf, b, false);
   assert.deepEqual(listSkills(sf).map((k) => k.id), all); assert.equal(sf.favoriteSkills, undefined);
+  /* remix, drama, storyboard e quadrinho do usuário viraram padrão: vêm com o app (pasta de dados vazia) e cada skill acha a sua rota */
+  {
+    const empty = defaultSettings(fs.mkdtempSync(path.join(os.tmpdir(), "ff-port-")));
+    for (const id of ["dorama-h3-taomate", "microdrama-30s", "quadrinho-dinamico", "quadrinho-video-dialogos", "quadrinho-video-frames", "quadrinho-viral-partes", "storyboard-para-video"]) {
+      const k = listSkills(empty).find((x) => x.id === id);
+      assert.ok(k?.builtin, id + " padrão");
+      assert.ok(ROUTES.some((r) => r.id === k!.routeId), id + " sem rota padrão " + k!.routeId);
+    }
+    assert.equal(ROUTES.filter((r) => r.id === "quadrinho-dinamico").length, 1);
+    assert.equal(listSkills(empty).filter((x) => x.id === "quadrinho-dinamico").length, 1);
+  }
   console.log('skills tests: OK');
 }
 try { main(); } catch (e) { console.error(e); process.exit(1); }

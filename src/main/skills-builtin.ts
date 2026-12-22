@@ -2,6 +2,7 @@ import type { MixSource, ScriptEnding, Skill, VideoTypeId } from '../shared/type
 import { BUILTIN_SKILLS as BASE_SKILLS, MIXED_STOCK_SOURCES, VIDEO_TYPES } from './presets';
 import { DRAMA_SKILLS } from './microdrama';
 import { NS_SKILLS } from './ns-builtin';
+import { PORTABLE_SKILLS, withPortable } from './portable-builtin';
 
 /**
  * Conteúdo editorial de cada tipo de vídeo. Cada tipo vira uma skill padrão (somente leitura).
@@ -714,10 +715,10 @@ CAPTURA DE TELA / OBS: comece depois que a janela do OBS sair da tela. Se a barr
   outputStyle: '🎨 Visual: motion graphics explicando + trechos reais dos vídeos enviados (sem narração sobre o clipe).\n🎙 Narração: tutorial claro e direto, com pausas para as demonstrações.\n📎 Entrada: um ou mais vídeos anexados no Novo projeto (seção "Arquivos para o vídeo" → "Arquivos.") — eles são transcritos para o roteiro saber o que mostram.\n📦 Saída: final.mp4 (16:9) + legendas (se ativadas no projeto/editor) + thumbnail + metadados.',
 };
 
-export const BUILTIN_SKILLS: Skill[] = [
+export const BUILTIN_SKILLS: Skill[] = withPortable([
   ...SPECIAL,
   TUTORIAL_CLIPES,
   ...BASE_SKILLS.map((k) => ({ ...k, ...(BASE_EXTRA[k.id] ?? {}), builtin: true })),
   ...VIDEO_TYPES.map(fromType),
   ...NS_SKILLS,
-];
+], PORTABLE_SKILLS.map((k) => ({ ...k, builtin: true })));

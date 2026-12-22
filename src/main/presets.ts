@@ -1,4 +1,5 @@
 import { NS_ROUTES } from './ns-builtin';
+import { PORTABLE_ROUTES } from './portable-builtin';
 import type { Binding, CustomVideoType, Route, RouteStep, SceneKind, Skill, StockSource, VideoTypeId } from '../shared/types';
 
 export interface VideoTypeDef {
@@ -755,6 +756,8 @@ export const ROUTES: Route[] = ([
   },
 ] as Route[]).map(withAllMediaRoutes).map(editWaitsForMedia);
 ROUTES.push(...NS_ROUTES);
+/* rotas do usuário que viraram padrão (portable-builtin.ts): a de mesmo id substitui a antiga */
+for (const r of PORTABLE_ROUTES) { const i = ROUTES.findIndex((x) => x.id === r.id); if (i >= 0) ROUTES.splice(i, 1); ROUTES.push(r); }
 
 /** A montagem espera TODA etapa de mídia da rota (auditoria dark54: podcast/lipsync/microdrama/ia-video montavam sem esperar "image"/"video"). */
 export function editWaitsForMedia(r: Route): Route {
