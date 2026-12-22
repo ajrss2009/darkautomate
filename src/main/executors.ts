@@ -7,7 +7,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import * as crypto from 'node:crypto';
 import * as url from 'node:url';
-import type { ApiBinding, ApiCategory, Aspect, Binding, ComfyBinding, FlowBinding, HarnessBinding, HarnessConfig, ReasoningEffort, Scene, SceneEffects, StockBinding, Wan2gpBinding } from '../shared/types';
+import type { ApiBinding, ApiCategory, Aspect, Attachment, Binding, ComfyBinding, FlowBinding, HarnessBinding, HarnessConfig, ReasoningEffort, Scene, SceneEffects, StockBinding, Wan2gpBinding } from '../shared/types';
 import { termsText } from '../shared/types';
 import { resolveApiModel } from '../shared/api-models';
 import type { ExecContext, ExecResult, Executor } from './engine';
@@ -16,7 +16,7 @@ import { ComfyClient, applyVariables, collectOutputs, isUiFormat, placeholders }
 import { sceneFrameFile, frameLabel } from './frames';
 import { refPrompt, speechSeconds, Wan2gpClient, wan2gpLanguage } from './wan2gp';
 import { alignPodcastScenes, blocksMarkdown, fullscreenScenes, fullscreenWindow, podcastBlocks, podcastOffsets, podcastPipScene } from './podcast-pip-scene';
-import { downloadSection, sectionFromIdea } from './youtube';
+import { downloadSection, sceneCuts, sectionFromIdea } from './youtube';
 import { publishEverywhere } from './channel-publish';
 import { runShowrunner, showrunnerKind } from './showrunner';
 import * as prov from './providers';
@@ -30,7 +30,7 @@ import { spawn } from 'node:child_process';
 import { decodeMono, hexColor, isAppVisualizer, visualizerBox, writeVisualizer } from './visualizer';
 import { applyH3Choice, applyHyperflowDefault, h3Family } from './h3accel';
 import { frameEditPrompt, prepareViggleSource, VIGGLE_MODEL, viggleInputs, viggleMode, viggleprompt, type ViggleMode } from './viggle';
-import { GURU_MOTION_DEFAULT_PROJECT, guruMotionGenerate, motionPrompt, motionRatio, motionSubject, motionWindows } from './guru-motion';
+import { GURU_MOTION_DEFAULT_PROJECT, guruMotionGenerate, mergeShots, motionPrompt, motionRatio, motionSubject, shotWindows } from './guru-motion';
 import { SFX_DEFAULT_VOLUME } from './ffmpeg';
 import { buildFreeBase, applyFreeSoundtrack, musicFile } from './soundtrack';
 import { TEXT_KINDS, isLyricVideo, buildPrompt, buildPromptMarked, dedupeDestructuring, importBareLibNames, preferLibRigs, ensureForgeContract, ensureSfxExport, ensureCanvasShim, ensureThreeImport, extractHtmlPage, fixArrowBodies, fixLibCalls, freeThreePrompt, freeHtmlPrompt, freeHtmlProblem, freeLibProblem, freeLibMisuse, rawCanvasToLib, freeLibMissing, ensureImportMap, castFor, characterSheet, compilationPlan, narrationInstructions, primaryFile, primaryFileFor, renderedClip, thumbnailPrompt, visualPrompt, workersFor } from './prompts';
@@ -4528,35 +4528,51 @@ async function guruMotionClone(c: ExecContext, o: ExecutorOptions): Promise<Exec
   const maxSec = clamp(Math.min(Number(prm['maxSec'] ?? 60) || 60, Number(c.project.targetDurationSec) || 60), 3, 120);
   const manualAt = Number(prm['frameAt']);
   const src = await prepareViggleSource(c.settings.ffmpeg, c.settings.ffprobe, attachmentPath(c.projectDir, inp.video), c.outDir, maxSec, manualAt > 0 ? manualAt : 0, c.signal);
-  /* quadro de referência: o momento em que TODOS os personagens aparecem (o revisor escolhe numa folha de quadros); frameAt > 0 = escolhido à mão */
-  let cast: string[] = [];
-  if (!(manualAt > 0) && !inp.editedFrame) {
-    const pickDir = path.join(c.outDir, 'guru-motion-quadros'), saved = path.join(pickDir, 'escolha.json');
-    let pick: { at: number; characters: string[] } | undefined;
-    try { const j = JSON.parse(fs.readFileSync(saved, 'utf8')) as { at: number; characters: string[]; seconds: number }; if (Math.abs(j.seconds - src.seconds) < 0.05) pick = j; } catch { /* ainda não escolheu */ }
-    pick ??= await sceneReview.pickCastFrame(c.settings, c.settings.ffmpeg, src.video, src.seconds, pickDir, c.signal, c.log);
-    if (pick) {
-      fs.writeFileSync(saved, JSON.stringify({ ...pick, seconds: src.seconds }));
-      cast = pick.characters;
-      await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-ss', String(pick.at), '-i', src.video, '-frames:v', '1', src.frame], c.signal);
-    } else c.log('quadro do elenco: nenhum revisor respondeu — usa o 1º quadro (para escolher, ponha frameAt na etapa ou anexe o "quadro editado")');
-  }
   if (src.seconds < 2.6) throw new Error(`o vídeo tem ${src.seconds.toFixed(1)} s — o Motion Control pede pelo menos 3 s`);
   const noCaptions = prm['removeCaptions'] !== false;
   /* padrão sem GPU local: o quadro no Flow; o Wan2GP fica de reserva */
   const editors = Array.isArray(prm['frameEditors']) ? (prm['frameEditors'] as string[]) : ['flow', 'wan2gp-qwen-swap'];
-  const image = await cloneEditedFrame(c, o, src.frame, inp, mode, noCaptions, editors, 'guru-motion-frame.png');
+  /* PLANOS: o Character to Video anima UMA imagem no trecho inteiro — num corte para close ele não sabe de quem é o close
+     (gatos na cozinha v2: o close do gato trocado saiu com o gato mascarado). Cada plano vira seus trechos, com o quadro
+     do próprio plano; quadro de referência = o momento do plano em que TODOS os personagens aparecem (o revisor escolhe
+     numa folha de quadros). frameAt > 0 ou "quadro editado" anexado = um quadro só, escolhido à mão. */
+  const auto = !(manualAt > 0) && !inp.editedFrame;
+  const cuts = auto && prm['byShot'] !== false ? await sceneCuts(c.settings.ffmpeg, src.video, c.signal).catch(() => [] as number[]) : [];
+  const shots = mergeShots(cuts, src.seconds);
+  if (shots.length > 1) c.log(`Guru Motion Control: ${shots.length} planos (${shots.map(([x, y]) => `${x.toFixed(1)}–${y.toFixed(1)} s`).join(', ')}) — um quadro com o personagem novo para cada`);
+  const pickDir = path.join(c.outDir, 'guru-motion-quadros'), saved = path.join(pickDir, 'escolha.json');
+  let picks: Array<{ at: number; characters: string[] } | undefined> = [];
+  try { const j = JSON.parse(fs.readFileSync(saved, 'utf8')) as { seconds: number; shots: Array<[number, number]>; picks: typeof picks }; if (Math.abs(j.seconds - src.seconds) < 0.05 && JSON.stringify(j.shots) === JSON.stringify(shots)) picks = j.picks; } catch { /* ainda não escolheu */ }
+  const userRoot = path.dirname(attachmentPath(c.projectDir, { file: 'x' }));
+  const images: string[] = [], prompts: string[] = [];
+  for (const [i, [a, b]] of shots.entries()) {
+    const nn = String(i + 1).padStart(2, '0');
+    if (auto && !picks[i]) {
+      picks[i] = await sceneReview.pickCastFrame(c.settings, c.settings.ffmpeg, src.video, src.seconds, pickDir, c.signal, c.log, shots.length > 1 ? [a, b] : undefined, shots.length > 1 ? `-p${i + 1}` : '');
+      if (!picks[i]) c.log(`quadro do elenco${shots.length > 1 ? ` (plano ${i + 1})` : ''}: nenhum revisor respondeu — usa o começo do plano (para escolher, ponha frameAt na etapa ou anexe o "quadro editado")`);
+      fs.mkdirSync(pickDir, { recursive: true });
+      fs.writeFileSync(saved, JSON.stringify({ seconds: src.seconds, shots, picks }));
+    }
+    const frame = shots.length > 1 ? path.join(pickDir, `plano-${nn}.png`) : src.frame;
+    const at = picks[i]?.at ?? (shots.length > 1 ? a + Math.min(0.4, (b - a) / 2) : undefined);
+    if (at !== undefined) { fs.mkdirSync(path.dirname(frame), { recursive: true }); await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-ss', String(at), '-i', src.video, '-frames:v', '1', frame], c.signal); }
+    /* plano 2 em diante: o quadro já trocado do 1º plano vai junto como referência — o personagem novo fica igual em todos */
+    const inpI = i && images[0] ? { ...inp, refs: [...inp.refs, { file: path.relative(userRoot, images[0]), kind: 'image', note: 'personagem novo já trocado — o mesmo visual em todas as cenas' } as Attachment] } : inp;
+    images.push(await cloneEditedFrame(c, o, frame, inpI, mode, noCaptions, editors, shots.length > 1 ? `guru-motion-frame-${nn}.png` : 'guru-motion-frame.png'));
+    prompts.push(String(prm['prompt'] ?? '').trim() || motionPrompt(c.project.idea, picks[i]?.characters ?? []));
+  }
+  const image = images[0]!;
   /* vídeo de envio: 720p no lado menor, leve (o Guru aceita até 120 MB) */
   const up = path.join(c.outDir, 'guru-motion-source.mp4');
   await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-i', src.video, '-vf', "scale='if(gt(iw,ih),-2,min(720,iw))':'if(gt(iw,ih),min(720,ih),-2)'", '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '23', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '128k', up], c.signal);
-  const windows = motionWindows(src.seconds);
+  const windows = shotWindows(shots, src.seconds).map((w) => ({ ...w, prompt: prompts[w.image ?? 0] }));
   const projectId = Number(prm['projectId'] ?? GURU_MOTION_DEFAULT_PROJECT) || GURU_MOTION_DEFAULT_PROJECT;
   c.log(`Guru Motion Control: vídeo de ${src.seconds.toFixed(1)} s em ${windows.length} trecho(s), pasta ${projectId}`);
   const acc = flowAccount(c.settings, c.project.flowAccount || String(prm['account'] ?? '') || undefined);
   const port = await ensureFlowBrowser(c.settings, acc.id, c.log, { headless: !c.settings.automations?.showGuruBrowser });
   const relogin = isHeadlessBrowser(acc.id) ? () => withVisibleBrowser(c.settings, acc.id, 'about:blank', c.log, (p) => guruLoginAt(p, c.log, c.signal)) : undefined;
   const partsDir = path.join(c.outDir, 'guru-motion');
-  const files = await guruMotionGenerate({ port, projectId, video: up, videoSec: src.seconds, image, prompt: String(prm['prompt'] ?? '').trim() || motionPrompt(c.project.idea, cast),
+  const files = await guruMotionGenerate({ port, projectId, video: up, videoSec: src.seconds, image, images, prompt: prompts[0],
     subject: prm['subject'] === 'ANIMAL' || prm['subject'] === 'HUMAN' ? prm['subject'] : motionSubject(c.project.idea), ratio: String(prm['ratio'] ?? motionRatio(undefined)),
     windows, dest: (i) => path.join(partsDir, `trecho-${String(i + 1).padStart(2, '0')}.mp4`), log: c.log, signal: c.signal, relogin, timeoutMs: Number(prm['windowTimeoutMin'] ?? 60) * 60_000 });
   /* emenda: cada trecho sem o começo que repete o anterior e cortado no tamanho da janela; quadros iguais (24 fps, mesmo tamanho) */
@@ -4565,7 +4581,7 @@ async function guruMotionClone(c: ExecContext, o: ExecutorOptions): Promise<Exec
   const norm: string[] = [];
   for (const [i, f] of files.entries()) {
     const w = windows[i]!;
-    const keep = Math.max(0.1, Math.min(w.seconds, src.seconds - w.start) - w.skip);
+    const keep = Math.max(0.1, Math.min(w.seconds, Math.min(w.end ?? src.seconds, src.seconds) - w.start) - w.skip);
     const out = path.join(partsDir, `norm-${String(i + 1).padStart(2, '0')}.mp4`);
     await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-ss', String(w.skip), '-i', f, '-t', keep.toFixed(3), '-an', '-vf', `scale=${W}:${H}:force_original_aspect_ratio=decrease,pad=${W}:${H}:(ow-iw)/2:(oh-ih)/2,fps=24,setsar=1`, '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18', '-pix_fmt', 'yuv420p', out], c.signal);
     norm.push(out);

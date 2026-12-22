@@ -177,19 +177,21 @@ export function parseCastPick(text: string, n: number): { tile: number; characte
  * quadros vai ao revisor (harness com visão do projeto), que escolhe o quadro com TODOS os personagens visíveis e grandes.
  * undefined = nenhum revisor respondeu (quem chama usa o 1º quadro).
  */
-export async function pickCastFrame(s: Settings, ffmpeg: string, video: string, seconds: number, dir: string, signal: AbortSignal, log: (l: string) => void):
+export async function pickCastFrame(s: Settings, ffmpeg: string, video: string, seconds: number, dir: string, signal: AbortSignal, log: (l: string) => void, range?: [number, number], tag = ''):
   Promise<{ at: number; characters: string[] } | undefined> {
-  const times = castFrameTimes(seconds);
-  if (times.length < 2) return undefined;
+  const off = range ? range[0] : 0;
+  const times = castFrameTimes(range ? range[1] - range[0] : seconds).map((t) => +(t + off).toFixed(2));
+  if (!times.length) return undefined;
   fs.mkdirSync(dir, { recursive: true });
   const tiles: string[] = [];
   for (const [i, t] of times.entries()) {
-    const f = path.join(dir, `quadro-${String(i + 1).padStart(2, '0')}.jpg`);
+    const f = path.join(dir, `quadro${tag}-${String(i + 1).padStart(2, '0')}.jpg`);
     await ff.run(ffmpeg, ['-y', '-v', 'error', '-ss', String(t), '-i', video, '-frames:v', '1', '-vf', 'scale=320:-2', f], signal);
     tiles.push(f);
   }
+  if (tiles.length < 2) return { at: times[0]!, characters: [] };
   const cols = Math.min(4, tiles.length), rows = Math.ceil(tiles.length / cols);
-  const sheet = path.join(dir, 'folha-quadros.jpg');
+  const sheet = path.join(dir, `folha-quadros${tag}.jpg`);
   await ff.run(ffmpeg, ['-y', '-v', 'error', ...tiles.flatMap((f) => ['-i', f]), '-filter_complex',
     `${tiles.map((_, i) => `[${i}]pad=iw+8:ih+8:4:4:white[p${i}]`).join(';')};${tiles.map((_, i) => `[p${i}]`).join('')}xstack=inputs=${tiles.length}:layout=${tiles.map((_, i) => `${(i % cols) ? Array.from({ length: i % cols }, () => 'w0').join('+') : '0'}_${Math.floor(i / cols) ? Array.from({ length: Math.floor(i / cols) }, () => 'h0').join('+') : '0'}`).join('|')}${tiles.length < cols * rows ? ':fill=white' : ''}`,
     '-frames:v', '1', sheet], signal);
@@ -203,7 +205,7 @@ export async function pickCastFrame(s: Settings, ffmpeg: string, video: string, 
       const r = await runHarness(cfg, { cwd: dir, prompt, model, signal, timeoutSec: 300, images: http ? [sheet] : undefined, tools: http ? undefined : { roots: [dir], allowShell: false } } as Parameters<typeof runHarness>[1]);
       const pick = parseCastPick(r.stdout, tiles.length);
       if (!pick) continue;
-      log(`quadro do elenco: ${pick.tile}/${tiles.length} (${times[pick.tile - 1]!.toFixed(1)} s) — ${pick.characters.join('; ') || 'personagens não listados'} — revisor ${id}`);
+      log(`quadro do elenco${tag ? ` (plano ${tag.replace(/\D/g, '')})` : ''}: ${pick.tile}/${tiles.length} (${times[pick.tile - 1]!.toFixed(1)} s) — ${pick.characters.join('; ') || 'personagens não listados'} — revisor ${id}`);
       return { at: times[pick.tile - 1]!, characters: pick.characters };
     } catch (e) { if (signal.aborted) throw e; /* próximo harness */ }
   }

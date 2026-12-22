@@ -38,6 +38,47 @@ export function motionWindows(total: number): Array<{ start: number; seconds: 5 
   return out;
 }
 
+export interface MotionWindow { start: number; seconds: 5 | 10; skip: number; end?: number; image?: number; prompt?: string }
+
+/** Planos do vídeo pelos cortes; plano curto (< minLen) junta com o vizinho; no máximo maxShots. Função pura. */
+export function mergeShots(cuts: number[], total: number, minLen = 1.5, maxShots = 8): Array<[number, number]> {
+  const pts = [0, ...[...new Set(cuts.map((x) => +x.toFixed(2)))].filter((x) => x > 0.05 && x < total - 0.05).sort((a, b) => a - b), total];
+  let shots: Array<[number, number]> = pts.slice(0, -1).map((a, i) => [a, pts[i + 1]!]);
+  const len = (s: [number, number]) => s[1] - s[0];
+  for (;;) {
+    if (shots.length <= 1) break;
+    let k = shots.findIndex((s) => len(s) < minLen);
+    if (k < 0 && shots.length > maxShots) k = shots.reduce((m, s, i) => (len(s) < len(shots[m]!) ? i : m), 0);
+    if (k < 0) break;
+    const j = k === 0 ? 1 : k === shots.length - 1 ? k - 1 : len(shots[k - 1]!) <= len(shots[k + 1]!) ? k - 1 : k + 1;
+    const a = Math.min(k, j);
+    shots = [...shots.slice(0, a), [shots[a]![0], shots[a + 1]![1]], ...shots.slice(a + 2)];
+  }
+  return shots;
+}
+
+/** Janelas de cada plano (cada uma com a imagem do seu plano); a janela que passaria do fim do vídeo recua e descarta o começo repetido. Função pura. */
+export function shotWindows(shots: Array<[number, number]>, total: number): MotionWindow[] {
+  const out: MotionWindow[] = [];
+  const place = (a: number, b: number, i: number, ws: Array<{ start: number; seconds: 5 | 10; skip: number }>): MotionWindow[] => ws.map((w) => {
+    let start = +(a + w.start).toFixed(2), skip = w.skip;
+    const over = start + w.seconds - total;
+    if (over > 0) { const back = Math.min(start, over); start = +(start - back).toFixed(2); skip = +(skip + back).toFixed(2); }
+    return { start, seconds: w.seconds, skip, end: b, image: i };
+  });
+  /* só janelas de 5 s dentro do plano: a última encosta no fim do plano */
+  const fives = (len: number) => { const ws: Array<{ start: number; seconds: 5 | 10; skip: number }> = []; let c = 0;
+    while (len - c > 5.05) { ws.push({ start: c, seconds: 5, skip: 0 }); c += 5; }
+    const st = Math.max(0, +(len - 5).toFixed(2)); ws.push({ start: st, seconds: 5, skip: +Math.max(0, c - st).toFixed(2) }); return ws; };
+  for (const [i, [a, b]] of shots.entries()) {
+    let ws = place(a, b, i, motionWindows(b - a));
+    /* a janela recuou para dentro do plano anterior (plano no fim do vídeo): o Kling veria o outro plano — usa janelas de 5 s */
+    if (b - a >= 5 && ws.some((w) => w.start < a - 0.01)) ws = place(a, b, i, fives(b - a));
+    out.push(...ws);
+  }
+  return out;
+}
+
 /** proporção do pedido: a do projeto quando a página aceita; senão Auto (segue o vídeo de referência). Função pura. */
 export const motionRatio = (aspect?: string): string => (GURU_MOTION_RATIOS as readonly string[]).includes(aspect ?? '') ? aspect! : 'Auto';
 /** HUMAN ou ANIMAL pelo pedido. Função pura. */
@@ -73,8 +114,10 @@ export interface MotionJob {
   projectId: number;
   /** vídeo de referência já cortado (até 120 MB) e imagem do personagem */
   video: string; videoSec: number; image: string;
+  /** uma imagem por plano (janela.image é o índice); sem isso vale `image` */
+  images?: string[];
   prompt?: string; subject: 'HUMAN' | 'ANIMAL'; ratio: string;
-  windows: Array<{ start: number; seconds: 5 | 10; skip: number }>;
+  windows: MotionWindow[];
   /** destino de cada janela (mp4) */
   dest: (i: number) => string;
   log: (l: string) => void; signal: AbortSignal;
@@ -146,7 +189,9 @@ export async function guruMotionGenerate(job: MotionJob): Promise<string[]> {
 
     job.log(`Guru Motion Control: enviando o vídeo de referência (${job.videoSec.toFixed(1)} s) e a imagem do personagem…`);
     const videoUrl = await upload(job.video, 'video');
-    const imageUrl = await upload(job.image, 'image');
+    const imgs = job.images?.length ? job.images : [job.image];
+    const imageUrls: string[] = [];
+    for (const f of imgs) imageUrls.push(await upload(f, 'image'));
     const files: string[] = [];
     for (const [i, w] of job.windows.entries()) {
       const dest = job.dest(i);
@@ -168,7 +213,7 @@ export async function guruMotionGenerate(job: MotionJob): Promise<string[]> {
           if (Date.now() - t0 < 2000) job.log('Guru Motion Control: já há um vídeo gerando na conta — aguardando a vez…');
           await sleep(15_000, job.signal);
         }
-        const body = motionPayload({ projectId: job.projectId, video: videoUrl, image: imageUrl, prompt: job.prompt, subject: job.subject, ratio: job.ratio, seconds: w.seconds, trimStart: w.start, videoSec: job.videoSec });
+        const body = motionPayload({ projectId: job.projectId, video: videoUrl, image: imageUrls[w.image ?? 0] ?? imageUrls[0]!, prompt: w.prompt ?? job.prompt, subject: job.subject, ratio: job.ratio, seconds: w.seconds, trimStart: w.start, videoSec: job.videoSec });
         const sent = await evalIn<{ ok: boolean; status: number; data: Record<string, unknown> }>(cdp, session, `fetch('/api/solicitacoes', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: ${JSON.stringify(JSON.stringify(body))} }).then(async (r) => ({ ok: r.ok, status: r.status, data: await r.json().catch(() => ({})) }))`, 60_000);
         if (!sent.ok || sent.data['success'] === false) throw new Error(`Guru Motion Control recusou o pedido (${sent.status}): ${String(sent.data['error'] ?? sent.data['message'] ?? '').slice(0, 200)}`);
         const id = Number((sent.data['solicitacao'] as { id?: number } | undefined)?.id ?? sent.data['id']) || 0;

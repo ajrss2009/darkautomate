@@ -1,7 +1,7 @@
 import { createProject as cpG, defaultSettings as dsG } from "../main/settings";
 import { withCloneEngine as wceG } from "../main/clone-engine";
 import { castFrameTimes, parseCastPick } from "../main/scene-review";
-import { motionPrompt, motionWindows, motionPayload, motionRatio, motionSubject } from "../main/guru-motion";
+import { mergeShots, shotWindows, motionPrompt, motionWindows, motionPayload, motionRatio, motionSubject } from "../main/guru-motion";
 import { CLONE_ENGINES as CE_GURU, parseCloneEngine as pce, cloneEngineOf as ceo } from "../main/clone-engine";
 import { NS_ROUTES as NSR_GURU } from "../main/ns-builtin";
 import * as assert from 'node:assert/strict';
@@ -160,6 +160,20 @@ assert.equal(ceo({ routeId: "clonar-video-guru-motion", skillId: "clonar-video-t
   const mp = motionPrompt("troque o gato preto por um laranja", ["white cat in a ghost mask"]);
   assert.match(mp, /white cat in a ghost mask/); assert.match(mp, /do not add, remove or replace anyone else/);
   assert.equal((NSR_GURU.find((x) => x.id === "clonar-video-guru-motion") as unknown as { steps: Array<{ params: Record<string, unknown> }> }).steps[0]!.params["frameAt"], "auto");
+}
+/* planos: gatos na cozinha (cortes 3,21 e 5,92 s em 13,04 s) = 3 planos, cada um com a sua imagem */
+{
+  const sh = mergeShots([3.208333, 5.916667], 13.04);
+  assert.deepEqual(sh, [[0, 3.21], [3.21, 5.92], [5.92, 13.04]]);
+  const w = shotWindows(sh, 13.04);
+  assert.deepEqual(w.map((x) => [x.start, x.seconds, x.skip, x.end, x.image]), [[0, 5, 0, 3.21, 0], [3.21, 5, 0, 5.92, 1], [5.92, 5, 0, 13.04, 2], [8.04, 5, 2.88, 13.04, 2]]);
+  /* plano curto junta com o vizinho; plano no fim recua e descarta o começo repetido */
+  assert.deepEqual(mergeShots([2, 2.5, 9], 12), [[0, 2.5], [2.5, 9], [9, 12]]);
+  assert.deepEqual(mergeShots([0.6, 6], 12), [[0, 6], [6, 12]]);
+  const tail = shotWindows([[0, 9], [9, 12]], 12);
+  assert.deepEqual(tail[1], { start: 7, seconds: 5, skip: 2, end: 12, image: 1 }); /* plano de 3 s no fim: não há como não recuar */
+  assert.equal(mergeShots([], 8).length, 1);
+  assert.equal(mergeShots(Array.from({ length: 20 }, (_, i) => 2 * (i + 1)), 42).length, 8);
 }
 /* criar o projeto de clone com o motor Guru mantém a rota (ela não tem plano de cenas, como a do Viggle) */
 {
