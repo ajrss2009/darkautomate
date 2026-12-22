@@ -492,6 +492,8 @@ export async function flowGenerate(job: FlowJob): Promise<string> {
       if (nOpts > 0) {
         const chosen = await evaluate<string>(cdp, session, OPTS(true), 5000).catch(() => '');
         if (chosen) job.log(`Flow: o agente perguntou como continuar — escolhido "${chosen}"`);
+        /* escolheu outro modelo de imagem: o limite do padrão acabou — as próximas imagens já pedem esse modelo, e o aviso de cota na resposta seguinte não é falha */
+        if (job.media === 'image' && /nano banana 2|lite/i.test(chosen)) markImageLimit(job.port);
         limFrom = (await evaluate<{ hit: boolean; len: number }>(cdp, session, LIMIT(0), 5000).catch(() => ({ hit: false, len: limFrom }))).len;
       } else {
         const lim = await evaluate<{ hit: boolean; len: number }>(cdp, session, LIMIT(limFrom), 5000).catch(() => ({ hit: false, len: 0 }));
