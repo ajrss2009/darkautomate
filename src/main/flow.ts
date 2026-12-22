@@ -457,12 +457,6 @@ export async function flowGenerate(job: FlowJob): Promise<string> {
     /* PERGUNTA DO AGENTE com botões de opção ("resta apenas 1 imagem no seu limite diário do Nano Banana 3… Gerar 1 imagem
        com Nano Banana 3 | Usar Nano Banana 2.1"): o app esperava a mídia até o tempo limite. Responde sozinho — a opção que
        gera agora; senão a primeira (outro modelo). Só os botões que surgiram depois do envio. */
-    const OPTS = (click: boolean, seen = 0) => `(() => { const bs = [...document.querySelectorAll('button.option-button')].filter((b) => b.offsetParent && !b.disabled);
-      if (!${click}) return String(bs.length);
-      const fresh = bs.slice(${seen});
-      const pick = fresh.find((b) => /^\\s*(gerar|generate|criar|create|continuar|continue|sim\\b|yes\\b)/i.test(b.innerText || '')) || fresh[0];
-      if (!pick) return ''; pick.click(); return (pick.innerText || '').replace(/prompt_suggestion/g, '').replace(/\\s+/g, ' ').trim(); })()`;
-    let optsSeen = Number(await evaluate<string>(cdp, session, OPTS(false), 5000).catch(() => '0')) || 0;
     /* LIMITE DIÁRIO sem botões ("…desbloquear mais gerações, ou posso gerar usando um dos outros modelos: Nano Banana 2.1 ou
        2 Lite. Qual você prefere?"): o agente para e espera resposta. Falha já e a próxima tentativa pede o Nano Banana 2.1. */
     const head = flowPrompt(job).slice(0, 80);
@@ -470,6 +464,14 @@ export async function flowGenerate(job: FlowJob): Promise<string> {
     const LIMIT = (from: number) => `(() => { const t = document.body.innerText || ''; const i = t.lastIndexOf(${JSON.stringify(head)}); if (i < 0) return { hit: false, len: t.length };
       const tail = t.slice(Math.max(i + ${JSON.stringify(head)}.length, ${from})); return { hit: /limite di[aá]rio|cota di[aá]ria|daily (limit|quota)|desbloquear mais gera[cç][oõ]es|unlock more generations|chegou ao limite de uso|reached (your|the) usage limit/i.test(tail), len: t.length }; })()`;
     let limFrom = 0;
+    /* botões de opção que vêm DEPOIS do balão deste pedido e ainda não foram clicados (o agente às vezes responde antes
+       da primeira contagem — a contagem antiga achava que eram botões velhos) */
+    const OPTS = (click: boolean) => `(() => { const H = ${JSON.stringify(head)};
+      const anchors = [...document.querySelectorAll('div,p,span')].filter((e) => (e.innerText || '').includes(H)); const a = anchors[anchors.length - 1];
+      const bs = [...document.querySelectorAll('button.option-button')].filter((b) => b.offsetParent && !b.disabled && !b.dataset.ffClicked && (!a || (a.compareDocumentPosition(b) & 4)));
+      if (!${click}) return String(bs.length);
+      const pick = bs.find((b) => /^\\s*(gerar|generate|criar|create|continuar|continue|sim\\b|yes\\b)/i.test(b.innerText || '')) || bs[0];
+      if (!pick) return ''; pick.dataset.ffClicked = '1'; pick.click(); return (pick.innerText || '').replace(/prompt_suggestion/g, '').replace(/\\s+/g, ' ').trim(); })()`;
     let src = '';
     let got: { type: string; data: string } | undefined, small: typeof got;
     let lastErr = '';
@@ -487,13 +489,11 @@ export async function flowGenerate(job: FlowJob): Promise<string> {
         throw new Error(`o Flow recusou este pedido (${why || 'card de falha'}; não houve cobrança)`);
       }
       const nOpts = Number(await evaluate<string>(cdp, session, OPTS(false), 5000).catch(() => '0')) || 0;
-      if (nOpts > optsSeen) {
-        const chosen = await evaluate<string>(cdp, session, OPTS(true, optsSeen), 5000).catch(() => '');
-        optsSeen = nOpts;
+      if (nOpts > 0) {
+        const chosen = await evaluate<string>(cdp, session, OPTS(true), 5000).catch(() => '');
         if (chosen) job.log(`Flow: o agente perguntou como continuar — escolhido "${chosen}"`);
         limFrom = (await evaluate<{ hit: boolean; len: number }>(cdp, session, LIMIT(0), 5000).catch(() => ({ hit: false, len: limFrom }))).len;
       } else {
-        if (nOpts < optsSeen) optsSeen = nOpts;
         const lim = await evaluate<{ hit: boolean; len: number }>(cdp, session, LIMIT(limFrom), 5000).catch(() => ({ hit: false, len: 0 }));
         if (lim.hit && job.media === 'image' && !imageLimitReached(job.port)) {
           markImageLimit(job.port);
