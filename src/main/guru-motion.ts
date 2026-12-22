@@ -45,6 +45,12 @@ export const motionSubject = (idea: string): 'HUMAN' | 'ANIMAL' =>
   /\b(animal|cachorr|gat[oa]s?\b|cão|cavalo|p[aá]ssaro|le[aã]o|tigre|urso|macaco|dog|cat|horse|bird|lion|tiger|bear|monkey|bicho)/i.test(idea) ? 'ANIMAL' : 'HUMAN';
 
 /** Corpo do pedido, igual ao que a página monta no modo Character to Video. Função pura. */
+/** Prompt do Character to Video: o pedido + quem mais está na cena e deve continuar igual (sem isso o Kling inventava gente). */
+export function motionPrompt(idea: string, characters: string[]): string {
+  const cast = characters.length ? ` Characters in the scene: ${characters.join('; ')}.` : '';
+  return `Same scene, camera and actions as the reference video.${cast} Change only what this request asks: ${idea.trim().replace(/\s+/g, ' ').slice(0, 900)} Every other character keeps exactly the look shown in the reference image; do not add, remove or replace anyone else.`.slice(0, 2000);
+}
+
 export function motionPayload(o: { projectId: number; video: string; image: string; prompt?: string; subject: 'HUMAN' | 'ANIMAL'; ratio: string; seconds: 5 | 10; trimStart: number; videoSec: number }): Record<string, unknown> {
   return {
     modelo: 'kling_motion',

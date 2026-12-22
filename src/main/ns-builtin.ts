@@ -2295,7 +2295,7 @@ if (!NS_ROUTES.some((r) => r.id === 'clonar-video-guru-motion')) {
     videoTypes: ['custom'],
     steps: [
       { id: 'edit', kind: 'edit', label: 'Motion Control no Guru (vídeo original + quadro com o personagem novo)', scope: 'project', dependsOn: [], enabled: true,
-        params: { projectId: 59260, maxSec: 60, frameAt: 0, ratio: 'Auto', frameEditors: ['flow', 'wan2gp-qwen-swap'], windowTimeoutMin: 60 },
+        params: { projectId: 59260, maxSec: 60, frameAt: 'auto', ratio: 'Auto', frameEditors: ['flow', 'wan2gp-qwen-swap'], windowTimeoutMin: 60 },
         retry: { max: 2, backoffMs: 30000 }, timeoutSec: 21600, bindings: [{ type: 'builtin', tool: 'guru-motion' }] },
       { id: 'metadata', kind: 'metadata', label: 'Título, descrição e tags', scope: 'project', dependsOn: ['edit'], enabled: true, params: {}, retry: { max: 1, backoffMs: 1000 }, timeoutSec: 900, optional: true, onFail: 'skip',
         bindings: [{ type: 'harness', harness: 'antigravity', model: 'gemini-4-hydrogen-low' }, { type: 'harness', harness: 'auto' }] },

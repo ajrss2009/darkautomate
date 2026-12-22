@@ -60,8 +60,8 @@ const fmt = (s: number) => { const m = Math.floor(s / 60), r = s - m * 60; retur
 export function frameEditPrompt(idea: string, mode: ViggleMode, refNames: string[]): string {
   const refs = refNames.length ? ` using the reference image${refNames.length > 1 ? 's' : ''} (${refNames.join(', ')})` : '';
   return mode === 'swap'
-    ? `Edit image 1: replace the main person/character with the new character${refs}. ${idea}. Keep EVERYTHING else exactly as in image 1: pose, expression, framing, camera angle, background, lighting and proportions.`
-    : `Edit image 1: ${idea}${refs}. Keep the people, their poses, the framing, the camera angle and the composition exactly as in image 1.`;
+    ? `Edit image 1: replace the main person/character with the new character${refs}. ${idea}. Every other person or animal in image 1 stays exactly as it is. Keep EVERYTHING else exactly as in image 1: pose, expression, framing, camera angle, background, lighting and proportions.`
+    : `Edit image 1: ${idea}${refs}. Keep every other person and animal exactly as they are (same look, same place), their poses, the framing, the camera angle and the composition exactly as in image 1.`;
 }
 
 /** Corta o vídeo de origem (até `maxSec`, 24 fps, com som) e tira o quadro em `atSec`. */

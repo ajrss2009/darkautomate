@@ -150,3 +150,62 @@ export async function imageHasText(s: Settings, image: string, text: string, sig
   }
   return undefined;
 }
+
+/** Momentos candidatos para o quadro do elenco: até `n` instantes espalhados pelo vídeo (nem o primeiro nem o último quadro exatos). */
+export function castFrameTimes(seconds: number, n = 12): number[] {
+  const T = Math.max(0.2, seconds - 0.25);
+  const k = Math.max(1, Math.min(n, Math.floor(T / 0.5)));
+  return Array.from({ length: k }, (_, i) => +((T * (i + 0.5)) / k).toFixed(2));
+}
+
+/** Resposta do revisor para a folha de quadros: número do quadro (1..n) e quem aparece. */
+export function parseCastPick(text: string, n: number): { tile: number; characters: string[] } | undefined {
+  const m = /\{[\s\S]*\}/.exec(text);
+  if (!m) return undefined;
+  try {
+    const j = JSON.parse(m[0]) as { tile?: unknown; characters?: unknown };
+    const tile = Math.round(Number(j.tile));
+    if (!(tile >= 1 && tile <= n)) return undefined;
+    const characters = Array.isArray(j.characters) ? j.characters.map((x) => String(x).trim()).filter(Boolean).slice(0, 8) : [];
+    return { tile, characters };
+  } catch { return undefined; }
+}
+
+/**
+ * CLONE: qual quadro do vídeo vira a imagem de referência? O 1º quadro pode mostrar só um dos personagens (gatos na cozinha:
+ * no segundo 0 só o gato preto aparecia e o Kling inventou uma menina no lugar do gato branco). Uma folha numerada com até 12
+ * quadros vai ao revisor (harness com visão do projeto), que escolhe o quadro com TODOS os personagens visíveis e grandes.
+ * undefined = nenhum revisor respondeu (quem chama usa o 1º quadro).
+ */
+export async function pickCastFrame(s: Settings, ffmpeg: string, video: string, seconds: number, dir: string, signal: AbortSignal, log: (l: string) => void):
+  Promise<{ at: number; characters: string[] } | undefined> {
+  const times = castFrameTimes(seconds);
+  if (times.length < 2) return undefined;
+  fs.mkdirSync(dir, { recursive: true });
+  const tiles: string[] = [];
+  for (const [i, t] of times.entries()) {
+    const f = path.join(dir, `quadro-${String(i + 1).padStart(2, '0')}.jpg`);
+    await ff.run(ffmpeg, ['-y', '-v', 'error', '-ss', String(t), '-i', video, '-frames:v', '1', '-vf', 'scale=320:-2', f], signal);
+    tiles.push(f);
+  }
+  const cols = Math.min(4, tiles.length), rows = Math.ceil(tiles.length / cols);
+  const sheet = path.join(dir, 'folha-quadros.jpg');
+  await ff.run(ffmpeg, ['-y', '-v', 'error', ...tiles.flatMap((f) => ['-i', f]), '-filter_complex',
+    `${tiles.map((_, i) => `[${i}]pad=iw+8:ih+8:4:4:white[p${i}]`).join(';')};${tiles.map((_, i) => `[p${i}]`).join('')}xstack=inputs=${tiles.length}:layout=${tiles.map((_, i) => `${(i % cols) ? Array.from({ length: i % cols }, () => 'w0').join('+') : '0'}_${Math.floor(i / cols) ? Array.from({ length: Math.floor(i / cols) }, () => 'h0').join('+') : '0'}`).join('|')}${tiles.length < cols * rows ? ':fill=white' : ''}`,
+    '-frames:v', '1', sheet], signal);
+  const prompt = `Abra a imagem "${sheet}": uma folha com ${tiles.length} quadros do mesmo vídeo, em ${rows} linha(s) de ${cols}, numerados da esquerda para a direita e de cima para baixo (1 a ${tiles.length}). ` +
+    'Liste TODOS os personagens diferentes (pessoas e animais) que aparecem em qualquer quadro e escolha o quadro em que o MAIOR número deles aparece inteiro, de frente ou de lado, sem estar cortado, tapado ou fora de foco ' +
+    '(prefira plano aberto a close). Responda SÓ com JSON: {"tile": número, "characters": ["descrição curta de cada personagem, em inglês"]}';
+  for (const b of [{ type: 'harness', harness: 'antigravity' }, { type: 'harness', harness: 'claude', model: 'sonnet' }, { type: 'harness', harness: 'codex' }] as Array<Extract<Binding, { type: 'harness' }>>) {
+    try {
+      const { id, cfg, model } = await resolveHarness(s, b);
+      const http = isHttpHarness(cfg);
+      const r = await runHarness(cfg, { cwd: dir, prompt, model, signal, timeoutSec: 300, images: http ? [sheet] : undefined, tools: http ? undefined : { roots: [dir], allowShell: false } } as Parameters<typeof runHarness>[1]);
+      const pick = parseCastPick(r.stdout, tiles.length);
+      if (!pick) continue;
+      log(`quadro do elenco: ${pick.tile}/${tiles.length} (${times[pick.tile - 1]!.toFixed(1)} s) — ${pick.characters.join('; ') || 'personagens não listados'} — revisor ${id}`);
+      return { at: times[pick.tile - 1]!, characters: pick.characters };
+    } catch (e) { if (signal.aborted) throw e; /* próximo harness */ }
+  }
+  return undefined;
+}

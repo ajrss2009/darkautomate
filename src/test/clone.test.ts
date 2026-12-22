@@ -1,6 +1,7 @@
 import { createProject as cpG, defaultSettings as dsG } from "../main/settings";
 import { withCloneEngine as wceG } from "../main/clone-engine";
-import { motionWindows, motionPayload, motionRatio, motionSubject } from "../main/guru-motion";
+import { castFrameTimes, parseCastPick } from "../main/scene-review";
+import { motionPrompt, motionWindows, motionPayload, motionRatio, motionSubject } from "../main/guru-motion";
 import { CLONE_ENGINES as CE_GURU, parseCloneEngine as pce, cloneEngineOf as ceo } from "../main/clone-engine";
 import { NS_ROUTES as NSR_GURU } from "../main/ns-builtin";
 import * as assert from 'node:assert/strict';
@@ -150,6 +151,16 @@ assert.equal(CE_GURU.guru.routeId, "clonar-video-guru-motion");
 assert.equal(ceo({ routeId: "clonar-video-guru-motion", skillId: "clonar-video-troca" } as never), "guru");
 { const r = NSR_GURU.find((x) => x.id === "clonar-video-guru-motion") as unknown as { steps: Array<{ id: string; bindings: Array<{ tool?: string }> }> };
   assert.ok(r && r.steps[0]!.bindings[0]!.tool === "guru-motion"); }
+/* quadro do elenco: candidatos espalhados no vídeo, resposta do revisor validada, prompt mantém os outros personagens */
+{
+  const ts = castFrameTimes(13.04); assert.equal(ts.length, 12); assert.ok(ts[0]! > 0 && ts[11]! < 13.04 - 0.2);
+  assert.equal(castFrameTimes(3).length, 5);
+  assert.deepEqual(parseCastPick('ok {"tile": 3, "characters": ["black and white cat", "white cat in a ghost mask"]}', 12), { tile: 3, characters: ["black and white cat", "white cat in a ghost mask"] });
+  assert.equal(parseCastPick('{"tile": 13}', 12), undefined); assert.equal(parseCastPick('nada', 12), undefined);
+  const mp = motionPrompt("troque o gato preto por um laranja", ["white cat in a ghost mask"]);
+  assert.match(mp, /white cat in a ghost mask/); assert.match(mp, /do not add, remove or replace anyone else/);
+  assert.equal((NSR_GURU.find((x) => x.id === "clonar-video-guru-motion") as unknown as { steps: Array<{ params: Record<string, unknown> }> }).steps[0]!.params["frameAt"], "auto");
+}
 /* criar o projeto de clone com o motor Guru mantém a rota (ela não tem plano de cenas, como a do Viggle) */
 {
   const s = dsG(fs.mkdtempSync(path.join(os.tmpdir(), "ff-gm-")));

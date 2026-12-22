@@ -30,7 +30,7 @@ import { spawn } from 'node:child_process';
 import { decodeMono, hexColor, isAppVisualizer, visualizerBox, writeVisualizer } from './visualizer';
 import { applyH3Choice, applyHyperflowDefault, h3Family } from './h3accel';
 import { frameEditPrompt, prepareViggleSource, VIGGLE_MODEL, viggleInputs, viggleMode, viggleprompt, type ViggleMode } from './viggle';
-import { GURU_MOTION_DEFAULT_PROJECT, guruMotionGenerate, motionRatio, motionSubject, motionWindows } from './guru-motion';
+import { GURU_MOTION_DEFAULT_PROJECT, guruMotionGenerate, motionPrompt, motionRatio, motionSubject, motionWindows } from './guru-motion';
 import { SFX_DEFAULT_VOLUME } from './ffmpeg';
 import { buildFreeBase, applyFreeSoundtrack, musicFile } from './soundtrack';
 import { TEXT_KINDS, isLyricVideo, buildPrompt, buildPromptMarked, dedupeDestructuring, importBareLibNames, preferLibRigs, ensureForgeContract, ensureSfxExport, ensureCanvasShim, ensureThreeImport, extractHtmlPage, fixArrowBodies, fixLibCalls, freeThreePrompt, freeHtmlPrompt, freeHtmlProblem, freeLibProblem, freeLibMisuse, rawCanvasToLib, freeLibMissing, ensureImportMap, castFor, characterSheet, compilationPlan, narrationInstructions, primaryFile, primaryFileFor, renderedClip, thumbnailPrompt, visualPrompt, workersFor } from './prompts';
@@ -4487,7 +4487,8 @@ async function cloneEditedFrame(c: ExecContext, o: ExecutorOptions, frame: strin
   if (inp.editedFrame) { c.log(`quadro editado anexado: ${inp.editedFrame.file}`); return attachmentPath(c.projectDir, inp.editedFrame); }
   /* nova tentativa da mesma execução (login refeito, conta ocupada): o quadro feito há pouco serve — antes ia outro pedido ao Flow */
   const made = path.join(c.outDir, destName);
-  try { if (Date.now() - fs.statSync(made).mtimeMs < 30 * 60_000 && fs.statSync(made).size > 2000) { c.log(`quadro com o personagem novo reaproveitado (${destName})`); return made; } } catch { /* ainda não existe */ }
+  const srcSig = crypto.createHash('sha1').update(fs.readFileSync(frame)).digest('hex'), sigFile = made + '.origem';
+  try { if (Date.now() - fs.statSync(made).mtimeMs < 30 * 60_000 && fs.statSync(made).size > 2000 && fs.readFileSync(sigFile, 'utf8') === srcSig) { c.log(`quadro com o personagem novo reaproveitado (${destName})`); return made; } } catch { /* ainda não existe */ }
   const refFiles = inp.refs.map((x) => attachmentPath(c.projectDir, x)).filter((x) => fs.existsSync(x));
   for (const ed of editors) {
     try {
@@ -4506,6 +4507,7 @@ async function cloneEditedFrame(c: ExecContext, o: ExecutorOptions, frame: strin
           media: 'image', dest, timeoutSec: 900, refs, aspect: c.project.aspect, projectUrl: flowProjectOf(c.settings, acc.id, flowKeyOf(c.project)), onProject: (u) => setFlowProject(c.settings, acc.id, u, flowKeyOf(c.project)),
           signal: c.signal, log: c.log, debugDir: path.join(c.outDir, 'flow-debug') });
         if (got !== dest) { await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-i', got, '-frames:v', '1', dest], c.signal); fs.rmSync(got, { force: true }); }
+        fs.writeFileSync(sigFile, srcSig);
         return dest;
       }
     } catch (e) {
@@ -4524,7 +4526,21 @@ async function guruMotionClone(c: ExecContext, o: ExecutorOptions): Promise<Exec
   if (!inp.video) throw new Error('anexe o vídeo que será clonado (anexo de vídeo no projeto)');
   const mode = viggleMode(c.project.idea, String(prm['mode'] ?? ''));
   const maxSec = clamp(Math.min(Number(prm['maxSec'] ?? 60) || 60, Number(c.project.targetDurationSec) || 60), 3, 120);
-  const src = await prepareViggleSource(c.settings.ffmpeg, c.settings.ffprobe, attachmentPath(c.projectDir, inp.video), c.outDir, maxSec, Number(prm['frameAt'] ?? 0), c.signal);
+  const manualAt = Number(prm['frameAt']);
+  const src = await prepareViggleSource(c.settings.ffmpeg, c.settings.ffprobe, attachmentPath(c.projectDir, inp.video), c.outDir, maxSec, manualAt > 0 ? manualAt : 0, c.signal);
+  /* quadro de referência: o momento em que TODOS os personagens aparecem (o revisor escolhe numa folha de quadros); frameAt > 0 = escolhido à mão */
+  let cast: string[] = [];
+  if (!(manualAt > 0) && !inp.editedFrame) {
+    const pickDir = path.join(c.outDir, 'guru-motion-quadros'), saved = path.join(pickDir, 'escolha.json');
+    let pick: { at: number; characters: string[] } | undefined;
+    try { const j = JSON.parse(fs.readFileSync(saved, 'utf8')) as { at: number; characters: string[]; seconds: number }; if (Math.abs(j.seconds - src.seconds) < 0.05) pick = j; } catch { /* ainda não escolheu */ }
+    pick ??= await sceneReview.pickCastFrame(c.settings, c.settings.ffmpeg, src.video, src.seconds, pickDir, c.signal, c.log);
+    if (pick) {
+      fs.writeFileSync(saved, JSON.stringify({ ...pick, seconds: src.seconds }));
+      cast = pick.characters;
+      await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-ss', String(pick.at), '-i', src.video, '-frames:v', '1', src.frame], c.signal);
+    } else c.log('quadro do elenco: nenhum revisor respondeu — usa o 1º quadro (para escolher, ponha frameAt na etapa ou anexe o "quadro editado")');
+  }
   if (src.seconds < 2.6) throw new Error(`o vídeo tem ${src.seconds.toFixed(1)} s — o Motion Control pede pelo menos 3 s`);
   const noCaptions = prm['removeCaptions'] !== false;
   /* padrão sem GPU local: o quadro no Flow; o Wan2GP fica de reserva */
@@ -4540,7 +4556,7 @@ async function guruMotionClone(c: ExecContext, o: ExecutorOptions): Promise<Exec
   const port = await ensureFlowBrowser(c.settings, acc.id, c.log, { headless: !c.settings.automations?.showGuruBrowser });
   const relogin = isHeadlessBrowser(acc.id) ? () => withVisibleBrowser(c.settings, acc.id, 'about:blank', c.log, (p) => guruLoginAt(p, c.log, c.signal)) : undefined;
   const partsDir = path.join(c.outDir, 'guru-motion');
-  const files = await guruMotionGenerate({ port, projectId, video: up, videoSec: src.seconds, image, prompt: String(prm['prompt'] ?? '').trim() || undefined,
+  const files = await guruMotionGenerate({ port, projectId, video: up, videoSec: src.seconds, image, prompt: String(prm['prompt'] ?? '').trim() || motionPrompt(c.project.idea, cast),
     subject: prm['subject'] === 'ANIMAL' || prm['subject'] === 'HUMAN' ? prm['subject'] : motionSubject(c.project.idea), ratio: String(prm['ratio'] ?? motionRatio(undefined)),
     windows, dest: (i) => path.join(partsDir, `trecho-${String(i + 1).padStart(2, '0')}.mp4`), log: c.log, signal: c.signal, relogin, timeoutMs: Number(prm['windowTimeoutMin'] ?? 60) * 60_000 });
   /* emenda: cada trecho sem o começo que repete o anterior e cortado no tamanho da janela; quadros iguais (24 fps, mesmo tamanho) */
