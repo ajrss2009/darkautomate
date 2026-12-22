@@ -8,7 +8,7 @@ import * as auto from '../main/automations';
 import { createExecutors } from '../main/executors';
 import { runRoute } from '../main/engine';
 import { createProject, defaultSettings } from '../main/settings';
-import { flowAspect, flowPrompt, orientationOk } from '../main/flow';
+import { flowAspect, flowPrompt, imageLimitReached, markImageLimit, orientationOk } from '../main/flow';
 import type { Route } from '../shared/types';
 
 /**
@@ -86,6 +86,12 @@ async function main() {
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
   const base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
   auto.addAccount(s, 'Teste'); auto.config(s).flowUrl = base + '/';
+  /* limite diário do Nano Banana 3: as imagens seguintes da mesma conta pedem o Nano Banana 2.1 */
+  assert.doesNotMatch(flowPrompt({ prompt: 'x', media: 'image', aspect: '9:16', port: 9399 }), /Nano Banana 2\.1/);
+  markImageLimit(9399);
+  assert.ok(imageLimitReached(9399)); assert.ok(!imageLimitReached(9398)); assert.ok(!imageLimitReached(9399, Date.now() + 7 * 3600_000));
+  assert.match(flowPrompt({ prompt: 'x', media: 'image', aspect: '9:16', port: 9399 }), /Use o modelo Nano Banana 2\.1/);
+  assert.doesNotMatch(flowPrompt({ prompt: 'x', media: 'video', aspect: '9:16', port: 9399 }), /Nano Banana/);
   const port = auto.portFor('g1');
   /* o navegador da conta g1 está aberto (o app ou uma produção usando o Flow/Guru): o teste fecharia esse navegador no fim
      e derrubaria a produção — pula */

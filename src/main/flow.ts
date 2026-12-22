@@ -254,11 +254,18 @@ export function flowAspect(media: 'image' | 'video', aspect = '16:9'): string {
   return aspect === '4:5' ? '3:4' : ['16:9', '9:16', '1:1'].includes(aspect) ? aspect : '16:9';
 }
 /** O Flow agora é um agente: o pedido diz o que gerar (1 mídia, proporção, duração). */
-export function flowPrompt(job: Pick<FlowJob, 'prompt' | 'media' | 'aspect' | 'seconds' | 'model'>): string {
+/** Porta do navegador → até quando o limite diário do modelo de imagem padrão (Nano Banana 3) acabou nessa conta. */
+const imageLimitUntil = new Map<number, number>();
+/** O agente avisou que o limite diário acabou: as próximas imagens desta conta pedem o Nano Banana 2.1 (por 6 h). */
+export function markImageLimit(port: number, now = Date.now()): void { imageLimitUntil.set(port, now + 6 * 3600_000); }
+export const imageLimitReached = (port: number | undefined, now = Date.now()): boolean => !!port && (imageLimitUntil.get(port) ?? 0) > now;
+
+export function flowPrompt(job: Pick<FlowJob, 'prompt' | 'media' | 'aspect' | 'seconds' | 'model'> & { port?: number }): string {
   const a = flowAspect(job.media, job.aspect);
   const model = job.media === 'video' && /lite/i.test(job.model || '') ? ' Use o modelo Veo 3.1 Lite (Veo3 Lite) — não use Veo 3.1 Pro nem outro modelo.' : '';
+  const imgModel = job.media === 'image' && imageLimitReached(job.port) ? ' Use o modelo Nano Banana 2.1 (o limite diário do Nano Banana 3 acabou) — gere direto, sem perguntar.' : '';
   return job.media === 'image'
-    ? `Gere 1 imagem na proporção ${a}, sem texto escrito na imagem: ${job.prompt}`
+    ? `Gere 1 imagem na proporção ${a}, sem texto escrito na imagem:${imgModel} ${job.prompt}`
     : `Gere 1 vídeo de ${Math.max(4, Math.min(10, Math.round(job.seconds ?? 8)))} segundos na proporção ${a}, sem texto na tela:${model} ${job.prompt}`;
 }
 
@@ -456,6 +463,10 @@ export async function flowGenerate(job: FlowJob): Promise<string> {
       const pick = fresh.find((b) => /^\\s*(gerar|generate|criar|create|continuar|continue|sim\\b|yes\\b)/i.test(b.innerText || '')) || fresh[0];
       if (!pick) return ''; pick.click(); return (pick.innerText || '').replace(/prompt_suggestion/g, '').replace(/\\s+/g, ' ').trim(); })()`;
     let optsSeen = Number(await evaluate<string>(cdp, session, OPTS(false), 5000).catch(() => '0')) || 0;
+    /* LIMITE DIÁRIO sem botões ("…desbloquear mais gerações, ou posso gerar usando um dos outros modelos: Nano Banana 2.1 ou
+       2 Lite. Qual você prefere?"): o agente para e espera resposta. Falha já e a próxima tentativa pede o Nano Banana 2.1. */
+    const LIMIT = `(() => ((document.body.innerText || '').match(/limite di[aá]rio|daily limit|desbloquear mais gera[cç][oõ]es|unlock more generations/gi) || []).length)()`;
+    let lim0 = await evaluate<number>(cdp, session, LIMIT, 5000).catch(() => 0);
     let src = '';
     let got: { type: string; data: string } | undefined, small: typeof got;
     let lastErr = '';
@@ -477,7 +488,16 @@ export async function flowGenerate(job: FlowJob): Promise<string> {
         const chosen = await evaluate<string>(cdp, session, OPTS(true, optsSeen), 5000).catch(() => '');
         optsSeen = nOpts;
         if (chosen) job.log(`Flow: o agente perguntou como continuar — escolhido "${chosen}"`);
-      } else if (nOpts < optsSeen) optsSeen = nOpts;
+        lim0 = await evaluate<number>(cdp, session, LIMIT, 5000).catch(() => lim0);
+      } else {
+        if (nOpts < optsSeen) optsSeen = nOpts;
+        const lim = await evaluate<number>(cdp, session, LIMIT, 5000).catch(() => lim0);
+        if (lim > lim0 && job.media === 'image' && !imageLimitReached(job.port)) {
+          markImageLimit(job.port);
+          await dbg('limite diário do modelo de imagem');
+          throw new Error('o limite diário do Nano Banana 3 acabou nesta conta do Flow — a próxima tentativa pede o Nano Banana 2.1');
+        }
+      }
       let ms: Array<{ tag: string; src: string; w?: number; h?: number }> = [];
       try { ms = (await evaluate<{ medias: string[] }>(cdp, session, `(() => { ${PAGE_HELPERS} return { medias: medias() }; })()`, 10_000)).medias as unknown as typeof ms; } catch { continue; }
       /* a grade carrega itens ANTIGOS aos poucos (rolagem/lazy load): eles aparecem "novos" sem ser o resultado. Só vale a
