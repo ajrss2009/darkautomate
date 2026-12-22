@@ -87,6 +87,11 @@ async function main() {
   const base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
   auto.addAccount(s, 'Teste'); auto.config(s).flowUrl = base + '/';
   const port = auto.portFor('g1');
+  /* o navegador da conta g1 está aberto (o app ou uma produção usando o Flow/Guru): o teste fecharia esse navegador no fim
+     e derrubaria a produção — pula */
+  if (await fetch(`http://127.0.0.1:${port}/json/version`, { signal: AbortSignal.timeout(1500) }).then(() => true).catch(() => false)) {
+    server.close(); console.log(`(navegador da conta g1 em uso na porta ${port}: teste do Flow pulado)`); return;
+  }
   try {
     const p = createProject(s, { name: 'Flow', idea: 'x', videoType: 'custom', skillId: 'realistic', routeId: 'realistic-cinematic', aspect: '16:9' });
     p.scenes = [{ id: 's01', index: 1, title: 'A', narration: 'x', visualIntent: 'um gato astronauta', kind: 'video', durationSec: 5, status: {}, artifacts: {} }];
