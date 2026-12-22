@@ -2284,3 +2284,23 @@ if (!NS_SKILLS.some((s) => s.id === 'quadrinho-episodios')) {
  ]
 } as unknown as (typeof NS_ROUTES)[number]);
 }
+
+/* CLONAR VÍDEO pelo Motion Control do Guru (Kling Character to Video, fila ilimitada, 1 por vez na conta):
+   o vídeo anexado dá o movimento; o quadro com o personagem novo (anexado, Flow ou Wan2GP) dá quem aparece e o cenário. */
+if (!NS_ROUTES.some((r) => r.id === 'clonar-video-guru-motion')) {
+  NS_ROUTES.push({
+    id: 'clonar-video-guru-motion',
+    name: 'Clonar vídeo com o Motion Control do Guru (Kling Character to Video, ilimitado)',
+    description: 'O vídeo anexado vai ao Motion Control do Guru (hubguru.ferramentasguru.com/motion-control-project/59260) com o quadro em que o personagem novo já está no lugar (quadro editado anexado, Google Flow ou Wan2GP). O Kling refaz os movimentos com o personagem novo, em trechos de 10 s (um por vez na conta, 5 a 12 min cada), emendados com o som do original. Não gasta o limite diário nem a GPU local.',
+    videoTypes: ['custom'],
+    steps: [
+      { id: 'edit', kind: 'edit', label: 'Motion Control no Guru (vídeo original + quadro com o personagem novo)', scope: 'project', dependsOn: [], enabled: true,
+        params: { projectId: 59260, maxSec: 60, frameAt: 0, ratio: 'Auto', frameEditors: ['flow', 'wan2gp-qwen-swap'], windowTimeoutMin: 60 },
+        retry: { max: 2, backoffMs: 30000 }, timeoutSec: 21600, bindings: [{ type: 'builtin', tool: 'guru-motion' }] },
+      { id: 'metadata', kind: 'metadata', label: 'Título, descrição e tags', scope: 'project', dependsOn: ['edit'], enabled: true, params: {}, retry: { max: 1, backoffMs: 1000 }, timeoutSec: 900, optional: true, onFail: 'skip',
+        bindings: [{ type: 'harness', harness: 'antigravity', model: 'gemini-4-hydrogen-low' }, { type: 'harness', harness: 'auto' }] },
+      { id: 'thumbnail', kind: 'thumbnail', label: 'Thumbnail (quadro do clone)', scope: 'project', dependsOn: ['edit', 'metadata'], enabled: true, params: {}, retry: { max: 1, backoffMs: 1000 }, timeoutSec: 900, optional: true, onFail: 'skip',
+        bindings: [{ type: 'builtin', tool: 'frame-thumbnail' }] },
+    ],
+  } as unknown as (typeof NS_ROUTES)[number]);
+}

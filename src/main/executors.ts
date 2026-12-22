@@ -29,7 +29,8 @@ import { depthBlurClip, depthBlurSigma } from './depth-blur';
 import { spawn } from 'node:child_process';
 import { decodeMono, hexColor, isAppVisualizer, visualizerBox, writeVisualizer } from './visualizer';
 import { applyH3Choice, applyHyperflowDefault, h3Family } from './h3accel';
-import { frameEditPrompt, prepareViggleSource, VIGGLE_MODEL, viggleInputs, viggleMode, viggleprompt } from './viggle';
+import { frameEditPrompt, prepareViggleSource, VIGGLE_MODEL, viggleInputs, viggleMode, viggleprompt, type ViggleMode } from './viggle';
+import { GURU_MOTION_DEFAULT_PROJECT, guruMotionGenerate, motionRatio, motionSubject, motionWindows } from './guru-motion';
 import { SFX_DEFAULT_VOLUME } from './ffmpeg';
 import { buildFreeBase, applyFreeSoundtrack, musicFile } from './soundtrack';
 import { TEXT_KINDS, isLyricVideo, buildPrompt, buildPromptMarked, dedupeDestructuring, importBareLibNames, preferLibRigs, ensureForgeContract, ensureSfxExport, ensureCanvasShim, ensureThreeImport, extractHtmlPage, fixArrowBodies, fixLibCalls, freeThreePrompt, freeHtmlPrompt, freeHtmlProblem, freeLibProblem, freeLibMisuse, rawCanvasToLib, freeLibMissing, ensureImportMap, castFor, characterSheet, compilationPlan, narrationInstructions, primaryFile, primaryFileFor, renderedClip, thumbnailPrompt, visualPrompt, workersFor } from './prompts';
@@ -3867,6 +3868,7 @@ const builtinExec = (o: ExecutorOptions): Executor => async (c) => {
   const tool = (c.binding as Extract<Binding, { type: 'builtin' }>).tool;
   if (tool === 'clip-musical') return clipMusical(c, o);
   if (tool === 'viggle-remake') return viggleRemake(c, o);
+  if (tool === 'guru-motion') return guruMotionClone(c, o);
   if (tool === 'kit-film') return kitFilm(c);
   const scenes = c.project.scenes;
   const dirOf = (s: Scene) => path.join(c.projectDir, 'scenes', s.id);
@@ -4479,6 +4481,88 @@ async function qwenSwapFrame(c: ExecContext, o: ExecutorOptions, frame: string, 
   return dest;
 }
 
+/** Quadro do vídeo com a troca já feita (personagem novo no lugar): o anexado pelo usuário ("quadro editado"), a troca local
+ *  no Wan2GP (Qwen Image 2.1 Viggle Image Swap) ou o quadro editado no Google Flow com as fotos de referência — na ordem de `editors`. */
+async function cloneEditedFrame(c: ExecContext, o: ExecutorOptions, frame: string, inp: ReturnType<typeof viggleInputs>, mode: ViggleMode, noCaptions: boolean, editors: string[], destName: string): Promise<string> {
+  if (inp.editedFrame) { c.log(`quadro editado anexado: ${inp.editedFrame.file}`); return attachmentPath(c.projectDir, inp.editedFrame); }
+  const refFiles = inp.refs.map((x) => attachmentPath(c.projectDir, x)).filter((x) => fs.existsSync(x));
+  for (const ed of editors) {
+    try {
+      if (ed === 'wan2gp-qwen-swap') {
+        if (mode !== 'swap') continue;
+        return await qwenSwapFrame(c, o, frame, refFiles, destName, undefined, noCaptions);
+      }
+      if (ed === 'flow') {
+        const acc = flowAccount(c.settings, c.project.flowAccount);
+        const port = await ensureFlowBrowser(c.settings, acc.id, c.log);
+        const refs = [{ name: 'imagem 1 — quadro original do vídeo (edite ESTA imagem)', file: frame },
+          ...inp.refs.map((a, i) => ({ name: `imagem ${i + 2} — ${a.note || a.character || path.basename(a.file)}`, file: attachmentPath(c.projectDir, a) })).filter((r) => fs.existsSync(r.file))];
+        const dest = path.join(c.outDir, destName);
+        c.log(`Flow: editando o quadro original${refs.length > 1 ? ` com ${refs.length - 1} referência(s)` : ''}…`);
+        const got = await flowGenerate({ port, flowUrl: c.settings.automations?.flowUrl?.trim() || DEFAULT_FLOW_URL, prompt: frameEditPrompt(c.project.idea, mode, refs.slice(1).map((r) => r.name)),
+          media: 'image', dest, timeoutSec: 900, refs, aspect: c.project.aspect, projectUrl: flowProjectOf(c.settings, acc.id, flowKeyOf(c.project)), onProject: (u) => setFlowProject(c.settings, acc.id, u, flowKeyOf(c.project)),
+          signal: c.signal, log: c.log, debugDir: path.join(c.outDir, 'flow-debug') });
+        if (got !== dest) { await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-i', got, '-frames:v', '1', dest], c.signal); fs.rmSync(got, { force: true }); }
+        return dest;
+      }
+    } catch (e) {
+      if (c.signal.aborted) throw e;
+      c.log(`quadro editado (${ed === 'flow' ? 'Flow' : 'Wan2GP'}) falhou: ${(e as Error).message.slice(0, 160)}`);
+    }
+  }
+  throw new Error(`não foi possível montar o quadro com o personagem novo (${editors.join(', ')}) — anexe uma imagem com "quadro editado" na nota`);
+}
+
+/** CLONE pelo Motion Control do Guru (Kling Character to Video, fila ilimitada): o vídeo original dá o movimento, o quadro com o
+ *  personagem novo dá quem aparece e o cenário. Vídeo longo vai em trechos de 10 s (1 por vez na conta) e é emendado; o som é o do original. */
+async function guruMotionClone(c: ExecContext, o: ExecutorOptions): Promise<ExecResult> {
+  const prm = (c.step.params ?? {}) as Record<string, unknown>;
+  const inp = viggleInputs(c.project);
+  if (!inp.video) throw new Error('anexe o vídeo que será clonado (anexo de vídeo no projeto)');
+  const mode = viggleMode(c.project.idea, String(prm['mode'] ?? ''));
+  const maxSec = clamp(Math.min(Number(prm['maxSec'] ?? 60) || 60, Number(c.project.targetDurationSec) || 60), 3, 120);
+  const src = await prepareViggleSource(c.settings.ffmpeg, c.settings.ffprobe, attachmentPath(c.projectDir, inp.video), c.outDir, maxSec, Number(prm['frameAt'] ?? 0), c.signal);
+  if (src.seconds < 2.6) throw new Error(`o vídeo tem ${src.seconds.toFixed(1)} s — o Motion Control pede pelo menos 3 s`);
+  const noCaptions = prm['removeCaptions'] !== false;
+  /* padrão sem GPU local: o quadro no Flow; o Wan2GP fica de reserva */
+  const editors = Array.isArray(prm['frameEditors']) ? (prm['frameEditors'] as string[]) : ['flow', 'wan2gp-qwen-swap'];
+  const image = await cloneEditedFrame(c, o, src.frame, inp, mode, noCaptions, editors, 'guru-motion-frame.png');
+  /* vídeo de envio: 720p no lado menor, leve (o Guru aceita até 120 MB) */
+  const up = path.join(c.outDir, 'guru-motion-source.mp4');
+  await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-i', src.video, '-vf', "scale='if(gt(iw,ih),-2,min(720,iw))':'if(gt(iw,ih),min(720,ih),-2)'", '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '23', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '128k', up], c.signal);
+  const windows = motionWindows(src.seconds);
+  const projectId = Number(prm['projectId'] ?? GURU_MOTION_DEFAULT_PROJECT) || GURU_MOTION_DEFAULT_PROJECT;
+  c.log(`Guru Motion Control: vídeo de ${src.seconds.toFixed(1)} s em ${windows.length} trecho(s), pasta ${projectId}`);
+  const acc = flowAccount(c.settings, c.project.flowAccount || String(prm['account'] ?? '') || undefined);
+  const port = await ensureFlowBrowser(c.settings, acc.id, c.log, { headless: !c.settings.automations?.showGuruBrowser });
+  const relogin = isHeadlessBrowser(acc.id) ? () => withVisibleBrowser(c.settings, acc.id, 'about:blank', c.log, (p) => guruLoginAt(p, c.log, c.signal)) : undefined;
+  const partsDir = path.join(c.outDir, 'guru-motion');
+  const files = await guruMotionGenerate({ port, projectId, video: up, videoSec: src.seconds, image, prompt: String(prm['prompt'] ?? '').trim() || undefined,
+    subject: prm['subject'] === 'ANIMAL' || prm['subject'] === 'HUMAN' ? prm['subject'] : motionSubject(c.project.idea), ratio: String(prm['ratio'] ?? motionRatio(undefined)),
+    windows, dest: (i) => path.join(partsDir, `trecho-${String(i + 1).padStart(2, '0')}.mp4`), log: c.log, signal: c.signal, relogin, timeoutMs: Number(prm['windowTimeoutMin'] ?? 60) * 60_000 });
+  /* emenda: cada trecho sem o começo que repete o anterior e cortado no tamanho da janela; quadros iguais (24 fps, mesmo tamanho) */
+  const dims = await ff.run(c.settings.ffprobe, ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', files[0]!], c.signal).then((r) => r.stdout.trim().split(',').map(Number)).catch(() => [720, 1280]);
+  const W = (dims[0] || 720) & ~1, H = (dims[1] || 1280) & ~1;
+  const norm: string[] = [];
+  for (const [i, f] of files.entries()) {
+    const w = windows[i]!;
+    const keep = Math.max(0.1, Math.min(w.seconds, src.seconds - w.start) - w.skip);
+    const out = path.join(partsDir, `norm-${String(i + 1).padStart(2, '0')}.mp4`);
+    await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-ss', String(w.skip), '-i', f, '-t', keep.toFixed(3), '-an', '-vf', `scale=${W}:${H}:force_original_aspect_ratio=decrease,pad=${W}:${H}:(ow-iw)/2:(oh-ih)/2,fps=24,setsar=1`, '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18', '-pix_fmt', 'yuv420p', out], c.signal);
+    norm.push(out);
+  }
+  const list = path.join(partsDir, 'lista.txt');
+  fs.writeFileSync(list, norm.map((f) => `file '${f.replace(/\\/g, '/').replace(/'/g, "'\\''")}'`).join('\n'));
+  const joined = path.join(partsDir, 'emendado.mp4');
+  await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-f', 'concat', '-safe', '0', '-i', list, '-c', 'copy', joined], c.signal);
+  const final = primaryFile('edit', c);
+  ensureDir(final);
+  /* som: o do vídeo original (o Character to Video não traz o som da referência) */
+  await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-i', joined, '-i', src.video, '-map', '0:v:0', '-map', '1:a:0?', '-c:v', 'copy', '-c:a', 'aac', '-shortest', final], c.signal);
+  c.log(`clone pronto: ${path.basename(final)} (Guru Motion Control, ${files.length} trecho(s))`);
+  return { files: [final] };
+}
+
 async function viggleRemake(c: ExecContext, o: ExecutorOptions): Promise<ExecResult> {
   const prm = (c.step.params ?? {}) as Record<string, unknown>;
   const cfg = c.settings.wan2gp;
@@ -4492,30 +4576,8 @@ async function viggleRemake(c: ExecContext, o: ExecutorOptions): Promise<ExecRes
   if (src.seconds > 12.25) c.log(`⚠ Viggle: ${src.seconds.toFixed(1)} s passa da janela de 12,25 s do modelo — o resultado sai com ~12 s (use até 12 s ou divida o vídeo)`);
   const noCaptions = prm['removeCaptions'] !== false;
   c.log(`Viggle ${mode === 'swap' ? 'troca de personagem' : 'troca de objeto/cenário'}: vídeo de ${src.seconds.toFixed(1)} s`);
-  /* quadro editado: o anexado pelo usuário ou o quadro original editado no Flow com as fotos de referência */
-  let edited = '';
-  if (inp.editedFrame) { edited = attachmentPath(c.projectDir, inp.editedFrame); c.log(`quadro editado anexado: ${inp.editedFrame.file}`); }
-  /* LOCAL (Wan2GP), padrão: personagem novo (foto anexada ou gerado no Z-Image pela descrição do roteiro) e troca no quadro com o
-     Qwen Image 2.1 Viggle Image Swap — sem depender do Flow (que não anexa o quadro na conversa do agente) */
   const editors = Array.isArray(prm['frameEditors']) ? (prm['frameEditors'] as string[]) : ['wan2gp-qwen-swap', 'flow'];
-  if (!edited && mode === 'swap' && editors[0] === 'wan2gp-qwen-swap') {
-    try { edited = await qwenSwapFrame(c, o, src.frame, inp.refs.map((x) => attachmentPath(c.projectDir, x)).filter((x) => fs.existsSync(x)), 'viggle-frame-edit.png', undefined, noCaptions); }
-    catch (e) { if (c.signal.aborted) throw e; c.log(`quadro editado no Wan2GP falhou (${(e as Error).message.slice(0, 160)})${editors.includes('flow') ? ' — tentando o Flow' : ''}`); }
-  }
-  if (!edited && !editors.includes('flow')) throw new Error('não foi possível editar o quadro (Wan2GP) e o Flow está desligado nesta rota');
-  if (!edited) {
-    const acc = flowAccount(c.settings, c.project.flowAccount);
-    const port = await ensureFlowBrowser(c.settings, acc.id, c.log);
-    const refs = [{ name: 'imagem 1 — quadro original do vídeo (edite ESTA imagem)', file: src.frame },
-      ...inp.refs.map((a, i) => ({ name: `imagem ${i + 2} — ${a.note || a.character || path.basename(a.file)}`, file: attachmentPath(c.projectDir, a) })).filter((r) => fs.existsSync(r.file))];
-    const dest = path.join(c.outDir, 'viggle-frame-edit.png');
-    c.log(`Flow: editando o quadro original${refs.length > 1 ? ` com ${refs.length - 1} referência(s)` : ''}…`);
-    const got = await flowGenerate({ port, flowUrl: c.settings.automations?.flowUrl?.trim() || DEFAULT_FLOW_URL, prompt: frameEditPrompt(c.project.idea, mode, refs.slice(1).map((r) => r.name)),
-      media: 'image', dest, timeoutSec: 900, refs, aspect: c.project.aspect, projectUrl: flowProjectOf(c.settings, acc.id, flowKeyOf(c.project)), onProject: (u) => setFlowProject(c.settings, acc.id, u, flowKeyOf(c.project)),
-      signal: c.signal, log: c.log, debugDir: path.join(c.outDir, 'flow-debug') });
-    if (got !== dest) { await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-i', got, '-frames:v', '1', dest], c.signal); fs.rmSync(got, { force: true }); }
-    edited = dest;
-  }
+  const edited = await cloneEditedFrame(c, o, src.frame, inp, mode, noCaptions, editors, 'viggle-frame-edit.png');
   /* prompt nas 6 seções do Viggle: o que a etapa de roteiro escreveu (script.md) ou um básico a partir do pedido */
   let script: string | undefined;
   try { script = fs.readFileSync(path.join(c.projectDir, 'script.md'), 'utf8'); } catch { /* sem roteiro */ }

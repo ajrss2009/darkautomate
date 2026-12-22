@@ -85,7 +85,7 @@ interface Forge {
   resume(id: string, only?: unknown): Promise<{ ok: boolean; error?: string }>;
   batchCreate(ideas: string[], base: unknown): Promise<Project[]>;
   saveRoute(id: string, r: Route): Promise<Project>;
-  setCloneEngine(id: string, engine: 'viggle' | 'h3' | 'h3swap'): Promise<Project>;
+  setCloneEngine(id: string, engine: 'viggle' | 'h3' | 'h3swap' | 'guru'): Promise<Project>;
   redoSteps(id: string, stepIds: string[]): Promise<{ ok: boolean; error?: string }>;
   projectMedia(id: string): Promise<{ final: string | null; subtitles: string | null; music: string | null; narration: string | null; episodes?: Array<{ label: string; file: string }> }>;
   autoShowFile(file: string): Promise<boolean>;
@@ -1618,7 +1618,8 @@ async function renderNew() {
   const cloneEngineSel = h('select', { id: 'np-clone-engine', title: 'Só para a skill Clonar vídeo' },
     h('option', { value: 'h3swap' }, 'Clonar: MiniMax H3 Character Swap (padrão)'),
     h('option', { value: 'viggle' }, 'Clonar: Viggle 2 (quadro a quadro, lento)'),
-    h('option', { value: 'h3' }, 'Clonar: MiniMax H3 vídeo-para-vídeo')) as HTMLSelectElement;
+    h('option', { value: 'h3' }, 'Clonar: MiniMax H3 vídeo-para-vídeo'),
+    h('option', { value: 'guru' }, 'Clonar: Guru Motion Control (Kling, ilimitado, sem GPU)')) as HTMLSelectElement;
   const pickVideo = h('button', { id: 'np-ref-video', onclick: () => void guard(async () => {
     const f = await forge.openFile({ title: 'Vídeo de referência', filters: [{ name: 'Vídeo', extensions: ['mp4', 'mov', 'mkv', 'webm', 'avi', 'm4v', 'gif'] }] });
     if (f) { refVideo = f; paintRefs(); }
@@ -2020,7 +2021,7 @@ async function renderNew() {
       prompt_format: (fmtSel.value || undefined) as never,
       thumbnailTemplate: thumbId || undefined, scriptStyle: scriptStyle.value.trim() || undefined, videoStyle: videoStyle.value.trim() || undefined, visualStyle: visualSel.value || undefined,
       musicStyle: musicStyle.value.trim() || undefined, musicMode: musicMode.value as 'instrumental' | 'song', musicMinMin: Number(musMin.value) || undefined, musicMaxMin: Number(musMax.value) || undefined, musicTrackSec: Number(musTrack.value) || undefined, waveform: waveform.value as import('../shared/types').WaveformStyle, waveformColor: waveColor.value, perTrackLoop: perTrackLoop.checked,
-      refScriptFile: refScript, refVideoFile: refVideo, refVideoUrl: !refVideo && refVidUrl.value.trim() ? refVidUrl.value.trim() : undefined, refScriptUse: !!refScript && scriptUse.checked, remixMode: remixModeSel.value as 'same' | 'new-lines' | 'new-story', remixSimilarity: Number(remixSim.value),cloneEngine: cloneEngineSel.value as 'viggle' | 'h3' | 'h3swap', attachFiles: attachFiles.length ? [...attachFiles] : undefined,
+      refScriptFile: refScript, refVideoFile: refVideo, refVideoUrl: !refVideo && refVidUrl.value.trim() ? refVidUrl.value.trim() : undefined, refScriptUse: !!refScript && scriptUse.checked, remixMode: remixModeSel.value as 'same' | 'new-lines' | 'new-story', remixSimilarity: Number(remixSim.value),cloneEngine: cloneEngineSel.value as 'viggle' | 'h3' | 'h3swap' | 'guru', attachFiles: attachFiles.length ? [...attachFiles] : undefined,
       subtitles: subsSel.value as 'off' | 'srt' | 'burn', subtitleFont: subsFont.value || undefined, subtitleKind: (subsKind.value || undefined) as SubtitleStyle['kind'], subtitlePosition: (subsPos.value || undefined) as SubtitleStyle['position'] | undefined,
       audioFirst: audioFirstCb.checked, codeMusic: codeMusicCb.checked || undefined,
       musicOff: !musicOnCb.checked || undefined, nameCards: nameCardsCb.checked, dramaSfx: dramaSfxCb.checked,
@@ -4853,10 +4854,10 @@ function renderEditor(keepScroll = false) {
       h('span', { class: 'ico' }, icon('editor')), switcher, h('span', { class: 'muted' }, `${p.scenes.length} cenas · ${total.toFixed(1)}s · ${p.aspect}${p.route ? ` · rota: ${p.route.name}` : ''}`),
       /^clonar-video/.test(p.skillId ?? '') ? (() => {
         const sel = h('select', { id: 'ed-clone-engine', title: 'Motor do clone (troca a skill e a rota; cenas e anexos ficam)' },
-          h('option', { value: 'viggle' }, 'Motor: Viggle 2'), h('option', { value: 'h3' }, 'Motor: MiniMax H3 v2v'), h('option', { value: 'h3swap' }, 'Motor: MiniMax H3 Character Swap')) as HTMLSelectElement;
-        sel.value = p.cloneEngine ?? (p.routeId === 'clonar-video-h3-swap' ? 'h3swap' : p.routeId === 'clonar-video-h3-v2v' ? 'h3' : 'viggle');
+          h('option', { value: 'viggle' }, 'Motor: Viggle 2'), h('option', { value: 'h3' }, 'Motor: MiniMax H3 v2v'), h('option', { value: 'h3swap' }, 'Motor: MiniMax H3 Character Swap'), h('option', { value: 'guru' }, 'Motor: Guru Motion Control')) as HTMLSelectElement;
+        sel.value = p.cloneEngine ?? (p.routeId === 'clonar-video-guru-motion' ? 'guru' : p.routeId === 'clonar-video-h3-swap' ? 'h3swap' : p.routeId === 'clonar-video-h3-v2v' ? 'h3' : 'viggle');
         sel.disabled = runningIds.has(p.id);
-        sel.addEventListener('change', () => void guard(async () => { current = await forge.setCloneEngine(p.id, sel.value as 'viggle' | 'h3' | 'h3swap'); toast(`Motor do clone: ${sel.value === 'h3swap' ? 'MiniMax H3 Character Swap' : sel.value === 'h3' ? 'MiniMax H3 v2v' : 'Viggle 2'}`); renderEditor(true); }));
+        sel.addEventListener('change', () => void guard(async () => { current = await forge.setCloneEngine(p.id, sel.value as 'viggle' | 'h3' | 'h3swap' | 'guru'); toast(`Motor do clone: ${sel.value === 'guru' ? 'Guru Motion Control' : sel.value === 'h3swap' ? 'MiniMax H3 Character Swap' : sel.value === 'h3' ? 'MiniMax H3 v2v' : 'Viggle 2'}`); renderEditor(true); }));
         return sel;
       })() : null,
       busy ? h('span', { class: 'tag running', id: 'busy' }, busy) : null,

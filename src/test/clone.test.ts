@@ -1,3 +1,6 @@
+import { motionWindows, motionPayload, motionRatio, motionSubject } from "../main/guru-motion";
+import { CLONE_ENGINES as CE_GURU, parseCloneEngine as pce, cloneEngineOf as ceo } from "../main/clone-engine";
+import { NS_ROUTES as NSR_GURU } from "../main/ns-builtin";
 import * as assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import * as fs from 'node:fs';
@@ -123,4 +126,26 @@ async function main() {
   fs.rmSync(ws, { recursive: true, force: true });
   console.log('channel clone (DNA, métricas, armazenamento portátil) tests: OK');
 }
+/* Guru Motion Control: trechos de 10 s cobrindo o vídeo, a última janela encostada no fim (sem repetir o que já saiu) */
+assert.deepEqual(motionWindows(4), [{ start: 0, seconds: 5, skip: 0 }]);
+assert.deepEqual(motionWindows(9.5), [{ start: 0, seconds: 10, skip: 0 }]);
+assert.deepEqual(motionWindows(23), [{ start: 0, seconds: 10, skip: 0 }, { start: 10, seconds: 10, skip: 0 }, { start: 18, seconds: 5, skip: 2 }]);
+assert.deepEqual(motionWindows(27), [{ start: 0, seconds: 10, skip: 0 }, { start: 10, seconds: 10, skip: 0 }, { start: 17, seconds: 10, skip: 3 }]);
+assert.deepEqual(motionWindows(20), [{ start: 0, seconds: 10, skip: 0 }, { start: 10, seconds: 10, skip: 0 }]);
+for (const T of [3, 7, 10.2, 12, 15.5, 31, 59.9]) {
+  const w = motionWindows(T); const covered = w.reduce((a, x) => a + Math.min(x.seconds, T - x.start) - x.skip, 0);
+  assert.ok(Math.abs(covered - T) < 0.35 || T <= 10.2, "cobre " + T + " s: " + covered);
+}
+assert.equal(motionRatio("9:16"), "9:16"); assert.equal(motionRatio("21:9"), "Auto");
+assert.equal(motionSubject("troque o cachorro por um gato"), "ANIMAL"); assert.equal(motionSubject("troque o homem pela mulher"), "HUMAN");
+{
+  const p = motionPayload({ projectId: 59260, video: "v", image: "i", subject: "HUMAN", ratio: "Auto", seconds: 10, trimStart: 17, videoSec: 27 }) as { modelo: string; projeto_id: number; imagens: string[]; configuracoes: Record<string, unknown> };
+  assert.equal(p.modelo, "kling_motion"); assert.equal(p.projeto_id, 59260); assert.deepEqual(p.imagens, ["i"]);
+  assert.equal(p.configuracoes["mode"], "character_to_video"); assert.equal(p.configuracoes["trim_start_sec"], 17); assert.equal(p.configuracoes["duration"], 10); assert.equal(p.configuracoes["reference_video"], "v");
+}
+assert.equal(pce("guru"), "guru"); assert.equal(pce("motion-control"), "guru");
+assert.equal(CE_GURU.guru.routeId, "clonar-video-guru-motion");
+assert.equal(ceo({ routeId: "clonar-video-guru-motion", skillId: "clonar-video-troca" } as never), "guru");
+{ const r = NSR_GURU.find((x) => x.id === "clonar-video-guru-motion") as unknown as { steps: Array<{ id: string; bindings: Array<{ tool?: string }> }> };
+  assert.ok(r && r.steps[0]!.bindings[0]!.tool === "guru-motion"); }
 main().catch((e) => { console.error(e); process.exit(1); });
