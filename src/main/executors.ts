@@ -4483,12 +4483,21 @@ async function qwenSwapFrame(c: ExecContext, o: ExecutorOptions, frame: string, 
 
 /** Quadro do vídeo com a troca já feita (personagem novo no lugar): o anexado pelo usuário ("quadro editado"), a troca local
  *  no Wan2GP (Qwen Image 2.1 Viggle Image Swap) ou o quadro editado no Google Flow com as fotos de referência — na ordem de `editors`. */
+/** SSIM (cinza, 360x640) entre duas imagens: 1 = iguais. undefined = não deu para medir. */
+async function frameSimilarity(ffmpeg: string, a: string, b: string, signal?: AbortSignal): Promise<number | undefined> {
+  try {
+    const r = await ff.run(ffmpeg, ['-hide_banner', '-i', a, '-i', b, '-lavfi', '[0]scale=360:640,format=gray[a];[1]scale=360:640,format=gray[b];[a][b]ssim', '-f', 'null', '-'], signal);
+    const m = /All:\s*([\d.]+)/.exec(r.stderr + r.stdout);
+    return m ? Number(m[1]) : undefined;
+  } catch { return undefined; }
+}
+
 async function cloneEditedFrame(c: ExecContext, o: ExecutorOptions, frame: string, inp: ReturnType<typeof viggleInputs>, mode: ViggleMode, noCaptions: boolean, editors: string[], destName: string): Promise<string> {
   if (inp.editedFrame) { c.log(`quadro editado anexado: ${inp.editedFrame.file}`); return attachmentPath(c.projectDir, inp.editedFrame); }
   /* nova tentativa da mesma execução (login refeito, conta ocupada): o quadro feito há pouco serve — antes ia outro pedido ao Flow */
   const made = path.join(c.outDir, destName);
   const srcSig = crypto.createHash('sha1').update(fs.readFileSync(frame)).digest('hex'), sigFile = made + '.origem';
-  try { if (Date.now() - fs.statSync(made).mtimeMs < 30 * 60_000 && fs.statSync(made).size > 2000 && fs.readFileSync(sigFile, 'utf8') === srcSig) { c.log(`quadro com o personagem novo reaproveitado (${destName})`); return made; } } catch { /* ainda não existe */ }
+  try { if (Date.now() - fs.statSync(made).mtimeMs < 24 * 3600_000 && fs.statSync(made).size > 2000 && fs.readFileSync(sigFile, 'utf8') === srcSig) { c.log(`quadro com o personagem novo reaproveitado (${destName})`); return made; } } catch { /* ainda não existe */ }
   const refFiles = inp.refs.map((x) => attachmentPath(c.projectDir, x)).filter((x) => fs.existsSync(x));
   for (const ed of editors) {
     try {
@@ -4507,6 +4516,10 @@ async function cloneEditedFrame(c: ExecContext, o: ExecutorOptions, frame: strin
           media: 'image', dest, timeoutSec: 900, refs, aspect: c.project.aspect, projectUrl: flowProjectOf(c.settings, acc.id, flowKeyOf(c.project)), onProject: (u) => setFlowProject(c.settings, acc.id, u, flowKeyOf(c.project)),
           signal: c.signal, log: c.log, debugDir: path.join(c.outDir, 'flow-debug') });
         if (got !== dest) { await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-i', got, '-frames:v', '1', dest], c.signal); fs.rmSync(got, { force: true }); }
+        /* o Flow às vezes devolve a própria imagem anexada (gatos na cozinha v3, plano 3: o quadro original voltou "editado")
+           — quase idêntico ao original = recusa, para a nova tentativa pedir de novo */
+        const same = await frameSimilarity(c.settings.ffmpeg, frame, dest, c.signal);
+        if (same !== undefined && same > 0.96) { fs.rmSync(dest, { force: true }); throw new Error(`o Flow devolveu o quadro sem a troca (semelhança ${same.toFixed(3)} com o original)`); }
         fs.writeFileSync(sigFile, srcSig);
         return dest;
       }
