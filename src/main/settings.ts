@@ -246,7 +246,7 @@ function reconcileRoute(s: Settings, skill: Skill | undefined, route: Route, app
   /* rota de kit com motor próprio: o filme inteiro sai do motor do kit (não há cenas para planejar) */
   /* rotas cujo vídeo sai inteiro de uma ferramenta (kit com motor próprio, clone de vídeo com o Viggle): não há cenas para planejar —
      antes o clone do Viggle era trocado pela rota padrão do tipo (shorts) e o vídeo saía genérico */
-  if (route.steps.some((st) => st.enabled && st.bindings.some((b) => b.type === 'builtin' && (b.tool === 'kit-film' || b.tool === 'viggle-remake')))) return route;
+  if (route.steps.some((st) => st.enabled && st.bindings.some((b) => b.type === 'builtin' && (b.tool === 'kit-film' || b.tool === 'viggle-remake' || b.tool === 'guru-motion')))) return route;
   const candidates = [skill.routeId, getVideoType(appearance)?.defaultRoute].filter((x): x is string => !!x);
   for (const id of candidates) {
     const candidate = getAnyRoute(s, id);

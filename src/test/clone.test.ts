@@ -1,3 +1,5 @@
+import { createProject as cpG, defaultSettings as dsG } from "../main/settings";
+import { withCloneEngine as wceG } from "../main/clone-engine";
 import { motionWindows, motionPayload, motionRatio, motionSubject } from "../main/guru-motion";
 import { CLONE_ENGINES as CE_GURU, parseCloneEngine as pce, cloneEngineOf as ceo } from "../main/clone-engine";
 import { NS_ROUTES as NSR_GURU } from "../main/ns-builtin";
@@ -148,4 +150,11 @@ assert.equal(CE_GURU.guru.routeId, "clonar-video-guru-motion");
 assert.equal(ceo({ routeId: "clonar-video-guru-motion", skillId: "clonar-video-troca" } as never), "guru");
 { const r = NSR_GURU.find((x) => x.id === "clonar-video-guru-motion") as unknown as { steps: Array<{ id: string; bindings: Array<{ tool?: string }> }> };
   assert.ok(r && r.steps[0]!.bindings[0]!.tool === "guru-motion"); }
+/* criar o projeto de clone com o motor Guru mantém a rota (ela não tem plano de cenas, como a do Viggle) */
+{
+  const s = dsG(fs.mkdtempSync(path.join(os.tmpdir(), "ff-gm-")));
+  const p = cpG(s, wceG({ name: "t", idea: "troque o gato", videoType: "custom", skillId: "clonar-video-troca", cloneEngine: "guru" } as never) as never);
+  assert.equal(p.routeId, "clonar-video-guru-motion");
+  assert.deepEqual(p.route!.steps.map((x) => x.id), ["edit", "metadata", "thumbnail"]);
+}
 main().catch((e) => { console.error(e); process.exit(1); });
