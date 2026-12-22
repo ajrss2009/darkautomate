@@ -144,7 +144,12 @@ export async function guruMotionGenerate(job: MotionJob): Promise<string[]> {
     const session = (await cdp.send('Target.attachToTarget', { targetId, flatten: true }) as { sessionId: string }).sessionId;
     const where = () => evalIn<{ href: string; ready: string }>(cdp, session, '({ href: location.href, ready: document.readyState })', 10_000).catch(() => undefined);
     let st: { href: string; ready: string } | undefined;
-    for (let i = 0; i < 60; i++) { st = await where(); if (st?.ready === 'complete' && /hubguru/.test(st.href)) break; await sleep(500, job.signal); }
+    /* aba em segundo plano no navegador COM janela (o do app) às vezes fica em about:blank: manda navegar de novo */
+    for (let i = 0; i < 90; i++) {
+      st = await where(); if (st?.ready === 'complete' && /hubguru/.test(st.href)) break;
+      if ((i === 16 || i === 50) && (!st || /^about:blank/.test(st.href))) await cdp.send('Page.navigate', { url: GURU_MOTION_URL(job.projectId) }, session).catch(() => undefined);
+      await sleep(500, job.signal);
+    }
     if (st && /\/login/.test(st.href)) {
       if (job.relogin) {
         if (!(await job.relogin())) throw new Error('a conta não está logada no Guru: em Automações, use "Abrir Guru Studio" e faça o login');
