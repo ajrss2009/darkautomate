@@ -56,7 +56,9 @@ export async function ensureFlowBrowser(s: Settings, id: string, log: (l: string
     /* o navegador já aberto está no modo errado (com janela quando a geração pede sem janela, ou o contrário):
        fecha salvando a sessão e reabre no modo pedido — nunca durante um login à vista */
     const isHidden = headlessIds.has(id) && running.has(id);
-    if (opts.headless === undefined || isHidden === !!opts.headless || visibleRuns.has(id)) return port;
+    /* navegador aberto por OUTRO processo (o app enquanto uma execução avulsa roda, ou aberto à mão): nunca fecha — a troca
+       de modo derrubava as abas da produção do app, que reabria o dele e derrubava a desta (gatos na cozinha v3) */
+    if (opts.headless === undefined || !running.has(id) || isHidden === !!opts.headless || visibleRuns.has(id)) return port;
     const job = (async () => {
       log(opts.headless ? `navegador da conta ${id} estava com janela — reabrindo sem janela (Configurações → Automações → "Mostrar o navegador do Guru" para ver)` : `reabrindo o navegador da conta ${id} com janela`);
       await closeGracefully(id);
