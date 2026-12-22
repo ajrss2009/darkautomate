@@ -87,7 +87,8 @@ interface Forge {
   saveRoute(id: string, r: Route): Promise<Project>;
   setCloneEngine(id: string, engine: 'viggle' | 'h3' | 'h3swap'): Promise<Project>;
   redoSteps(id: string, stepIds: string[]): Promise<{ ok: boolean; error?: string }>;
-  projectMedia(id: string): Promise<{ final: string | null; subtitles: string | null; music: string | null; narration: string | null }>;
+  projectMedia(id: string): Promise<{ final: string | null; subtitles: string | null; music: string | null; narration: string | null; episodes?: Array<{ label: string; file: string }> }>;
+  autoShowFile(file: string): Promise<boolean>;
   audioPeaks(file: string): Promise<{ rate: number; peaks: Array<[number, number]> }>;
   previewClip(o: { image?: string; text?: string; aspect?: string }): Promise<string>;
   musicPick(id: string): Promise<string | null>;
@@ -272,7 +273,7 @@ function enqueue(ids: string[]) {
 let busy = '';
 let batchState: { total: number; done: number; failed: number; running: string[]; finished: boolean } | undefined;
 let playToken = 0;
-let media: { final: string | null; subtitles: string | null; music: string | null; narration: string | null } = { final: null, subtitles: null, music: null, narration: null };
+let media: { final: string | null; subtitles: string | null; music: string | null; narration: string | null; episodes?: Array<{ label: string; file: string }> } = { final: null, subtitles: null, music: null, narration: null };
 let runProgress: { mode?: 'scenes' | 'deliverables'; done: number; total: number; etaMs: number; elapsedMs: number; label?: string } | null = null;
 let progHide: number | undefined;
 /** projetos executando agora (o evento run.start/run.done mantém isto) */
@@ -2742,14 +2743,16 @@ function watermarkNode(p: Project): HTMLElement | null {
    Shift ±1 s, Esc volta às cenas) e os atalhos de cena (trocar cena, R/M/H, S/Q/W, Delete) ficam desligados —
    antes, a seta trocava de cena e destruía o player, e o espaço tocava a cena por trás. */
 let finalVideo: HTMLVideoElement | undefined;
-function showFinal(file: string) {
+function showFinal(file: string, episodes: Array<{ label: string; file: string }> = []) {
   stopPlay();
   const box = $('#pv-stage'); if (!box) return;
   const v = h('video', { id: 'pv-final-video', src: `${forge.mediaUrl(file)}?v=${Date.now()}`, controls: true, autoplay: true, playsinline: true, preload: 'auto' }) as HTMLVideoElement;
   v.addEventListener('error', () => toast('Não foi possível abrir o vídeo final (o arquivo mudou ou está sendo gravado). Tente de novo.', true));
   finalVideo = v;
   box.replaceChildren(v, h('div', { class: 'pv-final-bar' },
-    h('button', { class: 'small', id: 'pv-final-close', onclick: () => closeFinal() }, '← Voltar às cenas')));
+    h('button', { class: 'small', id: 'pv-final-close', onclick: () => closeFinal() }, '← Voltar às cenas'),
+    ...episodes.map((e) => h('button', { class: `small pv-ep${e.file === file ? ' on' : ''}`, onclick: () => showFinal(e.file, episodes) }, e.label)),
+    episodes.length ? h('button', { class: 'small', id: 'pv-ep-folder', title: 'Abrir a pasta com este vídeo selecionado', onclick: () => void guard(() => forge.autoShowFile(file)) }, '📂 Pasta') : null));
 }
 function closeFinal() {
   if (!finalVideo) return;
@@ -4843,6 +4846,7 @@ function renderEditor(keepScroll = false) {
     h('span', { class: 'sp' }),
     h('button', { id: 'pv-cc', class: `tbtn pill${showSubs ? ' on' : ''}`, title: showSubs ? 'Esconder legendas da prévia' : 'Mostrar legendas na prévia', onclick: () => { showSubs = !showSubs; renderEditor(true); } }, 'CC'),
     first && !runningIds.has(p.id) ? h('button', { id: 'pv-regen', class: 'tbtn pill regen', title: 'Refazer a(s) cena(s) selecionada(s)', onclick: () => openRegenDialog(p, selected) }, `↻ Regerar ${selected.length > 1 ? `${selected.length} cenas` : 'cena'}`) : null,
+    media.episodes?.length ? h('button', { id: 'pv-episodes', class: 'tbtn pill', title: 'Assistir aos episódios prontos e à compilação', onclick: () => showFinal(media.episodes![0]!.file, media.episodes) }, '📱 Episódios') : null,
     media.final ? h('button', { id: 'pv-final', class: 'tbtn pill', onclick: () => showFinal(media.final!) }, '🎬 Ver final') : null);
   main.replaceChildren(
     h('div', { class: 'ed-head' },

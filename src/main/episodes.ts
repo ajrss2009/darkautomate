@@ -28,6 +28,22 @@ export const RECAP_LONG_MAX = 15;
 /** segundos de vídeo por página da HQ (medido no Ressuscitei: 17 a 35 s, mediana ≈ 25 s) */
 export const SEC_PER_PAGE = 25;
 
+/** Vídeos prontos para assistir: os episódios da última montagem (episodios.json) e a compilação do YouTube. */
+export function finishedEpisodes(outDir: string): Array<{ label: string; file: string }> {
+  const list: Array<{ label: string; file: string }> = [];
+  try {
+    const dir = path.join(outDir, 'episodios');
+    const j = JSON.parse(fs.readFileSync(path.join(dir, 'episodios.json'), 'utf8')) as { episodes?: Array<{ part: number; file: string }> };
+    for (const e of j.episodes ?? []) {
+      const file = path.join(dir, path.basename(e.file));
+      if (fs.existsSync(file)) list.push({ label: `Episódio ${e.part}`, file });
+    }
+  } catch { /* projeto sem episódios */ }
+  const comp = path.join(outDir, 'partes', 'compilado-youtube.mp4');
+  if (fs.existsSync(comp)) list.push({ label: 'Compilação 16:9', file: comp });
+  return list;
+}
+
 /** Duração total da série: TODAS as páginas viram episódios (nada de resumir a HQ). Função pura. */
 export function seriesTargetSec(pages: number): number | undefined {
   return pages > 0 ? Math.max(60, Math.round(pages * SEC_PER_PAGE / 10) * 10) : undefined;

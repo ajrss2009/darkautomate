@@ -111,6 +111,10 @@ const T: Array<[string, string, string]> = [
   ["Quem escreve", "Who writes", "Quién escribe"], ["Rota", "Route", "Ruta"], ["a IA escolhe", "the AI chooses", "la IA elige"],
   ["Prévia ainda não gerada", "Preview not generated yet", "Vista previa aún no generada"], ["Gerar prévia (3 s)", "Generate preview (3 s)", "Generar vista previa (3 s)"], ["Refazer prévia (3 s)", "Redo preview (3 s)", "Rehacer vista previa (3 s)"],
   ["Estilo do motor", "Engine style", "Estilo del motor"], ["Baixar a biblioteca de estilos", "Download the style library", "Descargar la biblioteca de estilos"], ["prévia 3 s", "3 s preview", "vista previa 3 s"], ["Renderizar planos com este estilo", "Render shots with this style", "Renderizar planos con este estilo"],
+  /* episódios prontos no editor */
+  ["📱 Episódios", "📱 Episodes", "📱 Episodios"], ["Compilação 16:9", "16:9 compilation", "Compilación 16:9"], ["📂 Pasta", "📂 Folder", "📂 Carpeta"],
+  ["Assistir aos episódios prontos e à compilação", "Watch the finished episodes and the compilation", "Ver los episodios listos y la compilación"],
+  ["Abrir a pasta com este vídeo selecionado", "Open the folder with this video selected", "Abrir la carpeta con este video seleccionado"],
   /* plugins */
   ["Arquivo .plugin", ".plugin file", "Archivo .plugin"],
   ["Exportar .plugin", "Export .plugin", "Exportar .plugin"],

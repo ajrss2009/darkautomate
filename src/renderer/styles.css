@@ -1393,8 +1393,9 @@ body.ed-dragging, body.ed-dragging * { user-select:none !important; }
 /* editor: vídeo final no palco */
 #pv-stage #pv-final-video { width: 100%; height: 100%; object-fit: contain; background: #000; }
 /* 'Voltar às cenas' fica no canto SUPERIOR ESQUERDO: na base ele cobria a timeline/controles do player de vídeo final. */
-.pv-final-bar { position: absolute; left: 8px; top: 8px; right: auto; bottom: auto; z-index: 5; display: flex; gap: 8px; align-items: center; pointer-events: none; }
+.pv-final-bar { position: absolute; left: 8px; top: 8px; right: auto; bottom: auto; z-index: 5; display: flex; flex-wrap: wrap; max-width: calc(100% - 16px); gap: 8px; align-items: center; pointer-events: none; }
 .pv-final-bar > * { pointer-events: auto; background: rgba(0,0,0,.6); border-radius: 6px; padding: 2px 6px; }
+.pv-final-bar > .pv-ep.on { background: var(--accent, #7c5cff); color: #fff; }
 #pv-stage { position: relative; }
 
 /* importar kit */

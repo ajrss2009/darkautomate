@@ -95,6 +95,7 @@ import { analyzeGaps, cachedCollection, collectFrontier, depthPlan, gapToProject
 import { closeDb, getDb, listProjectsIndexed, openDb, recordQuiet, setProjectCostProvider, syncRecordsQuiet } from './db';
 import { preferStyleBindings, prepareThumbRef, thumbStyleImage } from './thumb-ref';
 import { fileResponse } from './media-range';
+import { finishedEpisodes } from './episodes';
 import { loadKitSounds } from './kit-import';
 import { insightsToHtml, insightsToText, readFavoriteChannels, removeFavoriteChannels, reportBaseName, reportsDir, toggleFavoriteChannel, type FavoriteChannel, type InsightMeta } from './research-report';
 import { h3Options, scanH3Loras } from './h3accel';
@@ -3443,7 +3444,7 @@ function registerIpc() {
   h('project:media', (id: string) => {
     const out = path.join(projectDirOf(settings, id), 'out');
     const f = (n: string) => { const x = path.join(out, n); return fs.existsSync(x) ? x : null; };
-    return { final: f('final.mp4'), subtitles: f('subtitles.srt'), music: soundtrack.musicFile(out) ?? null, narration: f('narration.stem.wav') };
+    return { final: f('final.mp4'), subtitles: f('subtitles.srt'), music: soundtrack.musicFile(out) ?? null, narration: f('narration.stem.wav'), episodes: finishedEpisodes(out) };
   });
   /* trilha sonora no editor: escolher arquivo, gerar por código, remover e aplicar no vídeo final */
   h('project:music-pick', async (id: string) => {

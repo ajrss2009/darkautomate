@@ -1,5 +1,5 @@
 import * as assert from 'node:assert/strict';
-import { seriesTargetSec, isEpisodesSkill, protagonistOf, hookScene, recapLine, recapShots, recapSeconds, voiceRefScene, episodeLabels, splitLongParts, recapLinePrompt, parseRecapLine } from '../main/episodes';
+import { seriesTargetSec, isEpisodesSkill, protagonistOf, hookScene, recapLine, recapShots, recapSeconds, voiceRefScene, episodeLabels, splitLongParts, recapLinePrompt, parseRecapLine, finishedEpisodes } from '../main/episodes';
 import { guruClipDefect } from '../main/guru';
 import { episodeChaptersNote } from '../main/prompts';
 import * as fs from 'node:fs';
@@ -97,5 +97,15 @@ assert.equal(guruClipDefect('16:9', 1280, 720, true), undefined);
   fs.writeFileSync(path.join(d, 'episodios', 'episodios.json'), JSON.stringify({ episodes: [{ scenes: ['a'] }, { scenes: ['b'] }] }));
   const n = episodeChaptersNote({ outDir: d, project: { scenes: [{ id: 'a', title: 'O ritual' }, { id: 'b', title: 'Acordou' }] } });
   assert.ok(n.includes('tem 2 episódios') && n.includes('1:46 EPISÓDIO 2 — cenas: Acordou'));
+}
+/* editor: só os episódios da última montagem que existem no disco, e a compilação no fim */
+{
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'ff-eps-'));
+  assert.deepEqual(finishedEpisodes(d), []);
+  fs.mkdirSync(path.join(d, 'partes')); fs.mkdirSync(path.join(d, 'episodios'));
+  for (const n of ['episodio-1.mp4', 'episodio-2.mp4', 'episodio-9.mp4']) fs.writeFileSync(path.join(d, 'episodios', n), 'x');
+  fs.writeFileSync(path.join(d, 'partes', 'compilado-youtube.mp4'), 'x');
+  fs.writeFileSync(path.join(d, 'episodios', 'episodios.json'), JSON.stringify({ episodes: [1, 2, 3].map((part) => ({ part, file: `episodio-${part}.mp4` })) }));
+  assert.deepEqual(finishedEpisodes(d).map((e) => e.label), ['Episódio 1', 'Episódio 2', 'Compilação 16:9']);
 }
 console.log('episodes split ok');
