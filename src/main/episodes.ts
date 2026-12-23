@@ -7,6 +7,8 @@
  *      3) o episódio, que termina na reviravolta;
  *      4) GANCHO DO PRÓXIMO: a prévia (2,5 s) do episódio seguinte com "CONTINUA NO EPISÓDIO N+1" — a mesma prévia
  *         que abre o próximo, então quem viu o fim reconhece o começo;
+ *      5) CTA: "Quer ver a reação da <protagonista>? Comenta parte N+1 e segue para não perder" (narrado na voz
+ *         dela, texto na tela) — SÓ nos episódios curtos; a compilação 16:9 não leva;
  *  - episódio acima de 180 s é dividido (splitLongParts) logo depois da cena mais intensa perto do meio;
  *  - a compilação 16:9 para o YouTube: os MESMOS clipes (o final.mp4), sem ganchos nem recapitulações entre os
  *    episódios — feita por buildSeries (series-parts.ts).
@@ -181,11 +183,43 @@ const L: Record<string, { ep: string; next: string }> = {
 };
 export const episodeLabels = (language?: string) => L[String(language ?? 'pt').slice(0, 2).toLowerCase()] ?? L.pt!;
 
+/** Gênero pelo texto da descrição/voz do personagem (pt/en). Função pura. */
+export function genderOf(text?: string): 'f' | 'm' | undefined {
+  const t = String(text ?? '').toLowerCase();
+  const f = (t.match(/\b(feminin[ao]|mulher|menina|moça|garota|senhora|rainha|princesa|woman|girl|lady|she|her|queen|princess|gown|dress|vestido)\b/g) ?? []).length;
+  const m = (t.match(/\b(masculin[ao]|homem|menino|rapaz|garoto|senhor|rei|príncipe|man|boy|he|his|king|prince|beard|barba)\b/g) ?? []).length;
+  return f > m ? 'f' : m > f ? 'm' : undefined;
+}
+
+/** "JÚLIA MARIA" → "Júlia Maria". Função pura. */
+export const displayName = (who?: string) => String(who ?? '').trim().toLowerCase().replace(/(^|[\s-])(\p{L})/gu, (_, a: string, b: string) => a + b.toUpperCase());
+
+/** CTA DO FIM DO EPISÓDIO (só nos episódios curtos; a compilação 16:9 não leva): gancho com a protagonista + pede o
+ *  comentário "parte N+1" + segue. "say" é a frase narrada; "lines" é o texto na tela (2 linhas). Função pura. */
+export function episodeCta(o: { who?: string; gender?: 'f' | 'm'; next: number; language?: string }): { say: string; lines: [string, string] } {
+  const name = displayName(o.who), lang = String(o.language ?? 'pt').slice(0, 2).toLowerCase();
+  if (lang === 'en') {
+    const q = name ? `Want to see ${name}'s reaction?` : 'Want to see what happens next?';
+    return { say: `${q} Comment "part ${o.next}" and follow so you don't miss it.`, lines: [q.toUpperCase(), `COMMENT "PART ${o.next}" AND FOLLOW`] };
+  }
+  if (lang === 'es') {
+    const q = name ? `¿Quieres ver la reacción de ${name}?` : '¿Quieres ver qué pasa ahora?';
+    return { say: `${q} Comenta "parte ${o.next}" y sígueme para no perdértelo.`, lines: [q.toUpperCase(), `COMENTA "PARTE ${o.next}" Y SIGUE`] };
+  }
+  const art = o.gender === 'f' ? 'da' : o.gender === 'm' ? 'do' : 'de';
+  const q = name ? `Quer ver a reação ${art} ${name}?` : 'Quer ver o que acontece agora?';
+  return { say: `${q} Comenta "parte ${o.next}" e segue para não perder.`, lines: [q.toUpperCase(), `COMENTA "PARTE ${o.next}" E SEGUE`] };
+}
+export const CTA_MIN_SEC = 2.5;
+export const CTA_MAX_SEC = 6;
+
 export interface EpisodeOpts {
   ffmpeg: string; ffprobe: string; final: string; outDir: string; parts: PartCut[]; scenes: SceneLike[]; timeline: TL;
   language?: string; offset?: number; signal?: AbortSignal; log?: (s: string) => void;
   /** narra a frase com a voz da protagonista; devolve o arquivo de áudio (ou undefined: sem recapitulação) */
   narrate?: (text: string, dest: string) => Promise<string | undefined>;
+  /** CTA no fim de cada episódio (protagonista + gênero); false = sem CTA */
+  cta?: { who?: string; gender?: 'f' | 'm' } | false;
 }
 
 /** Episódios verticais: gancho + recapitulação narrada + episódio. */
@@ -252,7 +286,8 @@ export async function buildEpisodes(o: EpisodeOpts): Promise<string[]> {
     }
     /* 3) o episódio: título no começo e "continua" no fim */
     const from = p.from + off, to = i === o.parts.length - 1 ? total : p.to + off, dur = Math.max(1, to - from);
-    pieces.push(await cut(from, dur, path.join(tmp, `e${p.part}-corpo.mp4`), [
+    const body = path.join(tmp, `e${p.part}-corpo.mp4`);
+    pieces.push(await cut(from, dur, body, [
       `drawtext=${ff.fontArg()}textfile='${txt(`t${p.part}.txt`, `${lab.ep} ${p.part}`)}':expansion=none:fontsize=${f1}:fontcolor=white:borderw=4:bordercolor=black@0.7:x=(w-text_w)/2:y=h*0.12:enable='lt(t,2.2)'`,
     ], `afade=t=in:d=0.1,afade=t=out:st=${Math.max(0, dur - 0.4).toFixed(2)}:d=0.4`));
     /* 4) GANCHO DO PRÓXIMO: a prévia do episódio seguinte, com "CONTINUA NO EPISÓDIO N+1" */
@@ -268,12 +303,43 @@ export async function buildEpisodes(o: EpisodeOpts): Promise<string[]> {
         teaser = nid;
       }
     }
+    /* 5) CTA: último quadro escurecido + "Quer ver a reação da X? Comenta 'parte N+1' e segue" (narrado) */
+    let ctaOk = false;
+    if (o.cta !== false) {
+      try {
+        const c = episodeCta({ who: o.cta?.who, gender: o.cta?.gender, next: p.part + 1, language: o.language });
+        const last = body, frame = path.join(tmp, `e${p.part}-cta.png`);
+        await ff.run(o.ffmpeg, ['-y', '-v', 'error', '-sseof', '-0.2', '-i', last, '-frames:v', '1', '-update', '1', frame], o.signal);
+        let voice: string | undefined;
+        if (o.narrate) {
+          try {
+            const raw = await o.narrate(c.say, path.join(tmp, `e${p.part}-cta-voz.mp3`));
+            if (raw && fs.existsSync(raw)) { voice = path.join(tmp, `e${p.part}-cta-voz.wav`); await ff.run(o.ffmpeg, ['-y', '-v', 'error', '-i', raw, '-af', 'loudnorm=I=-16:TP=-1.5:LRA=11', '-ar', '44100', '-ac', '2', voice], o.signal); }
+          } catch (e) { if (o.signal?.aborted) throw e; o.log?.(`⚠ episódio ${p.part}: CTA sem narração (${(e as Error).message.slice(0, 120)})`); }
+        }
+        const vs = voice ? await ff.duration(o.ffprobe, voice) : 0;
+        const cs = Math.max(CTA_MIN_SEC, Math.min(CTA_MAX_SEC, vs + 0.6));
+        const out = path.join(tmp, `e${p.part}-cta.mp4`);
+        /* cabe na largura: ~0,6 da fonte por letra, 88% da tela */
+        const fit = (t: string, base: number) => Math.round(Math.min(base, (W * 0.88) / Math.max(1, t.length * 0.6)));
+        const fa = fit(c.lines[0], Math.min(W, H) * 0.06), fb = fit(c.lines[1], Math.min(W, H) * 0.068);
+        const vf = [norm, 'eq=brightness=-0.18:saturation=0.7', 'gblur=sigma=6',
+          `drawtext=${ff.fontArg()}textfile='${txt(`c${p.part}a.txt`, c.lines[0])}':expansion=none:fontsize=${fa}:fontcolor=white:borderw=4:bordercolor=black@0.8:x=(w-text_w)/2:y=h*0.40`,
+          `drawtext=${ff.fontArg()}textfile='${txt(`c${p.part}b.txt`, c.lines[1])}':expansion=none:fontsize=${fb}:fontcolor=0xF5C518:borderw=4:bordercolor=black@0.8:x=(w-text_w)/2:y=h*0.40+${Math.round(fa * 1.8)}`,
+          'format=yuv420p'].join(',');
+        await ff.run(o.ffmpeg, ['-y', '-v', 'error', '-loop', '1', '-framerate', '30', '-t', cs.toFixed(3), '-i', frame,
+          ...(voice ? ['-i', voice] : ['-f', 'lavfi', '-t', cs.toFixed(3), '-i', 'anullsrc=r=44100:cl=stereo']),
+          '-vf', vf, '-af', voice ? `adelay=150|150,apad,atrim=0:${cs.toFixed(3)}` : 'anull', '-map', '0:v', '-map', '1:a', '-t', cs.toFixed(3), ...enc, out], o.signal);
+        pieces.push(out); ctaOk = true;
+        o.log?.(`episódio ${p.part}: CTA de ${cs.toFixed(1)} s${voice ? ' narrado' : ' (só texto)'} — "${c.say}"`);
+      } catch (e) { if (o.signal?.aborted) throw e; o.log?.(`⚠ episódio ${p.part}: CTA não feito (${(e as Error).message.slice(0, 140)})`); }
+    }
     const file = path.join(dir, `episodio-${p.part}.mp4`);
     if (pieces.length === 1) fs.copyFileSync(pieces[0]!, file);
     else await ff.run(o.ffmpeg, ['-y', '-v', 'error', ...pieces.flatMap((x) => ['-i', x]), '-filter_complex',
       `${pieces.map((_, k) => `[${k}:v][${k}:a]`).join('')}concat=n=${pieces.length}:v=1:a=1[v][a]`, '-map', '[v]', '-map', '[a]', ...enc, '-movflags', '+faststart', file], o.signal);
     files.push(file);
-    o.log?.(`🎬 episódio ${p.part}: ${Math.round(await ff.duration(o.ffprobe, file))} s (${hid ? `prévia ${hid}` : 'sem prévia'}${line ? ' · recapitulação' : ''}${teaser ? ` · gancho do próximo ${teaser}` : ''} · ${p.scenes[0]}–${p.scenes[p.scenes.length - 1]})`);
+    o.log?.(`🎬 episódio ${p.part}: ${Math.round(await ff.duration(o.ffprobe, file))} s (${hid ? `prévia ${hid}` : 'sem prévia'}${line ? ' · recapitulação' : ''}${teaser ? ` · gancho do próximo ${teaser}` : ''}${ctaOk ? ' · CTA' : ''} · ${p.scenes[0]}–${p.scenes[p.scenes.length - 1]})`);
   }
   fs.rmSync(tmp, { recursive: true, force: true });
   fs.writeFileSync(path.join(dir, 'episodios.json'), JSON.stringify({ episodes: o.parts.map((p, i) => ({ ...p, file: path.basename(files[i]!), hook: hookScene(p, o.scenes), recap: i > 0 ? recapLine(p, o.scenes) : undefined })) }, null, 1));

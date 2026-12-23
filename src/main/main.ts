@@ -2227,7 +2227,7 @@ function registerIpc() {
     const ac = new AbortController(); running.set(projectId, ac);
     try {
       const rec = await myChannelPub.publishToChannel(settings, {
-        channelId: id, projectId, projectDir: projectDirOf(settings, projectId), projectName: p.name, visibility, signal: ac.signal,
+        channelId: id, projectId, projectDir: projectDirOf(settings, projectId), projectName: p.name, language: p.language, visibility, signal: ac.signal,
         log: (line) => send({ t: 'log', line, projectId } as EngineEvent & { projectId: string }),
       });
       saveSettings(settings);
@@ -2333,7 +2333,7 @@ function registerIpc() {
   h('project:publish-all', async (id: string, targets?: string[], visibility?: 'UNLISTED' | 'PRIVATE' | 'PUBLIC') => {
     const p = ops.readProject(settings, id);
     const t = targets?.length ? targets : (p.publishTargets?.length ? p.publishTargets : p.channelId ? [p.channelId] : []);
-    return myChannelPub.publishEverywhere(settings, { targets: t, projectId: id, projectDir: projectDirOf(settings, id), projectName: p.name, visibility: visibility ?? 'UNLISTED',
+    return myChannelPub.publishEverywhere(settings, { targets: t, projectId: id, projectDir: projectDirOf(settings, id), projectName: p.name, language: p.language, visibility: visibility ?? 'UNLISTED',
       log: (line) => send({ t: 'log', line, projectId: id } as EngineEvent & { projectId: string }) });
   });
 

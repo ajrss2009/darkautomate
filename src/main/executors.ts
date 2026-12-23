@@ -82,7 +82,7 @@ import * as libChars from './characters';
 const ADOPTED = new Set<string>();
 import { clipInsertAt, insertClipAt, insertProductClip, productClipInfoFile } from './product-clip';
 import { buildSeries, partPlan } from './series-parts';
-import { buildEpisodes, episodeLabels, protagonistOf, voiceRefScene, splitLongParts, recapLine, recapLinePrompt, parseRecapLine, EPISODE_MAX_SEC, EPISODE_MIN_SEC } from './episodes';
+import { buildEpisodes, episodeLabels, genderOf, protagonistOf, voiceRefScene, splitLongParts, recapLine, recapLinePrompt, parseRecapLine, EPISODE_MAX_SEC, EPISODE_MIN_SEC } from './episodes';
 import { castNames as storyCast, readRecapInfo, buildRecap, parseRecapPick, prevClips, recapInfoFile, recapPickFile, recapPickPrompt, recapPlan, RECAP_VOICE_MIN, RECAP_VOICE_MAX } from './recap';
 import { IMAGE_EXT, takeMedia, bankCoverage, words as mediaWords } from './media-bank';
 import { llmJson } from './editor';
@@ -4285,8 +4285,14 @@ const builtinExec = (o: ExecutorOptions): Executor => async (c) => {
         if (plan.parts.length >= 1) {
           const off = readRecapInfo(c.outDir)?.seconds ?? 0;
           const narrate = protagonistNarrator(c, o);
+          /* CTA no fim de cada episódio (não na compilação): "Quer ver a reação da <protagonista>? Comenta 'parte N+1' e segue" */
+          const who = protagonistOf(epScenes);
+          const W0 = String(who ?? '').normalize('NFC').toUpperCase();
+          const desc = [...(c.project.cast ?? []).filter((m) => String(m.speaker ?? '').normalize('NFC').toUpperCase() === W0).map((m) => m.description),
+            ...(c.project.characters ?? []).filter((ch) => String(ch.name ?? '').normalize('NFC').toUpperCase() === W0).map((ch) => `${ch.look} ${ch.description ?? ''}`)].join(' ');
+          const cta = params.episodeCta === false ? false as const : { who, gender: genderOf(desc) };
           await buildEpisodes({ ffmpeg: c.settings.ffmpeg, ffprobe: c.settings.ffprobe, final, outDir: c.outDir, parts: plan.parts, scenes: epScenes,
-            timeline, language: c.project.language, offset: off, signal: c.signal, log: c.log, narrate });
+            timeline, language: c.project.language, offset: off, signal: c.signal, log: c.log, narrate, cta });
           if (plan.parts.length >= 2 && params.compilation16x9 !== false) {
             const r = await buildSeries({ ffmpeg: c.settings.ffmpeg, ffprobe: c.settings.ffprobe, final, outDir: c.outDir, parts: plan.parts, language: c.project.language, offset: off, signal: c.signal, compilation: true, skipParts: true, label: episodeLabels(c.project.language).ep });
             if (r.compilation) c.log(`🖥 compilação 16:9 para o YouTube (${plan.parts.length} episódios, sem prévias nem recapitulações): ${path.relative(c.projectDir, r.compilation)}`);
@@ -4355,7 +4361,7 @@ const builtinExec = (o: ExecutorOptions): Executor => async (c) => {
     /* varias redes: YouTube, TikTok, Instagram, Facebook, Kwai (canais da aba Canais + perfis ligados a eles) */
     const params = (c.step.params ?? {}) as Record<string, unknown>;
     const targets = Array.isArray(params.targets) ? (params.targets as unknown[]).map(String) : (c.project.publishTargets ?? []);
-    const res = await publishEverywhere(c.settings, { targets, projectId: c.project.id, projectDir: c.projectDir, projectName: c.project.name,
+    const res = await publishEverywhere(c.settings, { targets, projectId: c.project.id, projectDir: c.projectDir, projectName: c.project.name, language: c.project.language,
       visibility: (params.visibility as 'UNLISTED' | 'PRIVATE' | 'PUBLIC' | undefined) ?? 'UNLISTED', log: c.log, signal: c.signal });
     const ok = res.filter((r) => r.ok);
     c.log(`publicação: ${ok.length}/${res.length} rede(s)${res.some((r) => !r.ok) ? ` — falharam: ${res.filter((r) => !r.ok).map((r) => r.channelId).join(', ')}` : ''}`);

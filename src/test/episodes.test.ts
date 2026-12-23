@@ -1,5 +1,6 @@
 import * as assert from 'node:assert/strict';
-import { seriesTargetSec, isEpisodesSkill, protagonistOf, hookScene, recapLine, recapShots, recapSeconds, voiceRefScene, episodeLabels, splitLongParts, recapLinePrompt, parseRecapLine, finishedEpisodes } from '../main/episodes';
+import { seriesTargetSec, isEpisodesSkill, protagonistOf, hookScene, recapLine, recapShots, recapSeconds, voiceRefScene, episodeLabels, splitLongParts, recapLinePrompt, parseRecapLine, finishedEpisodes, episodeCta, genderOf, displayName } from '../main/episodes';
+import { publishItems } from '../main/channel-publish';
 import { guruClipDefect } from '../main/guru';
 import { episodeChaptersNote } from '../main/prompts';
 import * as fs from 'node:fs';
@@ -107,5 +108,41 @@ assert.equal(guruClipDefect('16:9', 1280, 720, true), undefined);
   fs.writeFileSync(path.join(d, 'partes', 'compilado-youtube.mp4'), 'x');
   fs.writeFileSync(path.join(d, 'episodios', 'episodios.json'), JSON.stringify({ episodes: [1, 2, 3].map((part) => ({ part, file: `episodio-${part}.mp4` })) }));
   assert.deepEqual(finishedEpisodes(d).map((e) => e.label), ['Episódio 1', 'Episódio 2', 'Compilação 16:9']);
+}
+/* CTA do fim do episódio: protagonista + comenta "parte N+1" + segue; artigo pelo gênero */
+{
+  assert.equal(displayName('JÚLIA MARIA'), 'Júlia Maria');
+  assert.equal(genderOf('22 years old, navy blue Victorian gown — voz: feminina, 22 anos'), 'f');
+  assert.equal(genderOf('26 years old, tall muscular build, beard — voz: masculina'), 'm');
+  assert.equal(genderOf('pessoa'), undefined);
+  const c = episodeCta({ who: 'JÚLIA', gender: 'f', next: 2 });
+  assert.equal(c.say, 'Quer ver a reação da Júlia? Comenta "parte 2" e segue para não perder.');
+  assert.deepEqual(c.lines, ['QUER VER A REAÇÃO DA JÚLIA?', 'COMENTA "PARTE 2" E SEGUE']);
+  assert.ok(episodeCta({ who: 'ERNESTO', gender: 'm', next: 5 }).say.startsWith('Quer ver a reação do Ernesto?'));
+  assert.ok(episodeCta({ who: 'KIM', next: 3 }).say.startsWith('Quer ver a reação de Kim?'));
+  assert.ok(episodeCta({ next: 3 }).say.startsWith('Quer ver o que acontece agora?'));
+  assert.ok(episodeCta({ who: 'ANNA', next: 4, language: 'en' }).say.includes('Comment "part 4"'));
+}
+/* publicação: episódios nas redes curtas; YouTube = compilação 16:9 + episódios como Shorts; sem episódios = final.mp4 */
+{
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'ff-pub-'));
+  const meta = { title: 'Ressuscitei meu marido', description: 'desc', tags: ['drama'], thumbnail: path.join(d, 'thumbnail.png') };
+  assert.deepEqual(publishItems(d, 'tiktok', meta).map((x) => x.kind), ['final']);
+  fs.mkdirSync(path.join(d, 'partes')); fs.mkdirSync(path.join(d, 'episodios'));
+  for (const n of ['episodio-1.mp4', 'episodio-2.mp4']) fs.writeFileSync(path.join(d, 'episodios', n), 'x');
+  fs.writeFileSync(path.join(d, 'episodios', 'episodios.json'), JSON.stringify({ episodes: [1, 2].map((part) => ({ part, file: 'episodio-' + part + '.mp4' })) }));
+  for (const pl of ['tiktok', 'instagram', 'facebook', 'kwai'] as const) {
+    const it = publishItems(d, pl, meta);
+    assert.deepEqual(it.map((x) => x.title), ['Ressuscitei meu marido — Episódio 1', 'Ressuscitei meu marido — Episódio 2']);
+  }
+  assert.deepEqual(publishItems(d, 'youtube', meta).map((x) => x.kind), ['episode', 'episode']);
+  fs.writeFileSync(path.join(d, 'partes', 'compilado-youtube.mp4'), 'x');
+  const yt = publishItems(d, 'youtube', meta);
+  assert.deepEqual(yt.map((x) => x.kind), ['compilation', 'episode', 'episode']);
+  assert.equal(yt[0]!.title, 'Ressuscitei meu marido');
+  assert.ok(yt[0]!.file.endsWith('compilado-youtube.mp4'));
+  assert.equal(yt[1]!.title, 'Ressuscitei meu marido — Episódio 1 #shorts');
+  assert.ok(yt[1]!.description.endsWith('#shorts'));
+  assert.ok(publishItems(d, 'youtube', { ...meta, title: 'x'.repeat(120) }).every((x) => x.title.length <= 100));
 }
 console.log('episodes split ok');

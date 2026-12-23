@@ -3,7 +3,8 @@ import * as path from 'node:path';
 import type { ChannelPlatform, PublishRecord, Settings } from '../shared/types';
 import { ensureFlowBrowser, flowAccount } from './automations';
 import { youtubeUpload, uploadMeta } from './youtube-upload';
-import { getChannel, listChannels, markPublished, appendPublish, PLATFORM_INFO } from './channels';
+import { getChannel, listChannels, markPublished, appendPublish, readPublish, PLATFORM_INFO } from './channels';
+import { episodeLabels, displayName } from './episodes';
 import { socialCaption, socialUpload, type SocialPlatform } from './social-upload';
 
 /**
@@ -76,6 +77,8 @@ export interface PublishOptions {
   projectId: string;
   projectDir: string;
   projectName: string;
+  /** idioma do projeto (rótulo "Episódio N" no título dos episódios) */
+  language?: string;
   visibility?: 'UNLISTED' | 'PRIVATE' | 'PUBLIC';
   log: (l: string) => void;
   signal?: AbortSignal;
@@ -83,8 +86,35 @@ export interface PublishOptions {
   uploadUrls?: Partial<Record<ChannelPlatform, string>>;
 }
 
+export interface PublishItem { file: string; title: string; description: string; tags: string[]; thumbnail?: string; kind: 'final' | 'compilation' | 'episode'; part?: number }
+
 /**
- * Publica o `out/final.mp4` de um projeto no canal escolhido. A conta vem do canal;
+ * O QUE VAI PARA CADA REDE. Projeto de série em episódios (out/episodios/episodios.json):
+ *  - TikTok, Instagram, Facebook e Kwai: cada episódio vertical (com gancho, recapitulação e CTA);
+ *  - YouTube: a compilação 16:9 (sem ganchos nem CTA) como vídeo normal + cada episódio como Shorts (#shorts).
+ * Os demais projetos: o out/final.mp4. Função pura sobre os arquivos da pasta out.
+ */
+export function publishItems(outDir: string, platform: ChannelPlatform, meta: { title: string; description: string; tags: string[]; thumbnail?: string }, language?: string): PublishItem[] {
+  const final: PublishItem = { file: path.join(outDir, 'final.mp4'), ...meta, kind: 'final' };
+  let eps: Array<{ part: number; file: string }> = [];
+  try { eps = (JSON.parse(fs.readFileSync(path.join(outDir, 'episodios', 'episodios.json'), 'utf8')) as { episodes?: Array<{ part: number; file: string }> }).episodes ?? []; } catch { /* sem episódios */ }
+  const epItems: PublishItem[] = eps.map((e) => ({ part: e.part, file: path.join(outDir, 'episodios', path.basename(e.file)) }))
+    .filter((e) => fs.existsSync(e.file))
+    .map((e) => {
+      const suffix = ` — ${displayName(episodeLabels(language).ep)} ${e.part}`;
+      const shorts = platform === 'youtube' ? ' #shorts' : '';
+      return { file: e.file, kind: 'episode' as const, part: e.part, tags: meta.tags,
+        title: (meta.title.slice(0, 100 - suffix.length - shorts.length) + suffix + shorts),
+        description: `${meta.description}${platform === 'youtube' ? '\n\n#shorts' : ''}`.trim() };
+    });
+  if (!epItems.length) return [final];
+  if (platform !== 'youtube') return epItems;
+  const comp = path.join(outDir, 'partes', 'compilado-youtube.mp4');
+  return [...(fs.existsSync(comp) ? [{ file: comp, ...meta, title: meta.title.slice(0, 100), kind: 'compilation' as const }] : []), ...epItems];
+}
+
+/**
+ * Publica o `out/final.mp4` de um projeto no canal escolhido (série em episódios: veja publishItems). A conta vem do canal;
  * se ele não tiver conta, cai na conta de YouTube das Automações e então na primeira com login.
  */
 export async function publishToChannel(s: Settings, o: PublishOptions): Promise<PublishRecord> {
@@ -93,8 +123,10 @@ export async function publishToChannel(s: Settings, o: PublishOptions): Promise<
   if (!adapter) throw new Error(`plataforma desconhecida: ${channel.platform}`);
   if (!adapter.ready) throw new Error(`${PLATFORM_INFO[channel.platform]?.label ?? channel.platform}: publicação ainda não implementada`);
 
-  const video = path.join(o.projectDir, 'out', 'final.mp4');
-  if (!fs.existsSync(video)) throw new Error('o projeto ainda não tem o vídeo final (renderize antes de enviar)');
+  /* metadados: o mesmo extrator que o upload avulso usa (título/descrição/tags/thumbnail da saída) */
+  const meta = uploadMeta(path.join(o.projectDir, 'out'), o.projectName);
+  const items = publishItems(path.join(o.projectDir, 'out'), channel.platform, meta, o.language);
+  if (!items.length || !fs.existsSync(items[0]!.file)) throw new Error('o projeto ainda não tem o vídeo final (renderize antes de enviar)');
 
   const acc = flowAccount(s, channel.accountId || s.automations?.youtubeAccount || undefined);
   o.log(`${PLATFORM_INFO[channel.platform]?.label ?? channel.platform} → canal "${channel.name}" com a conta ${acc.label}${acc.email ? ` (${acc.email})` : ''}`);
@@ -102,25 +134,31 @@ export async function publishToChannel(s: Settings, o: PublishOptions): Promise<
   if (o.signal?.aborted) throw new Error('cancelado');
   const port = await ensureFlowBrowser(s, acc.id, o.log);
 
-  /* metadados: o mesmo extrator que o upload avulso usa (título/descrição/tags/thumbnail da saída) */
-  const meta = uploadMeta(path.join(o.projectDir, 'out'), o.projectName);
-  const result = await adapter.upload({
-    account: acc.id, port, file: video, title: meta.title,
-    description: meta.description, thumbnail: meta.thumbnail, tags: meta.tags,
-    visibility: o.visibility ?? 'UNLISTED', log: o.log, signal: o.signal,
-    debugDir: path.join(o.projectDir, 'out', `${channel.platform}-debug`),
-    uploadUrl: o.uploadUrls?.[channel.platform],
-  });
-
-  const rec: PublishRecord = {
-    platform: channel.platform, channelId: channel.id, account: acc.id,
-    visibility: o.visibility ?? 'UNLISTED', title: meta.title,
-    url: result.url ?? null, studioUrl: result.studioUrl, at: new Date().toISOString(),
-  };
-  appendPublish(o.projectDir, rec);
+  if (items.length > 1) o.log(`série em episódios: ${items.map((x) => x.kind === 'compilation' ? 'compilação 16:9' : `episódio ${x.part}`).join(', ')}`);
+  /* nova tentativa: o que já entrou neste canal (mesmo título) não é enviado de novo */
+  const done = new Set(readPublish(o.projectDir).filter((r) => r.channelId === channel.id && r.title).map((r) => r.title));
+  let first: PublishRecord | undefined;
+  for (const it of items) {
+    if (o.signal?.aborted) throw new Error('cancelado');
+    if (items.length > 1 && done.has(it.title)) { o.log(`já publicado neste canal — pulando: ${it.title}`); continue; }
+    const result = await adapter.upload({
+      account: acc.id, port, file: it.file, title: it.title,
+      description: it.description, thumbnail: it.kind === 'episode' ? undefined : it.thumbnail, tags: it.tags,
+      visibility: o.visibility ?? 'UNLISTED', log: o.log, signal: o.signal,
+      debugDir: path.join(o.projectDir, 'out', `${channel.platform}-debug`),
+      uploadUrl: o.uploadUrls?.[channel.platform],
+    });
+    const rec: PublishRecord = {
+      platform: channel.platform, channelId: channel.id, account: acc.id,
+      visibility: o.visibility ?? 'UNLISTED', title: it.title,
+      url: result.url ?? null, studioUrl: result.studioUrl, at: new Date().toISOString(),
+    };
+    appendPublish(o.projectDir, rec);
+    first ??= rec;
+    o.log(`enviado${items.length > 1 ? ` (${it.title})` : ''}${result.url ? `: ${result.url}` : ''}`);
+  }
   markPublished(s, channel.id);
-  o.log(`enviado${result.url ? `: ${result.url}` : ''}`);
-  return rec;
+  return first ?? { platform: channel.platform, channelId: channel.id, account: acc.id, visibility: o.visibility ?? 'UNLISTED', title: items[0]!.title, url: null, at: new Date().toISOString() };
 }
 
 /**
