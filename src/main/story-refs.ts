@@ -737,6 +737,16 @@ export function projectSceneOutfit(p: Pick<Project, 'scenes' | 'characters'>, sc
   return list.find((x) => sameOutfit(x, o)) ?? o;
 }
 
+/** Alguma cena com esta roupa deste personagem ainda precisa de vídeo? (cena sem roupa descrita não conta) Função pura. */
+export function outfitNeeded(p: Pick<Project, 'scenes' | 'characters'>, name: string, outfit: string): boolean {
+  return (p.scenes ?? []).some((s) => {
+    const o = sceneOutfit(s, name);
+    if (!o || !sameOutfit(projectSceneOutfit(p, s, name) ?? o, outfit)) return false;
+    const st = (s as { status?: Record<string, string> }).status ?? {};
+    return st.video !== 'done';
+  });
+}
+
 /**
  * Etapa de referências: retrato de cada FIGURINO do roteiro (a mesma pessoa com outra roupa). O Flow recebe o retrato
  * base como identidade (rosto igual); sem Flow, o Z-Image desenha pelo texto (com a LoRA de época, se houver).
@@ -744,7 +754,7 @@ export function projectSceneOutfit(p: Pick<Project, 'scenes' | 'characters'>, sc
 async function outfitRefs(c: ExecContext, executors: Partial<Record<Binding['type'], Executor>>, chain: Binding[], style: string): Promise<string[]> {
   const all = projectOutfits(c.project); const files: string[] = [];
   if (!all.size) return files;
-  let made = 0;
+  let made = 0, skipped = 0;
   for (const [name, outfits] of all) {
     const pc = (c.project.characters ?? []).find((x) => norm(x.name) === norm(name)); if (!pc) continue;
     const base = [portraitFile(c.projectDir, name)].find((x) => fs.existsSync(x)) ?? libPortrait(c.settings, name, c.project);
@@ -753,6 +763,8 @@ async function outfitRefs(c: ExecContext, executors: Partial<Record<Binding['typ
       if (c.signal.aborted) return files;
       const dst = outfitFile(c.projectDir, name, outfit);
       if (fs.existsSync(dst)) { files.push(dst); continue; }
+      /* todas as cenas com esta roupa já têm vídeo pronto: o retrato não serviria a nenhuma — não gasta Flow nem tempo */
+      if (!outfitNeeded(c.project, name, outfit)) { skipped++; continue; }
       /* com retrato base: Flow primeiro (mantém o rosto); sem base, a ordem normal */
       const order = base ? [...chain.filter((b) => b.type === 'flow'), ...chain.filter((b) => b.type !== 'flow')] : chain;
       let ok = false;
@@ -776,6 +788,7 @@ async function outfitRefs(c: ExecContext, executors: Partial<Record<Binding['typ
       if (!ok) c.log(`⚠ figurino de ${name} sem retrato (${outfit.slice(0, 60)}) — a cena usa o retrato padrão com a roupa descrita no texto`);
     }
   }
+  if (skipped) c.log(`guarda-roupa: ${skipped} figurino(s) sem retrato novo — as cenas com essas roupas já estão prontas`);
   if (made) c.log(`guarda-roupa: ${made} retrato(s) de figurino novo(s) (${[...all].map(([n, o]) => `${n}: ${o.length}`).join(', ')})`);
   return files;
 }

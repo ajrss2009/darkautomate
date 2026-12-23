@@ -8,7 +8,7 @@ import * as auto from '../main/automations';
 import { createExecutors } from '../main/executors';
 import { runRoute } from '../main/engine';
 import { createProject, defaultSettings } from '../main/settings';
-import { flowAspect, flowPrompt, imageLimitReached, markImageLimit, orientationOk } from '../main/flow';
+import { flowAspect, flowMediaRole, flowPrompt, imageLimitReached, markImageLimit, orientationOk } from '../main/flow';
 import type { Route } from '../shared/types';
 
 /**
@@ -18,6 +18,11 @@ import type { Route } from '../shared/types';
  * Usa o Chromium real com a porta de automação.
  */
 async function main() {
+  /* caso real (Sacerdote): o resultado saiu quase igual ao retrato anexado; a página diz quem é quem */
+  const pr = 'Gere 1 imagem na proporção 9:16, sem texto escrito na imagem: The SAME person as in the attached reference picture (SACERDOTE)';
+  assert.equal(flowMediaRole(['Bloco mostrando a imagem de um usuário', 'Imagem do elemento'], pr), 'ref');
+  assert.equal(flowMediaRole(['Bloco mostrando a imagem de um usuário', 'sem texto escrito na imagem: The SAME pe'], pr), 'result');
+  assert.equal(flowMediaRole(['Bloco mostrando a imagem de um usuário'], pr), '');
   assert.equal(flowAspect('image', '4:5'), '3:4'); assert.equal(flowAspect('video', '1:1'), '16:9'); assert.equal(flowAspect('video', '4:5'), '9:16');
   /* dark54: imagem antiga deitada da grade não conta como resultado de um pedido 9:16 */
   assert.equal(orientationOk('9:16', 1376, 768), false); assert.equal(orientationOk('9:16', 768, 1376), true);

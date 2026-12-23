@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { graphFamily, injectModelLora, projectPeriod } from '../shared/period-style';
-import { outfitFile, projectOutfits, sceneOutfit } from '../main/story-refs';
+import { outfitFile, outfitNeeded, projectOutfits, sceneOutfit } from '../main/story-refs';
 
 test('estilo de época: detecta pela história, respeita escolha e "none"', () => {
   assert.equal(projectPeriod({ idea: 'Romance de enfermeira nos anos 50', scenes: [] })?.id, 'anos50');
@@ -117,4 +117,14 @@ test('opção desfoque do fundo: níveis, modelo e filtro', async () => {
 test('FocusSlider: aparece entre as de cinema', async () => {
   const { h3StyleLoras } = await import('../shared/h3-loras');
   assert.ok(h3StyleLoras(['MMH3-FocusSlider-V1.safetensors']).real.includes('MMH3-FocusSlider-V1.safetensors'));
+});
+
+test('figurino: sem retrato novo quando todas as cenas com a roupa já têm vídeo', () => {
+  const p = { characters: [{ id: 'a', name: 'Henry', look: '', kind: 'human' }], scenes: [
+    { wardrobe: { Henry: 'tailored pale-beige suit' }, status: { video: 'done' } },
+    { wardrobe: { Henry: 'dark wool coat' }, status: { video: 'done' } },
+    { wardrobe: { Henry: 'dark wool coat' }, status: {} }] } as never;
+  assert.equal(outfitNeeded(p, 'Henry', 'tailored pale-beige suit'), false);
+  assert.equal(outfitNeeded(p, 'Henry', 'dark wool coat'), true);
+  assert.equal(outfitNeeded(p, 'Henry', 'red cape'), false);
 });

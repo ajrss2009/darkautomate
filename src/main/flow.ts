@@ -594,8 +594,14 @@ export async function flowGenerate(job: FlowJob): Promise<string> {
     if (!got && small) { got = small; job.log(`Flow: só veio a prévia (${Math.round(small.data.length * 0.75 / 1024)} KB) — usada assim mesmo`); }
     const gotBuf = got ? Buffer.from(got.data, 'base64') : undefined;
     if (gotBuf && job.media === 'image' && job.refs?.some((r) => sameImage(gotBuf, r.file))) {
-      job.log('Flow: a imagem nova é a referência anexada, não o resultado — ignorada, aguardando a imagem gerada');
-      before.add(src); got = undefined; continue;
+      /* parecida com a referência não basta: num figurino cuja roupa já é a do retrato o resultado sai quase igual ao anexo.
+         Quem decide é a página — o anexo vem marcado como "Imagem do elemento"; o resultado traz o texto do pedido no alt. */
+      const alts = await evaluate<string[]>(cdp, session, `[...document.querySelectorAll('img')].filter((i) => (i.currentSrc || i.src) === ${JSON.stringify(src)}).map((i) => i.alt || '')`, 5000).catch(() => [] as string[]);
+      if (flowMediaRole(alts, flowPrompt(job)) !== 'result') {
+        job.log('Flow: a imagem nova é a referência anexada, não o resultado — ignorada, aguardando a imagem gerada');
+        before.add(src); got = undefined; continue;
+      }
+      job.log('Flow: o resultado ficou quase igual à referência (a página marca como imagem gerada) — aceito');
     }
     if (gotBuf && flowSeenBefore(gotBuf)) {
       job.log('Flow: esta imagem já foi baixada antes (item antigo da grade) — ignorada, aguardando a imagem gerada');
@@ -800,6 +806,17 @@ export function sameSig(a: number[], b: number[], limit = 14): boolean {
   const norm = (v: number[]) => { const m = v.reduce((s, x) => s + x, 0) / v.length; return v.map((x) => x - m); };
   const x = norm(a), y = norm(b);
   return x.reduce((s, v, i) => s + Math.abs(v - y[i]!), 0) / x.length < limit;
+}
+
+/**
+ * Papel de uma imagem da página do Flow pelos textos alternativos de onde ela aparece: 'ref' (anexo do pedido —
+ * "Imagem do elemento"), 'result' (o alt traz um trecho do pedido enviado) ou '' (não dá para dizer). Função pura.
+ */
+export function flowMediaRole(alts: string[], prompt: string): 'ref' | 'result' | '' {
+  if (alts.some((a) => /imagem do elemento|element image|imagem anexada|attached image/i.test(a))) return 'ref';
+  const p = prompt.replace(/\s+/g, ' ').toLowerCase();
+  if (alts.some((a) => { const t = a.replace(/\s+/g, ' ').trim().toLowerCase(); return t.length >= 15 && p.includes(t.slice(0, 60)); })) return 'result';
+  return '';
 }
 
 function sameImage(got: Buffer, refFile: string): boolean {
