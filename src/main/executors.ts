@@ -28,7 +28,7 @@ import { CINE_LORA_STRENGTH, defaultCineLora, photoRealStyle } from '../shared/h
 import { depthBlurClip, depthBlurSigma } from './depth-blur';
 import { spawn } from 'node:child_process';
 import { decodeMono, hexColor, isAppVisualizer, visualizerBox, writeVisualizer } from './visualizer';
-import { applyH3Choice, applyHyperflowDefault, h3Family } from './h3accel';
+import { applyH3Choice, isUltraFrame, applyHyperflowDefault, h3Family } from './h3accel';
 import { frameEditPrompt, prepareViggleSource, VIGGLE_MODEL, viggleInputs, viggleMode, viggleprompt, type ViggleMode } from './viggle';
 import { GURU_MOTION_DEFAULT_PROJECT, guruMotionGenerate, mergeShots, motionPrompt, motionRatio, motionSubject, shotWindows } from './guru-motion';
 import { SFX_DEFAULT_VOLUME } from './ffmpeg';
@@ -1925,7 +1925,8 @@ const wan2gpExec = (o: ExecutorOptions): Executor => async (c) => {
   const fam = h3Family(tpl.model_type);
   /* escolha explícita em Provedores → Wan2GP vence; sem escolha, o padrão é o HyperFlow Flash 14B (Ref2VA com referência, FL2VA sem) */
   const h3Pick = fam ? cfg.h3?.[fam] : undefined;
-  const h3 = h3Pick && (h3Pick.model || h3Pick.lora) ? applyH3Choice(tpl.model_type, settings, h3Pick) : (tpl as { keepModel?: boolean }).keepModel ? { modelType: tpl.model_type, settings } as ReturnType<typeof applyH3Choice> : applyHyperflowDefault(tpl.model_type, settings);
+  /* cartão do UltraFrame escolhido na etapa: vale ele (com os passos/fases do DWD e 1080p), não a escolha geral do Wan2GP */
+  const h3 = isUltraFrame(tpl.model_type) ? applyH3Choice(tpl.model_type, settings, { model: tpl.model_type }) : h3Pick && (h3Pick.model || h3Pick.lora) ? applyH3Choice(tpl.model_type, settings, h3Pick) : (tpl as { keepModel?: boolean }).keepModel ? { modelType: tpl.model_type, settings } as ReturnType<typeof applyH3Choice> : applyHyperflowDefault(tpl.model_type, settings);
   if (h3.note) c.log(h3.note);
   saveScenePrompt(c, String((h3.settings as Record<string, unknown>)['prompt'] ?? ''), `Wan2GP ${h3.modelType}`);
   const res = await client.generate(h3.modelType, h3.settings, c.signal, c.log);
