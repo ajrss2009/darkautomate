@@ -72,4 +72,5 @@ async function main() {
   log(`pronto: ${path.relative(dir, path.join(outDir, 'episodios'))}`);
 }
 
-main().catch((e) => { console.error(`ERRO: ${(e as Error).stack ?? e}`); process.exit(1); });
+/* sai ao terminar: o Wan2GP/navegador abertos seguravam o processo vivo (Asuras: "pronto" e o processo seguiu aberto a noite toda) */
+main().then(() => process.exit(0), (e) => { console.error(`ERRO: ${(e as Error).stack ?? e}`); process.exit(1); });

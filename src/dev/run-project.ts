@@ -108,7 +108,9 @@ async function main() {
     const d = execFileSync(settings.ffprobe!, ['-v', 'error', '-show_entries', 'format=duration', '-of', 'default=nw=1:nk=1', final]).toString().trim();
     log(`FINAL: ${final} — ${Number(d).toFixed(2)} s`);
   } else log('FINAL: out/final.mp4 não foi gerado');
-  logStream.end();
 }
 
-main().catch((e) => { log(`ERRO: ${(e as Error).stack ?? e}`); logStream.end(); process.exitCode = 1; });
+/* o Wan2GP (e o navegador) abertos pela execução seguram o processo vivo depois do fim — a fila de execuções ficava parada
+   (knockout c8c34e: terminou às 14:21 e o processo seguiu aberto por horas). Terminou = sai, e o filho morre junto. */
+main().then(() => new Promise<void>((r) => logStream.end(r))).then(() => process.exit(process.exitCode ?? 0),
+  (e) => { log(`ERRO: ${(e as Error).stack ?? e}`); logStream.end(() => process.exit(1)); });
