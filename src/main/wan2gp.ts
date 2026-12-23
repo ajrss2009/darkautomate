@@ -91,6 +91,8 @@ export class Wan2gpClient {
     const args = [this.bridge, '--root', this.cfg.root, ...wan2gpCliArgs(this.cfg.cliArgs).map((a) => `--cli-arg=${a}`)];
     const proc = spawn(this.cfg.python, args, { cwd: this.cfg.root, env: { ...process.env, PYTHONUNBUFFERED: '1', PYTHONIOENCODING: 'utf-8' } });
     this.proc = proc; this.buf = '';
+    /* o Node/Electron saiu sem chamar stop(): não deixa o Python órfão segurando 7–18 GB de RAM (vimos 2 órfãos em 23/12) */
+    process.once('exit', () => { try { proc.kill(); } catch { /* ignore */ } });
     this.readyP = new Promise<void>((resolve, reject) => {
       this.waiting.set(0, (m) => (m.ready ? resolve() : reject(new Error(m.error ?? 'Wan2GP não iniciou'))));
       proc.on('error', (e) => reject(new Error(`não foi possível executar "${this.cfg.python}": ${e.message}`)));
@@ -140,7 +142,14 @@ export class Wan2gpClient {
   }
 
   async generate(modelType: string, settings: Record<string, unknown>, signal: AbortSignal, log: (l: string) => void): Promise<GenerateResult> {
-    const r = await this.request({ op: 'generate', model_type: modelType, settings: wan2gpSafeSettings(settings) }, signal, log);
+    let r = await this.request({ op: 'generate', model_type: modelType, settings: wan2gpSafeSettings(settings) }, signal, log);
+    /* erro interno da GPU (cuDNN/CUDA): o processo fica com o contexto quebrado e TODA geração seguinte falha do mesmo jeito
+       (Knockout 23/12: UltraFrame, depois HyperFlow, tudo "CUDNN_STATUS_INTERNAL_ERROR"). Reinicia o Wan2GP e tenta 1 vez. */
+    if (!r.ok && !r.cancelled && !signal.aborted && gpuContextBroken([...(r.errors ?? []), r.error ?? ''].join(' '))) {
+      log('Wan2GP: erro interno da GPU (cuDNN/CUDA) — reiniciando o Wan2GP e tentando de novo');
+      await this.restart();
+      r = await this.request({ op: 'generate', model_type: modelType, settings: wan2gpSafeSettings(settings) }, signal, log);
+    }
     if (r.cancelled || signal.aborted) throw new Error('cancelado');
     if (!r.ok || !r.files?.length) throw new Error(`Wan2GP: ${(r.errors?.length ? r.errors : [r.error ?? 'sem arquivos gerados']).join('; ')}`);
     return { files: r.files, unknownKeys: r.unknownKeys ?? [] };
@@ -158,6 +167,18 @@ export class Wan2gpClient {
   async models(): Promise<unknown> { const r = await this.request({ op: 'models' }); if (!r.ok) throw new Error((r.errors ?? [r.error]).join('; ')); return r.models; }
   async defaults(modelType: string): Promise<unknown> { const r = await this.request({ op: 'defaults', model_type: modelType }); if (!r.ok) throw new Error((r.errors ?? [r.error]).join('; ')); return r.defaults; }
   stop() { try { this.proc?.stdin.write(JSON.stringify({ op: 'quit' }) + '\n'); this.proc?.kill(); } catch { /* ignore */ } }
+  /** Encerra o processo (espera fechar) para a próxima requisição abrir um novo — libera a VRAM/RAM do contexto quebrado. */
+  private async restart(): Promise<void> {
+    const p = this.proc;
+    if (!p || p.exitCode !== null) return;
+    const closed = new Promise<void>((res) => { p.once('close', () => res()); setTimeout(res, 30000); });
+    try { p.kill(); } catch { /* ignore */ }
+    await closed;
+    this.proc = undefined; this.readyP = undefined;
+  }
 }
+
+/** Mensagem de erro de GPU que deixa o processo inutilizável (precisa reiniciar). Função pura. */
+export const gpuContextBroken = (msg: string) => /CUDNN_STATUS_INTERNAL_ERROR|cuDNN error|CUDA error|CUBLAS_STATUS|illegal memory access|device-side assert/i.test(msg);
 
 export const bridgePath = (toolsDir: string) => path.join(toolsDir, 'wan2gp_bridge.py');

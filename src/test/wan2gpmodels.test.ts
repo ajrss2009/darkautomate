@@ -1,7 +1,7 @@
 import * as assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { refPrompt, speechSeconds, wan2gpCliArgs, wan2gpKind, wan2gpLanguage, wan2gpSafeSettings } from '../main/wan2gp';
+import { gpuContextBroken, refPrompt, speechSeconds, wan2gpCliArgs, wan2gpKind, wan2gpLanguage, wan2gpSafeSettings } from '../main/wan2gp';
 import { applyH3Choice, classifyH3Lora, h3Distilled, h3Family, h3Options, ultraFrameSettings } from '../main/h3accel';
 import { classifySpecial } from '../main/wan2gp-special';
 import { frameEditPrompt, VIGGLE_SECTIONS, viggleInputs, viggleMode, viggleprompt } from '../main/viggle';
@@ -170,6 +170,10 @@ function main() {
   assert.deepEqual(wan2gpCliArgs([]), ['--profile', '4.5']);
   assert.deepEqual(wan2gpCliArgs(['--attention', 'sage']), ['--profile', '4.5', '--attention', 'sage']);
   assert.deepEqual(wan2gpCliArgs(['--profile', '5']), ['--profile', '5']);
+  /* erro interno da GPU → reinicia o processo (Knockout 23/12); erro comum de parâmetro não */
+  assert.ok(gpuContextBroken("The generation has encountered an error (RuntimeError in vae_ops.py:68 conv3d): 'cuDNN error: CUDNN_STATUS_INTERNAL_ERROR'."));
+  assert.ok(gpuContextBroken('CUDA error: an illegal memory access was encountered'));
+  assert.ok(!gpuContextBroken('variável(is) sem valor: ref_images'));
   console.log('wan2gp models tests: OK');
 }
 main();

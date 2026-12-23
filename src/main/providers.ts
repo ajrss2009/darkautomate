@@ -510,7 +510,8 @@ export async function snapgenVideo(p: ProviderConfig, model: string, prompt: str
 
   const form = new FormData();
   form.append('prompt', prompt);
-  form.append('model', model);
+  /* MiniMax H3: a API só aceita "minimax-h3" ("minimax-h3_standard" das rotas → HTTP 400 INVALID_MODEL) */
+  form.append('model', /^minimax-h3/i.test(model) ? 'minimax-h3' : model);
   form.append('duration', String(duration));
   form.append(spec.aspectField, aspect);
   form.append('resolution', o.resolution ?? '720p');
