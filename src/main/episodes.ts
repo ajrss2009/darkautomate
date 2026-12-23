@@ -210,6 +210,17 @@ export function episodeCta(o: { who?: string; gender?: 'f' | 'm'; next: number; 
   const q = name ? `Quer ver a reação ${art} ${name}?` : 'Quer ver o que acontece agora?';
   return { say: `${q} Comenta "parte ${o.next}" e segue para não perder.`, lines: [q.toUpperCase(), `COMENTA "PARTE ${o.next}" E SEGUE`] };
 }
+/** ÁREA SEGURA DO REELS (Instagram; serve para TikTok, Kwai, Shorts e Facebook): o topo tem o cabeçalho, a direita a
+ *  coluna de botões e a base a legenda do post + botões. Todo texto dos episódios fica dentro desta caixa (frações da tela). */
+export const REELS_SAFE = { top: 0.14, bottom: 0.35, left: 0.06, right: 0.14 } as const;
+/** Caixa segura em pixels e as expressões do drawtext (centro horizontal da caixa, não da tela). Função pura. */
+export function reelsBox(W: number, H: number) {
+  const x0 = Math.round(W * REELS_SAFE.left), x1 = Math.round(W * (1 - REELS_SAFE.right));
+  const y0 = Math.round(H * REELS_SAFE.top), y1 = Math.round(H * (1 - REELS_SAFE.bottom));
+  return { x0, x1, y0, y1, width: x1 - x0, x: `${x0}+(${x1 - x0}-text_w)/2` };
+}
+/** Tamanho de fonte que cabe na largura da caixa segura (~0,6 da fonte por letra). Função pura. */
+export const fitFont = (text: string, base: number, width: number) => Math.round(Math.min(base, width / Math.max(1, text.length * 0.6)));
 export const CTA_MIN_SEC = 2.5;
 export const CTA_MAX_SEC = 6;
 
@@ -233,6 +244,7 @@ export async function buildEpisodes(o: EpisodeOpts): Promise<string[]> {
   const W = w || 1080, H = h || 1920, off = o.offset ?? 0, total = await ff.duration(o.ffprobe, o.final);
   const lab = episodeLabels(o.language);
   const f1 = Math.round(Math.min(W, H) * 0.075), f2 = Math.round(Math.min(W, H) * 0.05);
+  const box = reelsBox(W, H);
   const txt = (name: string, s: string) => { const f = path.join(tmp, name); fs.writeFileSync(f, s); return ff.filterPath(f); };
   const norm = `scale=${W}:${H}:force_original_aspect_ratio=decrease,pad=${W}:${H}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=30`;
   const enc = ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '19', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-ar', '44100', '-ac', '2', '-b:a', '192k'];
@@ -288,7 +300,7 @@ export async function buildEpisodes(o: EpisodeOpts): Promise<string[]> {
     const from = p.from + off, to = i === o.parts.length - 1 ? total : p.to + off, dur = Math.max(1, to - from);
     const body = path.join(tmp, `e${p.part}-corpo.mp4`);
     pieces.push(await cut(from, dur, body, [
-      `drawtext=${ff.fontArg()}textfile='${txt(`t${p.part}.txt`, `${lab.ep} ${p.part}`)}':expansion=none:fontsize=${f1}:fontcolor=white:borderw=4:bordercolor=black@0.7:x=(w-text_w)/2:y=h*0.12:enable='lt(t,2.2)'`,
+      `drawtext=${ff.fontArg()}textfile='${txt(`t${p.part}.txt`, `${lab.ep} ${p.part}`)}':expansion=none:fontsize=${fitFont(`${lab.ep} ${p.part}`, f1, box.width)}:fontcolor=white:borderw=4:bordercolor=black@0.7:x=${box.x}:y=${box.y0 + Math.round(H * 0.01)}:enable='lt(t,2.2)'`,
     ], `afade=t=in:d=0.1,afade=t=out:st=${Math.max(0, dur - 0.4).toFixed(2)}:d=0.4`));
     /* 4) GANCHO DO PRÓXIMO: a prévia do episódio seguinte, com "CONTINUA NO EPISÓDIO N+1" */
     const nxt = o.parts[i + 1];
@@ -298,7 +310,7 @@ export async function buildEpisodes(o: EpisodeOpts): Promise<string[]> {
       if (nt) {
         const hs = Math.min(HOOK_SEC, nt.seconds), nf = nt.start + off + Math.max(0, (nt.seconds - hs) / 2);
         pieces.push(await cut(nf, hs, path.join(tmp, `e${p.part}-proximo.mp4`), [
-          `drawtext=${ff.fontArg()}textfile='${txt(`n${p.part}.txt`, `${lab.next} ${nxt.part}`)}':expansion=none:fontsize=${f2}:fontcolor=0xF5C518:borderw=3:bordercolor=black@0.7:x=(w-text_w)/2:y=h*0.80`,
+          `drawtext=${ff.fontArg()}textfile='${txt(`n${p.part}.txt`, `${lab.next} ${nxt.part}`)}':expansion=none:fontsize=${fitFont(`${lab.next} ${nxt.part}`, f2, box.width)}:fontcolor=0xF5C518:borderw=3:bordercolor=black@0.7:x=${box.x}:y=${box.y1}-text_h`,
         ], `afade=t=in:d=0.1,afade=t=out:st=${(hs - 0.3).toFixed(2)}:d=0.3`));
         teaser = nid;
       }
@@ -320,12 +332,12 @@ export async function buildEpisodes(o: EpisodeOpts): Promise<string[]> {
         const vs = voice ? await ff.duration(o.ffprobe, voice) : 0;
         const cs = Math.max(CTA_MIN_SEC, Math.min(CTA_MAX_SEC, vs + 0.6));
         const out = path.join(tmp, `e${p.part}-cta.mp4`);
-        /* cabe na largura: ~0,6 da fonte por letra, 88% da tela */
-        const fit = (t: string, base: number) => Math.round(Math.min(base, (W * 0.88) / Math.max(1, t.length * 0.6)));
-        const fa = fit(c.lines[0], Math.min(W, H) * 0.06), fb = fit(c.lines[1], Math.min(W, H) * 0.068);
+        /* dentro da área segura do Reels: largura da caixa e as duas linhas no meio dela */
+        const fa = fitFont(c.lines[0], Math.min(W, H) * 0.06, box.width), fb = fitFont(c.lines[1], Math.min(W, H) * 0.068, box.width);
+        const ya = Math.round((box.y0 + box.y1) / 2 - fa * 1.4);
         const vf = [norm, 'eq=brightness=-0.18:saturation=0.7', 'gblur=sigma=6',
-          `drawtext=${ff.fontArg()}textfile='${txt(`c${p.part}a.txt`, c.lines[0])}':expansion=none:fontsize=${fa}:fontcolor=white:borderw=4:bordercolor=black@0.8:x=(w-text_w)/2:y=h*0.40`,
-          `drawtext=${ff.fontArg()}textfile='${txt(`c${p.part}b.txt`, c.lines[1])}':expansion=none:fontsize=${fb}:fontcolor=0xF5C518:borderw=4:bordercolor=black@0.8:x=(w-text_w)/2:y=h*0.40+${Math.round(fa * 1.8)}`,
+          `drawtext=${ff.fontArg()}textfile='${txt(`c${p.part}a.txt`, c.lines[0])}':expansion=none:fontsize=${fa}:fontcolor=white:borderw=4:bordercolor=black@0.8:x=${box.x}:y=${ya}`,
+          `drawtext=${ff.fontArg()}textfile='${txt(`c${p.part}b.txt`, c.lines[1])}':expansion=none:fontsize=${fb}:fontcolor=0xF5C518:borderw=4:bordercolor=black@0.8:x=${box.x}:y=${ya + Math.round(fa * 1.8)}`,
           'format=yuv420p'].join(',');
         await ff.run(o.ffmpeg, ['-y', '-v', 'error', '-loop', '1', '-framerate', '30', '-t', cs.toFixed(3), '-i', frame,
           ...(voice ? ['-i', voice] : ['-f', 'lavfi', '-t', cs.toFixed(3), '-i', 'anullsrc=r=44100:cl=stereo']),

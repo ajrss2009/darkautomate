@@ -2592,6 +2592,50 @@ async function remixStoryboardFrames(c: ExecContext, o: ExecutorOptions): Promis
 
 /** EPISÓDIOS: narra uma frase com a voz da PROTAGONISTA — clona a voz de uma fala dela num clipe (OmniVoice no ComfyUI);
  *  sem ComfyUI/OmniVoice, a voz grátis do Google em pt-BR */
+/** QUADRINHO EM EPISÓDIOS: monta os episódios 9:16 (prévia + recapitulação + episódio + gancho + CTA) e a compilação 16:9
+ *  a partir do final.mp4 já pronto. Exportada para remontar só os episódios (dev/rebuild-episodes) sem refazer a montagem. */
+export async function assembleEpisodes(c: ExecContext, o: ExecutorOptions, final: string, timeline: { scenes: Array<{ id: string; start: number; seconds: number }> }, params: Record<string, unknown>): Promise<void> {
+    const plan = partPlan(c.project.scenes, timeline, { maxParts: Number(params.maxParts) || 60, minSec: 60, maxSec: 180 });
+    for (const w of plan.warnings) c.log(`⚠ episódios: ${w}`);
+    /* episódio acima de 180 s: divide na reviravolta mais perto do meio (o plano de cenas pode ter marcado longo demais) */
+    const maxEp = Number(params.episodeMaxSec) || EPISODE_MAX_SEC;
+    const sp = splitLongParts(plan.parts, c.project.scenes, timeline, maxEp, EPISODE_MIN_SEC);
+    for (const x of sp.splits) c.log(`episódios: o episódio ${x.from} passava de ${maxEp} s — dividido em ${x.into}`);
+    plan.parts = sp.parts;
+    /* o episódio que nasceu da divisão também recapitula: a frase vem do harness do projeto (guardada para as próximas montagens) */
+    const recapFile = path.join(c.outDir, 'recap-episodios.json');
+    const saved: Record<string, string> = (() => { try { return JSON.parse(fs.readFileSync(recapFile, 'utf8')); } catch { return {}; } })();
+    const epScenes = c.project.scenes.map((s) => ({ ...s }));
+    for (const [i, p] of plan.parts.entries()) {
+      if (i === 0 || !sp.splits.length || recapLine(p, epScenes)) continue;
+      const prev = plan.parts[i - 1]!, prompt = recapLinePrompt(prev, epScenes, protagonistOf(epScenes), c.project.language);
+      const key = crypto.createHash('sha1').update(prompt).digest('hex').slice(0, 16);
+      try {
+        const line = saved[key] ?? parseRecapLine(await askProjectHarness(c, prompt, [], c.outDir));
+        if (!line) { c.log(`⚠ episódio ${p.part}: sem frase de recapitulação`); continue; }
+        saved[key] = line; fs.writeFileSync(recapFile, JSON.stringify(saved, null, 1));
+        epScenes.find((s) => s.id === p.scenes[0])!.recap = line;
+      } catch (e) { if (c.signal.aborted) throw e; c.log(`⚠ episódio ${p.part}: sem frase de recapitulação (${(e as Error).message.slice(0, 120)})`); }
+    }
+    if (plan.parts.length >= 1) {
+      const off = readRecapInfo(c.outDir)?.seconds ?? 0;
+      const narrate = protagonistNarrator(c, o);
+      /* CTA no fim de cada episódio (não na compilação): "Quer ver a reação da <protagonista>? Comenta 'parte N+1' e segue" */
+      const who = protagonistOf(epScenes);
+      const W0 = String(who ?? '').normalize('NFC').toUpperCase();
+      const desc = [...(c.project.cast ?? []).filter((m) => String(m.speaker ?? '').normalize('NFC').toUpperCase() === W0).map((m) => m.description),
+        ...(c.project.characters ?? []).filter((ch) => String(ch.name ?? '').normalize('NFC').toUpperCase() === W0).map((ch) => `${ch.look} ${ch.description ?? ''}`)].join(' ');
+      const cta = params.episodeCta === false ? false as const : { who, gender: genderOf(desc) };
+      await buildEpisodes({ ffmpeg: c.settings.ffmpeg, ffprobe: c.settings.ffprobe, final, outDir: c.outDir, parts: plan.parts, scenes: epScenes,
+        timeline, language: c.project.language, offset: off, signal: c.signal, log: c.log, narrate, cta });
+      if (plan.parts.length >= 2 && params.compilation16x9 !== false) {
+        const r = await buildSeries({ ffmpeg: c.settings.ffmpeg, ffprobe: c.settings.ffprobe, final, outDir: c.outDir, parts: plan.parts, language: c.project.language, offset: off, signal: c.signal, compilation: true, skipParts: true, label: episodeLabels(c.project.language).ep });
+        if (r.compilation) c.log(`🖥 compilação 16:9 para o YouTube (${plan.parts.length} episódios, sem prévias nem recapitulações): ${path.relative(c.projectDir, r.compilation)}`);
+      }
+      c.log(`📱 ${plan.parts.length} episódio(s) ${plan.source === 'plan' ? 'marcados no plano de cenas' : 'divididos pelo tempo, no gancho'} em out/episodios`);
+    }
+}
+
 function protagonistNarrator(c: ExecContext, o: ExecutorOptions): (text: string, dest: string) => Promise<string | undefined> {
   let ref: Promise<string | undefined> | undefined;
   const refAudio = async (): Promise<string | undefined> => {
@@ -4259,47 +4303,7 @@ const builtinExec = (o: ExecutorOptions): Executor => async (c) => {
     /* QUADRINHO EM EPISÓDIOS: episódios 9:16 de 60–180 s (prévia + recapitulação narrada + episódio) e a compilação 16:9
        com os MESMOS clipes, sem prévias nem recapitulações entre os episódios */
     if (params.episodes === true) {
-      try {
-        const plan = partPlan(c.project.scenes, timeline, { maxParts: Number(params.maxParts) || 60, minSec: 60, maxSec: 180 });
-        for (const w of plan.warnings) c.log(`⚠ episódios: ${w}`);
-        /* episódio acima de 180 s: divide na reviravolta mais perto do meio (o plano de cenas pode ter marcado longo demais) */
-        const maxEp = Number(params.episodeMaxSec) || EPISODE_MAX_SEC;
-        const sp = splitLongParts(plan.parts, c.project.scenes, timeline, maxEp, EPISODE_MIN_SEC);
-        for (const x of sp.splits) c.log(`episódios: o episódio ${x.from} passava de ${maxEp} s — dividido em ${x.into}`);
-        plan.parts = sp.parts;
-        /* o episódio que nasceu da divisão também recapitula: a frase vem do harness do projeto (guardada para as próximas montagens) */
-        const recapFile = path.join(c.outDir, 'recap-episodios.json');
-        const saved: Record<string, string> = (() => { try { return JSON.parse(fs.readFileSync(recapFile, 'utf8')); } catch { return {}; } })();
-        const epScenes = c.project.scenes.map((s) => ({ ...s }));
-        for (const [i, p] of plan.parts.entries()) {
-          if (i === 0 || !sp.splits.length || recapLine(p, epScenes)) continue;
-          const prev = plan.parts[i - 1]!, prompt = recapLinePrompt(prev, epScenes, protagonistOf(epScenes), c.project.language);
-          const key = crypto.createHash('sha1').update(prompt).digest('hex').slice(0, 16);
-          try {
-            const line = saved[key] ?? parseRecapLine(await askProjectHarness(c, prompt, [], c.outDir));
-            if (!line) { c.log(`⚠ episódio ${p.part}: sem frase de recapitulação`); continue; }
-            saved[key] = line; fs.writeFileSync(recapFile, JSON.stringify(saved, null, 1));
-            epScenes.find((s) => s.id === p.scenes[0])!.recap = line;
-          } catch (e) { if (c.signal.aborted) throw e; c.log(`⚠ episódio ${p.part}: sem frase de recapitulação (${(e as Error).message.slice(0, 120)})`); }
-        }
-        if (plan.parts.length >= 1) {
-          const off = readRecapInfo(c.outDir)?.seconds ?? 0;
-          const narrate = protagonistNarrator(c, o);
-          /* CTA no fim de cada episódio (não na compilação): "Quer ver a reação da <protagonista>? Comenta 'parte N+1' e segue" */
-          const who = protagonistOf(epScenes);
-          const W0 = String(who ?? '').normalize('NFC').toUpperCase();
-          const desc = [...(c.project.cast ?? []).filter((m) => String(m.speaker ?? '').normalize('NFC').toUpperCase() === W0).map((m) => m.description),
-            ...(c.project.characters ?? []).filter((ch) => String(ch.name ?? '').normalize('NFC').toUpperCase() === W0).map((ch) => `${ch.look} ${ch.description ?? ''}`)].join(' ');
-          const cta = params.episodeCta === false ? false as const : { who, gender: genderOf(desc) };
-          await buildEpisodes({ ffmpeg: c.settings.ffmpeg, ffprobe: c.settings.ffprobe, final, outDir: c.outDir, parts: plan.parts, scenes: epScenes,
-            timeline, language: c.project.language, offset: off, signal: c.signal, log: c.log, narrate, cta });
-          if (plan.parts.length >= 2 && params.compilation16x9 !== false) {
-            const r = await buildSeries({ ffmpeg: c.settings.ffmpeg, ffprobe: c.settings.ffprobe, final, outDir: c.outDir, parts: plan.parts, language: c.project.language, offset: off, signal: c.signal, compilation: true, skipParts: true, label: episodeLabels(c.project.language).ep });
-            if (r.compilation) c.log(`🖥 compilação 16:9 para o YouTube (${plan.parts.length} episódios, sem prévias nem recapitulações): ${path.relative(c.projectDir, r.compilation)}`);
-          }
-          c.log(`📱 ${plan.parts.length} episódio(s) ${plan.source === 'plan' ? 'marcados no plano de cenas' : 'divididos pelo tempo, no gancho'} em out/episodios`);
-        }
-      } catch (e) { if (c.signal.aborted) throw e; c.log(`⚠ episódios não gerados: ${(e as Error).message.slice(0, 200)}`); }
+      try { await assembleEpisodes(c, o, final, timeline, params); } catch (e) { if (c.signal.aborted) throw e; c.log(`⚠ episódios não gerados: ${(e as Error).message.slice(0, 200)}`); }
     }
     /* QA DE A/V: o teste que fecha o loop — mede o arquivo que vai ao ar, não a conta */
     try {

@@ -1,5 +1,5 @@
 import * as assert from 'node:assert/strict';
-import { seriesTargetSec, isEpisodesSkill, protagonistOf, hookScene, recapLine, recapShots, recapSeconds, voiceRefScene, episodeLabels, splitLongParts, recapLinePrompt, parseRecapLine, finishedEpisodes, episodeCta, genderOf, displayName } from '../main/episodes';
+import { seriesTargetSec, isEpisodesSkill, protagonistOf, hookScene, recapLine, recapShots, recapSeconds, voiceRefScene, episodeLabels, splitLongParts, recapLinePrompt, parseRecapLine, finishedEpisodes, episodeCta, genderOf, displayName, reelsBox, fitFont, REELS_SAFE } from '../main/episodes';
 import { publishItems } from '../main/channel-publish';
 import { guruClipDefect } from '../main/guru';
 import { episodeChaptersNote } from '../main/prompts';
@@ -122,6 +122,15 @@ assert.equal(guruClipDefect('16:9', 1280, 720, true), undefined);
   assert.ok(episodeCta({ who: 'KIM', next: 3 }).say.startsWith('Quer ver a reação de Kim?'));
   assert.ok(episodeCta({ next: 3 }).say.startsWith('Quer ver o que acontece agora?'));
   assert.ok(episodeCta({ who: 'ANNA', next: 4, language: 'en' }).say.includes('Comment "part 4"'));
+}
+/* área segura do Reels: 1080x1920 → x 65..929, y 269..1248; a fonte cabe na largura */
+{
+  const b = reelsBox(1080, 1920);
+  assert.deepEqual([b.x0, b.x1, b.y0, b.y1], [65, 929, 269, 1248]);
+  assert.equal(b.x, '65+(864-text_w)/2');
+  assert.ok(fitFont('COMENTA "PARTE 12" E SEGUE', 73, b.width) * 'COMENTA "PARTE 12" E SEGUE'.length * 0.6 <= b.width);
+  assert.equal(fitFont('OI', 73, b.width), 73);
+  assert.ok(REELS_SAFE.bottom >= 0.3 && REELS_SAFE.right > REELS_SAFE.left);
 }
 /* publicação: episódios nas redes curtas; YouTube = compilação 16:9 + episódios como Shorts; sem episódios = final.mp4 */
 {
