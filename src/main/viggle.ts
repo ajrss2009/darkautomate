@@ -2,6 +2,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import type { Attachment, Project, Settings } from '../shared/types';
 import * as ff from './ffmpeg';
+import { swapOnly } from './guru-motion';
 
 /*
  * REMAKE DE VÍDEO CURTO COM O VIGGLE (Wan2GP): troca personagens (Viggle Remake Swap) ou objetos/cenário/luz
@@ -58,6 +59,7 @@ const fmt = (s: number) => { const m = Math.floor(s / 60), r = s - m * 60; retur
 
 /** Pedido ao Flow para editar o quadro original (imagem 1) com as referências (imagens 2…). */
 export function frameEditPrompt(idea: string, mode: ViggleMode, refNames: string[]): string {
+  idea = swapOnly(idea);
   const refs = refNames.length ? ` using the reference image${refNames.length > 1 ? 's' : ''} (${refNames.join(', ')})` : '';
   return mode === 'swap'
     ? `Edit image 1: replace the main person/character with the new character${refs}. ${idea}. Every other person or animal in image 1 stays exactly as it is. Keep EVERYTHING else exactly as in image 1: pose, expression, framing, camera angle, background, lighting and proportions.`

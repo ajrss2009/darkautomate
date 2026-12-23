@@ -87,9 +87,19 @@ export const motionSubject = (idea: string): 'HUMAN' | 'ANIMAL' =>
 
 /** Corpo do pedido, igual ao que a página monta no modo Character to Video. Função pura. */
 /** Prompt do Character to Video: o pedido + quem mais está na cena e deve continuar igual (sem isso o Kling inventava gente). */
+/** Só a troca pedida, sem a lista "o resto fica igual: café derramado, a briga no chão…": essa lista vai a TODOS os planos
+ *  e o modelo desenha o que vem depois já no começo (gato frajola e o esfregão: café no chão desde o 1º segundo; caneca cheia
+ *  no chão depois de derrubada). "Manter o resto" já é dito à parte, sem nomear eventos. */
+export function swapOnly(idea: string): string {
+  const t = idea.trim().replace(/\s+/g, ' ');
+  const cut = t.replace(/\s*[;,.:—–-]?\s*(?:e\s+)?(?:todo\s+)?o\s+resto\s+(?:fica|permanece|continua|segue)\s+(?:igual|como\s+est[aá]|id[eê]ntico)\b.*$/i, '')
+    .replace(/\s*[;,.]?\s*everything\s+else\s+(?:stays|remains|is\s+kept)\b.*$/i, '').trim();
+  return (cut.length >= 12 ? cut : t).replace(/[;,:]\s*$/, '');
+}
+
 export function motionPrompt(idea: string, characters: string[]): string {
   const cast = characters.length ? ` Characters in the scene: ${characters.join('; ')}.` : '';
-  return `Same scene, camera and actions as the reference video.${cast} Change only what this request asks: ${idea.trim().replace(/\s+/g, ' ').slice(0, 900)} Every other character keeps exactly the look shown in the reference image; do not add, remove or replace anyone else.`.slice(0, 2000);
+  return `Same scene, camera and actions as the reference video.${cast} Change only what this request asks: ${swapOnly(idea).slice(0, 900)}. Every other character keeps exactly the look shown in the reference image; do not add, remove or replace anyone else.`.slice(0, 2000);
 }
 
 export function motionPayload(o: { projectId: number; video: string; image: string; prompt?: string; subject: 'HUMAN' | 'ANIMAL'; ratio: string; seconds: 5 | 10; trimStart: number; videoSec: number }): Record<string, unknown> {

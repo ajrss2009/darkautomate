@@ -4613,7 +4613,7 @@ async function cloneEditedFrame(c: ExecContext, o: ExecutorOptions, frame: strin
           if (got !== dest) { await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-i', got, '-frames:v', '1', dest], c.signal); fs.rmSync(got, { force: true }); }
           same = await frameSimilarity(c.settings.ffmpeg, frame, dest, c.signal);
           if (same === undefined || same <= 0.96) break;
-          fs.rmSync(dest, { force: true });
+          try { fs.renameSync(dest, dest.replace(/\.[a-z]+$/i, `.recusado-${pass}.jpg`)); } catch { fs.rmSync(dest, { force: true }); }
           c.log(`Flow: o quadro voltou sem a troca (semelhança ${same.toFixed(3)} com o original)`);
         }
         if (same !== undefined && same > 0.96) throw new Error(`o Flow devolveu o quadro sem a troca (semelhança ${same.toFixed(3)} com o original)`);

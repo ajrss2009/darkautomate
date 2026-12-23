@@ -1,7 +1,7 @@
 import { createProject as cpG, defaultSettings as dsG } from "../main/settings";
 import { withCloneEngine as wceG } from "../main/clone-engine";
 import { castFrameTimes, parseCastPick } from "../main/scene-review";
-import { mergeShots, shotWindows, motionPrompt, motionWindows, motionPayload, motionRatio, motionSubject } from "../main/guru-motion";
+import { mergeShots, shotWindows, motionPrompt, swapOnly, motionWindows, motionPayload, motionRatio, motionSubject } from "../main/guru-motion";
 import { CLONE_ENGINES as CE_GURU, parseCloneEngine as pce, cloneEngineOf as ceo } from "../main/clone-engine";
 import { NS_ROUTES as NSR_GURU } from "../main/ns-builtin";
 import * as assert from 'node:assert/strict';
@@ -159,6 +159,10 @@ assert.equal(ceo({ routeId: "clonar-video-guru-motion", skillId: "clonar-video-t
   assert.equal(parseCastPick('{"tile": 13}', 12), undefined); assert.equal(parseCastPick('nada', 12), undefined);
   const mp = motionPrompt("troque o gato preto por um laranja", ["white cat in a ghost mask"]);
   assert.match(mp, /white cat in a ghost mask/); assert.match(mp, /do not add, remove or replace anyone else/);
+  /* a lista "o resto fica igual: café derramado…" não vai ao modelo (desenhava o café derramado desde o 1º segundo) */
+  const mp2 = motionPrompt("Troque o gato preto e branco que segura a caneca por o gato frajola da foto; o resto fica igual: o gato cinza com o esfregão, café derramado, a briga no chão, movimentos e câmera.", []);
+  assert.match(mp2, /gato frajola da foto/); assert.doesNotMatch(mp2, /café derramado|briga no chão/);
+  assert.equal(swapOnly("o resto fica igual"), "o resto fica igual");
   assert.equal((NSR_GURU.find((x) => x.id === "clonar-video-guru-motion") as unknown as { steps: Array<{ params: Record<string, unknown> }> }).steps[0]!.params["frameAt"], "auto");
 }
 /* planos: gatos na cozinha (cortes 3,21 e 5,92 s em 13,04 s) = 3 planos, cada um com a sua imagem */
