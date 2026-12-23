@@ -4599,15 +4599,24 @@ async function cloneEditedFrame(c: ExecContext, o: ExecutorOptions, frame: strin
         const refs = [{ name: 'imagem 1 — quadro original do vídeo (edite ESTA imagem)', file: frame },
           ...inp.refs.map((a, i) => ({ name: `imagem ${i + 2} — ${a.note || a.character || path.basename(a.file)}`, file: attachmentPath(c.projectDir, a) })).filter((r) => fs.existsSync(r.file))];
         const dest = path.join(c.outDir, destName);
-        c.log(`Flow: editando o quadro original${refs.length > 1 ? ` com ${refs.length - 1} referência(s)` : ''}…`);
-        const got = await flowGenerate({ port, flowUrl: c.settings.automations?.flowUrl?.trim() || DEFAULT_FLOW_URL, prompt: frameEditPrompt(c.project.idea, mode, refs.slice(1).map((r) => r.name)),
-          media: 'image', dest, timeoutSec: 900, refs, aspect: c.project.aspect, projectUrl: flowProjectOf(c.settings, acc.id, flowKeyOf(c.project)), onProject: (u) => setFlowProject(c.settings, acc.id, u, flowKeyOf(c.project)),
-          signal: c.signal, log: c.log, debugDir: path.join(c.outDir, 'flow-debug') });
-        if (got !== dest) { await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-i', got, '-frames:v', '1', dest], c.signal); fs.rmSync(got, { force: true }); }
-        /* o Flow às vezes devolve a própria imagem anexada (gatos na cozinha v3, plano 3: o quadro original voltou "editado")
-           — quase idêntico ao original = recusa, para a nova tentativa pedir de novo */
-        const same = await frameSimilarity(c.settings.ffmpeg, frame, dest, c.signal);
-        if (same !== undefined && same > 0.96) { fs.rmSync(dest, { force: true }); throw new Error(`o Flow devolveu o quadro sem a troca (semelhança ${same.toFixed(3)} com o original)`); }
+        const basePrompt = frameEditPrompt(c.project.idea, mode, refs.slice(1).map((r) => r.name));
+        /* o Flow às vezes devolve a própria imagem anexada (gatos na cozinha v3, plano 3; gato frajola na praia: 0.973 duas vezes)
+           — repetir o MESMO pedido devolve a mesma coisa: a 2ª passada insiste na troca, com o personagem novo descrito como obrigatório */
+        let same: number | undefined;
+        for (let pass = 1; pass <= 2; pass++) {
+          c.log(`Flow: editando o quadro original${refs.length > 1 ? ` com ${refs.length - 1} referência(s)` : ''}${pass > 1 ? ' — pedindo a troca de novo, com insistência' : ''}…`);
+          const prompt = pass === 1 ? basePrompt
+            : `IMPORTANT: the previous edit came back identical to image 1 — that is wrong. The output MUST visibly show the character from image 2 (its exact species, fur colors and markings) in place of the main character of image 1, in the same pose and place. Do not return image 1 unchanged. ${basePrompt}`;
+          const got = await flowGenerate({ port, flowUrl: c.settings.automations?.flowUrl?.trim() || DEFAULT_FLOW_URL, prompt,
+            media: 'image', dest, timeoutSec: 900, refs, aspect: c.project.aspect, projectUrl: flowProjectOf(c.settings, acc.id, flowKeyOf(c.project)), onProject: (u) => setFlowProject(c.settings, acc.id, u, flowKeyOf(c.project)),
+            signal: c.signal, log: c.log, debugDir: path.join(c.outDir, 'flow-debug') });
+          if (got !== dest) { await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-i', got, '-frames:v', '1', dest], c.signal); fs.rmSync(got, { force: true }); }
+          same = await frameSimilarity(c.settings.ffmpeg, frame, dest, c.signal);
+          if (same === undefined || same <= 0.96) break;
+          fs.rmSync(dest, { force: true });
+          c.log(`Flow: o quadro voltou sem a troca (semelhança ${same.toFixed(3)} com o original)`);
+        }
+        if (same !== undefined && same > 0.96) throw new Error(`o Flow devolveu o quadro sem a troca (semelhança ${same.toFixed(3)} com o original)`);
         fs.writeFileSync(sigFile, srcSig);
         return dest;
       }
