@@ -152,7 +152,18 @@ export async function sceneTiming(ffprobe: string, scene: Scene, sceneDir: strin
   };
   /* duração manual (ex.: remix = duração do plano do original) manda, MAS nunca corta a fala: se a última palavra
      termina depois, a cena vai até ela (+ 0,2 s, sem passar do áudio). Antes o remix cortava o fim das falas. */
-  if (scene.manualDuration && scene.durationSec) return timing(guardsSpeech(scene, fromVideo) ? manualSeconds(scene.durationSec, sceneDir, audioSeconds) : scene.durationSec, 'manual');
+  if (scene.manualDuration && scene.durationSec) {
+    let sec = guardsSpeech(scene, fromVideo) ? manualSeconds(scene.durationSec, sceneDir, audioSeconds) : scene.durationSec;
+    /* fala DENTRO do clipe sem narração gravada (remix H3 pelo Wan2GP: sem audio/narration.wav) — a guarda acima não via
+       fala nenhuma e a cena ficava no tempo do plano original (knockout: clipe de 6,7 s entrando com 5,8 s, frase decepada).
+       Vale o fim da última fala do clipe (+0,3 s), sem passar do clipe. */
+    const clipF = path.join(sceneDir, 'clips', 'clip.mp4');
+    if ((scene.keepSpeech ?? true) && !audio && String(scene.narration ?? '').trim() && fs.existsSync(clipF)) {
+      const sp = await clipSpeechEnd(ffprobe, clipF);
+      if (sp && sp.end + SPEECH_TAIL_CLIP > sec + 0.05) sec = Math.min(sp.dur, Math.max(sec, sp.end + SPEECH_TAIL_CLIP));
+    }
+    return timing(sec, 'manual');
+  }
   /* áudio extraído do próprio clipe H3: a cena dura o clipe inteiro (sem a folga de 0,15 s) */
   if (audioSeconds > 0.2 && fromVideo) {
     /* a fala extraída do clipe pode ter sido cortada na duração planejada (8 s de um clipe de 10 s): vale o fim da fala NO CLIPE */
