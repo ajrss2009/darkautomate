@@ -4580,6 +4580,17 @@ async function frameSimilarity(ffmpeg: string, a: string, b: string, signal?: Ab
   } catch { return undefined; }
 }
 
+/** Maior mudança local (0–255) entre dois quadros: diferença em blocos de 20x20 px (360x640 → 18x32). A semelhança do quadro
+ *  inteiro (SSIM) não vê a troca de um personagem pequeno — gato frajola de roupão: troca certa e SSIM 0.962, bloco 124;
+ *  a mesma imagem devolvida dá bloco ~1. undefined = não deu para medir. */
+async function frameChangeMax(ffmpeg: string, a: string, b: string, signal?: AbortSignal): Promise<number | undefined> {
+  try {
+    const r = await ff.run(ffmpeg, ['-hide_banner', '-i', a, '-i', b, '-lavfi', '[0]scale=360:640,format=gray[a];[1]scale=360:640,format=gray[b];[a][b]blend=all_mode=difference,scale=18:32:flags=area,signalstats,metadata=print:key=lavfi.signalstats.YMAX', '-f', 'null', '-'], signal);
+    const m = /YMAX=([\d.]+)/.exec(r.stderr + r.stdout);
+    return m ? Number(m[1]) : undefined;
+  } catch { return undefined; }
+}
+
 async function cloneEditedFrame(c: ExecContext, o: ExecutorOptions, frame: string, inp: ReturnType<typeof viggleInputs>, mode: ViggleMode, noCaptions: boolean, editors: string[], destName: string): Promise<string> {
   if (inp.editedFrame) { c.log(`quadro editado anexado: ${inp.editedFrame.file}`); return attachmentPath(c.projectDir, inp.editedFrame); }
   /* nova tentativa da mesma execução (login refeito, conta ocupada): o quadro feito há pouco serve — antes ia outro pedido ao Flow */
@@ -4602,20 +4613,33 @@ async function cloneEditedFrame(c: ExecContext, o: ExecutorOptions, frame: strin
         const basePrompt = frameEditPrompt(c.project.idea, mode, refs.slice(1).map((r) => r.name));
         /* o Flow às vezes devolve a própria imagem anexada (gatos na cozinha v3, plano 3; gato frajola na praia: 0.973 duas vezes)
            — repetir o MESMO pedido devolve a mesma coisa: a 2ª passada insiste na troca, com o personagem novo descrito como obrigatório */
-        let same: number | undefined;
+        let same: number | undefined, other = false;
         for (let pass = 1; pass <= 2; pass++) {
           c.log(`Flow: editando o quadro original${refs.length > 1 ? ` com ${refs.length - 1} referência(s)` : ''}${pass > 1 ? ' — pedindo a troca de novo, com insistência' : ''}…`);
           const prompt = pass === 1 ? basePrompt
+            : other ? `IMPORTANT: the previous result was a different picture, not an edit of image 1. Start from image 1 itself: keep its exact composition, framing, camera angle and the position of everything in it, and only make this change. ${basePrompt}`
             : `IMPORTANT: the previous edit came back identical to image 1 — that is wrong. The output MUST visibly show the character from image 2 (its exact species, fur colors and markings) in place of the main character of image 1, in the same pose and place. Do not return image 1 unchanged. ${basePrompt}`;
           const got = await flowGenerate({ port, flowUrl: c.settings.automations?.flowUrl?.trim() || DEFAULT_FLOW_URL, prompt,
             media: 'image', dest, timeoutSec: 900, refs, aspect: c.project.aspect, projectUrl: flowProjectOf(c.settings, acc.id, flowKeyOf(c.project)), onProject: (u) => setFlowProject(c.settings, acc.id, u, flowKeyOf(c.project)),
             signal: c.signal, log: c.log, debugDir: path.join(c.outDir, 'flow-debug') });
           if (got !== dest) { await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-i', got, '-frames:v', '1', dest], c.signal); fs.rmSync(got, { force: true }); }
           same = await frameSimilarity(c.settings.ffmpeg, frame, dest, c.signal);
+          /* outra imagem no lugar da edição (item antigo da grade do Flow, composição de outro plano: esfregão plano 3 = 0.44,
+             café plano 2 = 0.21; edições certas ficam entre 0.75 e 0.96) — o Guru animaria o plano errado */
+          other = same !== undefined && same < 0.6;
+          if (other) {
+            try { fs.renameSync(dest, dest.replace(/\.[a-z]+$/i, `.recusado-${pass}.jpg`)); } catch { fs.rmSync(dest, { force: true }); }
+            c.log(`Flow: veio outra imagem, não a edição do quadro (semelhança ${same!.toFixed(3)} com o original)`);
+            continue;
+          }
           if (same === undefined || same <= 0.96) break;
+          /* personagem pequeno no quadro: o quadro todo parece igual, mas a região dele mudou de verdade */
+          const local = await frameChangeMax(c.settings.ffmpeg, frame, dest, c.signal);
+          if (local !== undefined && local >= 40) { c.log(`Flow: troca num personagem pequeno (semelhança ${same.toFixed(3)}, mudança local ${Math.round(local)}) — aceita`); same = undefined; break; }
           try { fs.renameSync(dest, dest.replace(/\.[a-z]+$/i, `.recusado-${pass}.jpg`)); } catch { fs.rmSync(dest, { force: true }); }
           c.log(`Flow: o quadro voltou sem a troca (semelhança ${same.toFixed(3)} com o original)`);
         }
+        if (other) throw new Error(`o Flow devolveu outra imagem em vez da edição do quadro (semelhança ${same!.toFixed(3)} com o original)`);
         if (same !== undefined && same > 0.96) throw new Error(`o Flow devolveu o quadro sem a troca (semelhança ${same.toFixed(3)} com o original)`);
         fs.writeFileSync(sigFile, srcSig);
         return dest;
