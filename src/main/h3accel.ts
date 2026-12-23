@@ -40,13 +40,14 @@ export const h3Distilled = (modelType: string) => /_pdd|_veda|hyperflow|_ptd|fas
  * Aceita texto, 1º/último quadro e referências: serve às DUAS famílias (FL2VA e Ref2VA).
  */
 export const isUltraFrame = (modelType: string) => /ultraframe/i.test(modelType);
-/** passos/fases do UltraFrame (os do template — 4, 6, 8 passos, CFG — quebram as duas fases do DWD) e saída em 1080p na orientação do pedido */
-export function ultraFrameSettings(s: Record<string, unknown>): Record<string, unknown> {
+/** passos/fases do UltraFrame (os do template — 4, 6, 8 passos, CFG — quebram as duas fases do DWD) e saída em 720p (padrão, escolha do usuário) ou 1080p na orientação do pedido */
+export function ultraFrameSettings(s: Record<string, unknown>, res: '720p' | '1080p' = '720p'): Record<string, unknown> {
   const out: Record<string, unknown> = { ...s };
   for (const k of ['num_inference_steps', 'num_inference_steps2', 'guidance_phases', 'guidance_scale', 'guidance2_scale', 'flow_shift', 'sample_solver', 'switch_threshold']) delete out[k];
   Object.assign(out, { num_inference_steps: 2, num_inference_steps2: 1, guidance_phases: 2, sample_solver: 'euler' });
   const m = /^(\d+)x(\d+)$/.exec(String(s['resolution'] ?? ''));
-  out['resolution'] = m && Number(m[2]) > Number(m[1]) ? '1088x1920' : '1920x1088';
+  const portrait = !!m && Number(m[2]) > Number(m[1]);
+  out['resolution'] = res === '1080p' ? (portrait ? '1088x1920' : '1920x1088') : portrait ? '720x1280' : '1280x720';
   return out;
 }
 

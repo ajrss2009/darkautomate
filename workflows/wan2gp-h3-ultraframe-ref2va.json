@@ -1,9 +1,9 @@
 {
-  "_doc": "Wan2GP · MiniMax H3 Ref2VA Pruned DWD UltraFrame 20B (Relic Studios, destilado): elenco da cena em image_refs (<Picture 1>, <Picture 2>…). 2 passos em baixa resolução + upscale latente + 1 passo em alta que já entrega os quadros — 1080p com áudio. Os passos/fases do DWD são postos pelo app (ultraFrameSettings).",
+  "_doc": "Wan2GP · MiniMax H3 Ref2VA Pruned DWD UltraFrame 20B (Relic Studios, destilado): elenco da cena em image_refs (<Picture 1>, <Picture 2>…). 2 passos em baixa resolução + upscale latente + 1 passo em alta que já entrega os quadros — 720p com áudio. Os passos/fases do DWD são postos pelo app (ultraFrameSettings).",
   "model_type": "minimax_h3_ref2va_pruned_ultraframe",
   "needsRefs": true,
   "keepModel": true,
-  "megapixels": 2,
+  "megapixels": 0.9,
   "multiple": 32,
   "settings": {
     "prompt": "{{ref_prompt}}",
@@ -16,6 +16,6 @@
     "video_prompt_type": "I",
     "image_refs": "{{ref_images}}"
   },
-  "label": "Wan2GP · MiniMax H3 UltraFrame 1080p (elenco/referências, 2+1 passos)",
+  "label": "Wan2GP · MiniMax H3 UltraFrame 720p (elenco/referências, 2+1 passos)",
   "capability": "video"
 }

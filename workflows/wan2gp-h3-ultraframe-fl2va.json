@@ -1,8 +1,8 @@
 {
-  "_doc": "Wan2GP · MiniMax H3 DWD UltraFrame 20B a partir do quadro-chave da cena (image_start): 2 passos em baixa resolução + upscale latente + 1 passo em alta — 1080p com áudio. Os passos/fases do DWD são postos pelo app (ultraFrameSettings).",
+  "_doc": "Wan2GP · MiniMax H3 DWD UltraFrame 20B a partir do quadro-chave da cena (image_start): 2 passos em baixa resolução + upscale latente + 1 passo em alta — 720p com áudio. Os passos/fases do DWD são postos pelo app (ultraFrameSettings).",
   "model_type": "minimax_h3_ref2va_pruned_ultraframe",
   "keepModel": true,
-  "megapixels": 2,
+  "megapixels": 0.9,
   "multiple": 32,
   "settings": {
     "prompt": "{{prompt}}",
@@ -14,6 +14,6 @@
     "image_prompt_type": "S",
     "image_start": "{{init_image}}"
   },
-  "label": "Wan2GP · MiniMax H3 UltraFrame 1080p (imagem → vídeo, 2+1 passos)",
+  "label": "Wan2GP · MiniMax H3 UltraFrame 720p (imagem → vídeo, 2+1 passos)",
   "capability": "video"
 }
