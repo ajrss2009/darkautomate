@@ -1842,7 +1842,31 @@ const wan2gpExec = (o: ExecutorOptions): Executor => async (c) => {
     else if (firstImg) vars['last_frame'] = firstImg;
   }
   /* elenco como referência (image_refs): foto do usuário ou retrato já gerado de cada personagem da cena */
-  if (c.scene && (tpl.needsRefs || placeholders(tpl.settings).includes('ref_images'))) {
+  /* MiniMax H3 ref2va com PLANOS (remix/quadrinho/drama): o mesmo prompt do ComfyUI e do Guru — falas literais no idioma do
+     projeto, voz descrita de cada personagem, olhar do diálogo. Antes o Wan2GP mandava só a descrição visual (sem a fala) e o
+     H3 inventava falas em inglês (Knockout for Christmas, 23/12). */
+  let shotsPrompt = false;
+  if (c.scene && c.step.kind === 'video' && !tpl.songSlice && !tpl.productRefs && c.scene.shots?.length && h3Family(tpl.model_type) === 'ref2va'
+    && (tpl.needsRefs || placeholders(tpl.settings).includes('ref_images')) && placeholders(tpl.settings).includes('ref_prompt')) {
+    const body = nameTheBody(c.project, c.projectDir, c.scene);
+    if (body) { c.scene.shots = body.shots; c.log(`o corpo da cena é ${body.name} (cenas vizinhas)`); }
+    const sp = c.step.params as Record<string, unknown> | undefined;
+    const refs = ref2vPictures(c.settings, c.project, c.projectDir, c.scene, { storyboard: sp?.['storyboardI2v'] !== false && sp?.['storyboard'] !== false, direct: !!sp?.['refsDirect'], noSet: !!sp?.['refVideo'] });
+    const n = Math.min(refs.files.length, 9);
+    const files: string[] = [];
+    for (const [i, f0] of refs.files.slice(0, n).entries()) {
+      files.push(refs.pictures[i]?.role === 'character' && !/--(?:folha(?:--frente|--costas)?|rosto)\.png$/i.test(f0) ? await singleViewOf(c.settings.ffmpeg, f0, path.join(c.projectDir, 'cache', 'ref-vista-unica'), c.log) : f0);
+    }
+    if (files.length) {
+      (vars as Record<string, unknown>)['ref_images'] = files;
+      vars['ref_prompt'] = buildRef2vPrompt({ durationSec: Number(vars['seconds']) || c.scene.durationSec || 8, shots: talkShots(c.project, c.scene.id, c.scene.shots), style: storyStyle(c.project, { video: true }),
+        setting: sceneSettingText(c.project as never, c.scene), wardrobe: refs.wardrobe, ages: refs.ages, soundscape: c.scene.soundscape, music: 'N/A',
+        language: c.project.language, pictures: refs.pictures.slice(0, n), voices: [], identities: refs.identities });
+      shotsPrompt = true;
+      c.log(`Wan2GP H3: ${c.scene.shots.length} plano(s) com as falas em ${c.project.language ?? 'pt-BR'}, ${n} referência(s) (${refs.pictures.slice(0, n).map((p) => p.role === 'panel' ? 'painel' : p.name).join(', ')})`);
+    }
+  }
+  if (!shotsPrompt && c.scene && (tpl.needsRefs || placeholders(tpl.settings).includes('ref_images'))) {
     const refs = charactersInScene(c.projectDir, c.scene, tpl.productRefs ? 2 : 3).map((ch) => ({ name: ch.name, file: characterPhoto(c.project, c.projectDir, ch.name) ?? portraitFile(c.projectDir, ch.name) })).filter((r) => fs.existsSync(r.file));
     /* lipsync: cantor da bíblia sem retrato (nenhuma folha/foto) → o quadro da própria cena, que já mostra quem canta.
        Antes o H3 recusava ("cantor sem retrato") e o clipe inteiro parava. */
@@ -1901,7 +1925,8 @@ const wan2gpExec = (o: ExecutorOptions): Executor => async (c) => {
   /* dublagem (padrão): a narração TTS da cena vira o <Audio 1> copiado 1:1 e o H3 só sincroniza os lábios (modelo Ref2VA);
      sem como passar o áudio, o vídeo sai sem fala e a narração TTS fica. Clonagem: o H3 gera a voz a partir da referência. */
   const dubAudio = c.step.kind === 'video' && h3Mode(c.project) === 'dub' && c.sceneDir && /ref2va/i.test(tpl.model_type) ? sceneAudio(c.sceneDir) : undefined;
-  const h3Talk = !tpl.songSlice && c.step.kind === 'video' && !!c.scene && isH3Video(b) && h3SpeechScene(c.project, c.scene, b) && (h3Mode(c.project) !== 'dub' || !!dubAudio);
+  /* prompt pelos planos já traz as falas */
+  const h3Talk = !shotsPrompt && !tpl.songSlice && c.step.kind === 'video' && !!c.scene && isH3Video(b) && h3SpeechScene(c.project, c.scene, b) && (h3Mode(c.project) !== 'dub' || !!dubAudio);
   if (h3Talk && typeof settings['prompt'] === 'string') {
     const names = String(vars['ref_prompt'] ?? '') ? charactersInScene(c.projectDir, c.scene!, 3).map((ch) => ch.name) : [];
     const idx = c.scene!.speaker ? names.findIndex((n) => n.toLowerCase() === c.scene!.speaker!.toLowerCase()) + 1 : 0;
@@ -1938,6 +1963,42 @@ const wan2gpExec = (o: ExecutorOptions): Executor => async (c) => {
   ensureDir(dest); fs.copyFileSync(pick, dest);
   if (c.step.kind === 'narration') await trimNarration(c, dest);
   if (h3Talk && !dubAudio) await keepVideoSpeech(c, dest, o.toolsDir ?? path.resolve(__dirname, '../../tools'));
+  /* H3 pelos PLANOS com fala: confere a fala transcrita × roteiro (idioma e palavras); errada → nova tomada com outra semente
+     (até 3, fica a melhor) — como no ComfyUI. Sem isto o Knockout saiu com falas inventadas em inglês/italiano e ninguém viu. */
+  if (shotsPrompt && c.scene?.narration?.trim() && c.sceneDir && !(c.step.params as Record<string, unknown> | undefined)?.['refVideo']) {
+    const tools = o.toolsDir ?? path.resolve(__dirname, '../../tools');
+    await keepVideoSpeech(c, dest, tools);
+    const heard = () => { try { return String(JSON.parse(fs.readFileSync(wordsPath(c.sceneDir!), 'utf8')).text ?? ''); } catch { return undefined; } };
+    const h0 = heard();
+    let best = h0 === undefined ? { score: 1, why: '' } : speechScore(h0, c.scene.narration);
+    const takeFiles = [dest, path.join(c.sceneDir, 'audio', 'narration.wav'), wordsPath(c.sceneDir)];
+    const bak = (f: string) => path.join(c.sceneDir!, '.takes', `best-${path.basename(f)}`);
+    const seed0 = Number(vars['seed']) || 1;
+    const tooLong = (w: string) => /^fim da fala cortado/.test(w) && best.score >= 0.5;
+    for (let take = 2; take <= 3 && best.score < 0.8 && !tooLong(best.why) && !c.signal.aborted; take++) {
+      c.log(`MiniMax H3 (Wan2GP): cena ${c.scene.id} — ${best.why || 'fala diferente do roteiro'} — nova tomada ${take}/3 (semente ${seed0 + take - 1})`);
+      fs.mkdirSync(path.join(c.sceneDir, '.takes'), { recursive: true });
+      for (const f of takeFiles) { try { if (fs.existsSync(f)) fs.copyFileSync(f, bak(f)); else fs.rmSync(bak(f), { force: true }); } catch { /* opcional */ } }
+      try {
+        const st2 = { ...(h3.settings as Record<string, unknown>), seed: (seed0 + take - 1) % 2147483647 };
+        const r2 = await client.generate(h3.modelType, st2, c.signal, c.log);
+        const p2 = r2.files.find((f) => wantExt.test(f) && fs.existsSync(f));
+        if (!p2) throw new Error('sem arquivo de vídeo');
+        fs.copyFileSync(p2, dest);
+        await keepVideoSpeech(c, dest, tools);
+        const h = heard();
+        const sc = h === undefined ? { score: 1, why: '' } : speechScore(h, c.scene.narration);
+        if (sc.score > best.score) { c.log(`MiniMax H3 (Wan2GP): tomada ${take} melhor (${Math.round(sc.score * 100)} contra ${Math.round(best.score * 100)})`); best = sc; }
+        else { for (const f of takeFiles) { try { if (fs.existsSync(bak(f))) fs.copyFileSync(bak(f), f); } catch { /* opcional */ } } c.log(`MiniMax H3 (Wan2GP): tomada ${take} não ficou melhor — mantida a anterior`); }
+      } catch (e) {
+        for (const f of takeFiles) { try { if (fs.existsSync(bak(f))) fs.copyFileSync(bak(f), f); } catch { /* opcional */ } }
+        if (c.signal.aborted) throw e;
+        c.log(`MiniMax H3 (Wan2GP): nova tomada falhou (${(e as Error).message.slice(0, 120)}) — mantida a anterior`);
+      }
+    }
+    if (best.score < 0.8) c.log(`⚠ MiniMax H3 (Wan2GP): cena ${c.scene.id} ficou com a fala imperfeita (${best.why}) — confira na revisão`);
+    else c.log(`MiniMax H3 (Wan2GP): cena ${c.scene.id} — fala conferida (${Math.round(best.score * 100)}%)`);
+  }
   if (c.step.kind === 'sfx') return { files: [await sceneSfxWav(c, dest)] };
   /* loop perfeito (mesma imagem no início e no fim): a mesma marca dos workflows do ComfyUI */
   if (c.step.kind === 'video' && c.sceneDir && tpl.loop && vars['init_image']) {
