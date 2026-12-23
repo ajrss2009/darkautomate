@@ -206,7 +206,7 @@ export function parseCastPick(text: string, n: number): { tile: number; characte
  * quadros vai ao revisor (harness com visão do projeto), que escolhe o quadro com TODOS os personagens visíveis e grandes.
  * undefined = nenhum revisor respondeu (quem chama usa o 1º quadro).
  */
-export async function pickCastFrame(s: Settings, ffmpeg: string, video: string, seconds: number, dir: string, signal: AbortSignal, log: (l: string) => void, range?: [number, number], tag = ''):
+export async function pickCastFrame(s: Settings, ffmpeg: string, video: string, seconds: number, dir: string, signal: AbortSignal, log: (l: string) => void, range?: [number, number], tag = '', swapIdea?: string):
   Promise<{ at: number; characters: string[] } | undefined> {
   const off = range ? range[0] : 0;
   const times = castFrameTimes(range ? range[1] - range[0] : seconds).map((t) => +(t + off).toFixed(2));
@@ -225,8 +225,13 @@ export async function pickCastFrame(s: Settings, ffmpeg: string, video: string, 
     `${tiles.map((_, i) => `[${i}]pad=iw+8:ih+8:4:4:white[p${i}]`).join(';')};${tiles.map((_, i) => `[p${i}]`).join('')}xstack=inputs=${tiles.length}:layout=${tiles.map((_, i) => `${(i % cols) ? Array.from({ length: i % cols }, () => 'w0').join('+') : '0'}_${Math.floor(i / cols) ? Array.from({ length: Math.floor(i / cols) }, () => 'h0').join('+') : '0'}`).join('|')}${tiles.length < cols * rows ? ':fill=white' : ''}`,
     '-frames:v', '1', sheet], signal);
   const prompt = `Abra a imagem "${sheet}": uma folha com ${tiles.length} quadros do mesmo vídeo, em ${rows} linha(s) de ${cols}, numerados da esquerda para a direita e de cima para baixo (1 a ${tiles.length}). ` +
-    'Liste TODOS os personagens diferentes (pessoas e animais) que aparecem em qualquer quadro e escolha o quadro em que o MAIOR número deles aparece inteiro, de frente ou de lado, sem estar cortado, tapado ou fora de foco ' +
-    '(prefira plano aberto a close). Responda SÓ com JSON: {"tile": número, "characters": ["descrição curta de cada personagem, em inglês"]}';
+    'Liste TODOS os personagens diferentes (pessoas e animais) que aparecem em qualquer quadro. ' +
+    /* troca de personagem: o quadro é a única fonte do visual do personagem novo — pequeno no plano aberto, o Kling copiou o
+       gato do vídeo original (gato sob o guarda-chuva: corpo laranja, cabeça tigrada). Primeiro ele grande; depois os outros. */
+    (swapIdea?.trim()
+      ? `O pedido de troca é: "${swapIdea.trim().replace(/\s+/g, ' ').slice(0, 500)}". Escolha o quadro em que o personagem que será TROCADO (o original) aparece GRANDE e nítido, de corpo inteiro ou quase, de frente ou de lado, sem estar cortado, tapado ou fora de foco; entre quadros em que ele aparece bem, prefira o que mostra também mais dos outros personagens. `
+      : 'Escolha o quadro em que o MAIOR número deles aparece inteiro, de frente ou de lado, sem estar cortado, tapado ou fora de foco (prefira plano aberto a close). ') +
+    'Responda SÓ com JSON: {"tile": número, "characters": ["descrição curta de cada personagem, em inglês"]}';
   for (const b of [{ type: 'harness', harness: 'antigravity' }, { type: 'harness', harness: 'claude', model: 'sonnet' }, { type: 'harness', harness: 'codex' }] as Array<Extract<Binding, { type: 'harness' }>>) {
     try {
       const { id, cfg, model } = await resolveHarness(s, b);

@@ -4682,7 +4682,7 @@ async function guruMotionClone(c: ExecContext, o: ExecutorOptions): Promise<Exec
   for (const [i, [a, b]] of shots.entries()) {
     const nn = String(i + 1).padStart(2, '0');
     if (auto && !picks[i]) {
-      picks[i] = await sceneReview.pickCastFrame(c.settings, c.settings.ffmpeg, src.video, src.seconds, pickDir, c.signal, c.log, shots.length > 1 ? [a, b] : undefined, shots.length > 1 ? `-p${i + 1}` : '');
+      picks[i] = await sceneReview.pickCastFrame(c.settings, c.settings.ffmpeg, src.video, src.seconds, pickDir, c.signal, c.log, shots.length > 1 ? [a, b] : undefined, shots.length > 1 ? `-p${i + 1}` : '', mode === 'swap' ? c.project.idea : undefined);
       if (!picks[i]) c.log(`quadro do elenco${shots.length > 1 ? ` (plano ${i + 1})` : ''}: nenhum revisor respondeu — usa o começo do plano (para escolher, ponha frameAt na etapa ou anexe o "quadro editado")`);
       fs.mkdirSync(pickDir, { recursive: true });
       fs.writeFileSync(saved, JSON.stringify({ seconds: src.seconds, shots, picks }));
