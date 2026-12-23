@@ -29,7 +29,11 @@ export function viggleInputs(p: Pick<Project, 'attachments'>): { video?: Attachm
 /** Modo pelo texto do pedido: troca de pessoa/personagem = swap; objeto, cenário, clima, luz, estilo = edit. */
 export function viggleMode(idea: string, forced?: string): ViggleMode {
   if (forced === 'swap' || forced === 'edit') return forced;
-  return /personagem|pessoa|ator|atriz|rosto|criador|apresentador|character|person|actor|substitu[ia] (o|a) (homem|mulher|menino|menina|garoto|garota)/i.test(idea) ? 'swap' : 'edit';
+  if (/personagem|protagonista|pessoa|ator|atriz|rosto|criador|apresentador|character|person|actor|substitu[ia] (o|a) (homem|mulher|menino|menina|garoto|garota)/i.test(idea)) return 'swap';
+  /* bicho no lugar de bicho/pessoa ("troque o gato laranja … pelo gato frajola da foto") também é troca de personagem —
+     antes caía em "edit": pedido fraco ao Flow e a troca local do Wan2GP pulada */
+  const being = '(?:gat[oa]s?|cachorr[oa]s?|c[aã]o|c[aã]es|cadel[ao]|husky|shiba|filhote|animal|bicho|coelh[oa]|p[aá]ssaro|macac[oa]|urso|raposa|lobo|cat|dog|puppy|kitten|homem|mulher|menin[oa]|garot[oa]|crian[cç]a|beb[eê]|senhor[a]?|rapaz|mo[cç]a)';
+  return new RegExp(`\\b(?:troqu\\w*|troca\\w*|substitu\\w*|swap|replace)\\b[^.;]{0,40}\\b${being}\\b`, 'i').test(idea) ? 'swap' : 'edit';
 }
 
 /** O prompt do script.md tem as 6 seções? Senão monta um básico a partir do pedido (o Viggle exige as seções). */

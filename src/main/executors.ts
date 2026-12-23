@@ -4692,6 +4692,13 @@ async function guruMotionClone(c: ExecContext, o: ExecutorOptions): Promise<Exec
     if (at !== undefined) { fs.mkdirSync(path.dirname(frame), { recursive: true }); await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-ss', String(at), '-i', src.video, '-frames:v', '1', frame], c.signal); }
     /* plano 2 em diante: o quadro já trocado do 1º plano vai junto como referência — o personagem novo fica igual em todos */
     const inpI = i && images[0] ? { ...inp, refs: [...inp.refs, { file: path.relative(userRoot, images[0]), kind: 'image', note: 'referência SÓ do visual do personagem novo (o que substitui o original); todos os outros personagens, roupas, máscaras e objetos seguem a imagem 1, não esta' } as Attachment] } : inp;
+    /* plano sem o personagem a trocar (só a cobra, só a shiba de costas): fica o quadro original — pedir a troca ao Flow
+       num quadro sem o personagem faz ele inventar outra imagem */
+    if (i > 0 && !inp.editedFrame && mode === 'swap' && fs.existsSync(frame) && await sceneReview.frameHasSwapTarget(c.settings, frame, c.project.idea, c.signal) === false) {
+      c.log(`plano ${i + 1}: o personagem a trocar não aparece — segue com o quadro original`);
+      images.push(frame); prompts.push(String(prm['prompt'] ?? '').trim() || motionPrompt(c.project.idea, picks[i]?.characters ?? []));
+      continue;
+    }
     images.push(await cloneEditedFrame(c, o, frame, inpI, mode, noCaptions, editors, shots.length > 1 ? `guru-motion-frame-${nn}.png` : 'guru-motion-frame.png'));
     prompts.push(String(prm['prompt'] ?? '').trim() || motionPrompt(c.project.idea, picks[i]?.characters ?? []));
   }

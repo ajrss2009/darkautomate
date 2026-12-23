@@ -158,6 +158,35 @@ export function castFrameTimes(seconds: number, n = 12): number[] {
   return Array.from({ length: k }, (_, i) => +((T * (i + 0.5)) / k).toFixed(2));
 }
 
+/** Resposta do revisor "o personagem a trocar aparece?": {"present": true|false}. undefined = não deu para ler. */
+export function parseTargetPresent(text: string): boolean | undefined {
+  const m = /\{[\s\S]*?\}/.exec(text);
+  if (!m) return undefined;
+  try { const j = JSON.parse(m[0]) as { present?: unknown }; return typeof j.present === 'boolean' ? j.present : undefined; } catch { return undefined; }
+}
+
+/**
+ * CLONE por planos: o personagem que será trocado aparece neste quadro? Um plano só com a cobra (gato de roupão, plano 2)
+ * ia ao Flow com "troque o gato" e o Flow inventava outra imagem — sem o personagem, o plano segue com o quadro original.
+ * undefined = nenhum revisor respondeu (quem chama edita como antes).
+ */
+export async function frameHasSwapTarget(s: Settings, frame: string, idea: string, signal: AbortSignal): Promise<boolean | undefined> {
+  const dir = path.dirname(frame);
+  const prompt = `Abra a imagem "${frame}". O pedido de troca é: "${idea.trim().replace(/\s+/g, ' ').slice(0, 600)}". ` +
+    'O personagem que o pedido manda TROCAR (o original, não o novo) aparece nesta imagem, mesmo que em parte? ' +
+    'Responda SÓ com JSON: {"present": true} ou {"present": false}';
+  for (const b of [{ type: 'harness', harness: 'antigravity' }, { type: 'harness', harness: 'claude', model: 'sonnet' }, { type: 'harness', harness: 'codex' }] as Array<Extract<Binding, { type: 'harness' }>>) {
+    try {
+      const { cfg, model } = await resolveHarness(s, b);
+      const http = isHttpHarness(cfg);
+      const r = await runHarness(cfg, { cwd: dir, prompt, model, signal, timeoutSec: 180, images: http ? [frame] : undefined, tools: http ? undefined : { roots: [dir], allowShell: false } } as Parameters<typeof runHarness>[1]);
+      const v = parseTargetPresent(r.stdout);
+      if (v !== undefined) return v;
+    } catch (e) { if (signal.aborted) throw e; /* próximo harness */ }
+  }
+  return undefined;
+}
+
 /** Resposta do revisor para a folha de quadros: número do quadro (1..n) e quem aparece. */
 export function parseCastPick(text: string, n: number): { tile: number; characters: string[] } | undefined {
   const m = /\{[\s\S]*\}/.exec(text);

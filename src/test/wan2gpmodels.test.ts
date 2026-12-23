@@ -133,6 +133,9 @@ function main() {
     assert.equal(inp.video?.file, 'dança.mp4'); assert.equal(inp.editedFrame?.file, 'q.png'); assert.deepEqual(inp.refs.map((r) => r.file), ['robo.png']);
     assert.equal(viggleMode('Troque o dançarino por um robô prateado (personagem)'), 'swap');
     assert.equal(viggleMode('Deixe a rua coberta de neve à noite'), 'edit');
+    assert.equal(viggleMode('Troque o gato laranja que se exercita no aparelho por o gato frajola da foto anexada'), 'swap');
+    assert.equal(viggleMode('Troque o husky de camiseta branca pelo gato da foto'), 'swap');
+    assert.equal(viggleMode('Troque o sofá cinza por um sofá vermelho'), 'edit');
     assert.equal(viggleMode('qualquer', 'swap'), 'swap');
     const basic = viggleprompt(undefined, 'a silver robot dances', 'swap', 12.5);
     for (const sec of VIGGLE_SECTIONS) assert.ok(basic.includes(sec + ':'), sec);
