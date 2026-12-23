@@ -256,7 +256,21 @@ export function reelsBox(W: number, H: number) {
   return { x0, x1, y0, y1, width: x1 - x0, x: `${x0}+(${x1 - x0}-text_w)/2` };
 }
 /** Tamanho de fonte que cabe na largura da caixa segura (~0,6 da fonte por letra). Função pura. */
-export const fitFont = (text: string, base: number, width: number) => Math.round(Math.min(base, width / Math.max(1, text.length * 0.6)));
+/** Largura estimada (em "em") de um texto em caixa alta com fonte sans negrito: letras largas (M, W) pesam mais, I e pontuação menos. */
+export function textEm(text: string): number {
+  let w = 0;
+  for (const ch of text.normalize('NFD').replace(/[\u0300-\u036f]/g, '')) {
+    if (/[MW]/.test(ch)) w += 0.92;
+    else if (/[A-Z0-9]/.test(ch)) w += /[IJ1]/.test(ch) ? 0.36 : 0.72;
+    else if (/[a-z]/.test(ch)) w += /[ilj]/.test(ch) ? 0.3 : /[mw]/.test(ch) ? 0.85 : 0.58;
+    else if (ch === ' ') w += 0.3;
+    else if (/["'.,:;!|]/.test(ch)) w += 0.34;
+    else w += 0.62;
+  }
+  return w;
+}
+/** Maior fonte (até base) com o texto inteiro dentro da largura, com folga para a borda do contorno. */
+export const fitFont = (text: string, base: number, width: number) => Math.floor(Math.min(base, (width * 0.94) / Math.max(1, textEm(text))));
 export const CTA_MIN_SEC = 2.5;
 export const CTA_MAX_SEC = 6;
 

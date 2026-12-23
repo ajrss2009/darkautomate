@@ -1,5 +1,5 @@
 import * as assert from 'node:assert/strict';
-import { seriesTargetSec, isEpisodesSkill, protagonistOf, hookScene, recapLine, recapShots, recapSeconds, voiceRefScene, episodeLabels, splitLongParts, recapLinePrompt, parseRecapLine, finishedEpisodes, episodeCta, genderOf, displayName, splitLine, ctaHookPrompt, parseCtaHook, reelsBox, fitFont, REELS_SAFE } from '../main/episodes';
+import { seriesTargetSec, isEpisodesSkill, protagonistOf, hookScene, recapLine, recapShots, recapSeconds, voiceRefScene, episodeLabels, splitLongParts, recapLinePrompt, parseRecapLine, finishedEpisodes, episodeCta, genderOf, displayName, splitLine, ctaHookPrompt, parseCtaHook, reelsBox, fitFont, textEm, REELS_SAFE } from '../main/episodes';
 import { publishItems } from '../main/channel-publish';
 import { guruClipDefect } from '../main/guru';
 import { episodeChaptersNote } from '../main/prompts';
@@ -141,6 +141,10 @@ assert.equal(guruClipDefect('16:9', 1280, 720, true), undefined);
   assert.equal(b.x, '65+(864-text_w)/2');
   assert.ok(fitFont('COMENTA "PARTE 12" E SEGUE', 73, b.width) * 'COMENTA "PARTE 12" E SEGUE'.length * 0.6 <= b.width);
   assert.equal(fitFont('OI', 73, b.width), 73);
+  /* caso real: a 2ª linha passava da margem esquerda (fonte 57 com ~925 px numa caixa de 864) */
+  const ln = 'DESSA EMBOSCADA NO PÁTIO?';
+  assert.ok(fitFont(ln, 67, b.width) * 0.64 * ln.length <= b.width, 'cabe com a largura medida no quadro');
+  assert.ok(textEm('MMMM') > textEm('IIII'));
   assert.ok(REELS_SAFE.bottom >= 0.3 && REELS_SAFE.right > REELS_SAFE.left);
 }
 /* publicação: episódios nas redes curtas; YouTube = compilação 16:9 + episódios como Shorts; sem episódios = final.mp4 */
