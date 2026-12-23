@@ -31,10 +31,16 @@ def main():
         reply({"id": None, "ready": False, "error": f"falha ao iniciar Wan2GP em {root}: {e}"}); return 2
     reply({"id": None, "ready": True})
 
+    # WINDOWS: uma thread parada lendo o stdin (pipe síncrono) TRAVA qualquer processo filho que herde esse stdin — o
+    # OmniVoice chama o Whisper/ffmpeg para transcrever a voz de referência e o job ficava parado para sempre (GPU a 0%).
+    # Os comandos são lidos de uma CÓPIA do stdin; o stdin padrão (fd 0, herdado pelos filhos) passa a ser o NUL.
+    cmd_in = os.fdopen(os.dup(0), "r", encoding="utf-8")
+    nul = os.open(os.devnull, os.O_RDONLY); os.dup2(nul, 0); os.close(nul)
+    sys.stdin = open(os.devnull, "r")
     inbox: "queue.Queue[dict]" = queue.Queue()
     cancel = threading.Event()
     def reader():
-        for line in sys.stdin:
+        for line in cmd_in:
             line = line.strip()
             if not line: continue
             try: msg = json.loads(line)

@@ -82,7 +82,7 @@ import * as libChars from './characters';
 const ADOPTED = new Set<string>();
 import { clipInsertAt, insertClipAt, insertProductClip, productClipInfoFile } from './product-clip';
 import { buildSeries, partPlan } from './series-parts';
-import { buildEpisodes, episodeLabels, genderOf, protagonistOf, voiceRefScene, splitLongParts, recapLine, recapLinePrompt, parseRecapLine, EPISODE_MAX_SEC, EPISODE_MIN_SEC } from './episodes';
+import { buildEpisodes, episodeLabels, genderOf, ctaHookPrompt, parseCtaHook, protagonistOf, voiceRefScene, splitLongParts, recapLine, recapLinePrompt, parseRecapLine, EPISODE_MAX_SEC, EPISODE_MIN_SEC } from './episodes';
 import { castNames as storyCast, readRecapInfo, buildRecap, parseRecapPick, prevClips, recapInfoFile, recapPickFile, recapPickPrompt, recapPlan, RECAP_VOICE_MIN, RECAP_VOICE_MAX } from './recap';
 import { IMAGE_EXT, takeMedia, bankCoverage, words as mediaWords } from './media-bank';
 import { llmJson } from './editor';
@@ -2625,7 +2625,23 @@ export async function assembleEpisodes(c: ExecContext, o: ExecutorOptions, final
       const W0 = String(who ?? '').normalize('NFC').toUpperCase();
       const desc = [...(c.project.cast ?? []).filter((m) => String(m.speaker ?? '').normalize('NFC').toUpperCase() === W0).map((m) => m.description),
         ...(c.project.characters ?? []).filter((ch) => String(ch.name ?? '').normalize('NFC').toUpperCase() === W0).map((ch) => `${ch.look} ${ch.description ?? ''}`)].join(' ');
-      const cta = params.episodeCta === false ? false as const : { who, gender: genderOf(desc) };
+      /* a pergunta do CTA sai do GANCHO de cada episódio (harness do projeto, guardada em cta-episodios.json para as próximas montagens) */
+    const hooks: Record<number, string> = {};
+    if (params.episodeCta !== false) {
+      const ctaFile = path.join(c.outDir, 'cta-episodios.json');
+      const savedCta: Record<string, string> = (() => { try { return JSON.parse(fs.readFileSync(ctaFile, 'utf8')); } catch { return {}; } })();
+      for (const [i, p] of plan.parts.entries()) {
+        const prompt = ctaHookPrompt(p, plan.parts[i + 1], epScenes, who, c.project.language);
+        const key = crypto.createHash('sha1').update(prompt).digest('hex').slice(0, 16);
+        try {
+          const q = savedCta[key] ?? parseCtaHook(await askProjectHarness(c, prompt, [], c.outDir));
+          if (!q) { c.log(`⚠ episódio ${p.part}: pergunta do CTA não veio — usa a reação da protagonista`); continue; }
+          hooks[p.part] = q; savedCta[key] = q; fs.writeFileSync(ctaFile, JSON.stringify(savedCta, null, 1));
+          c.log(`episódio ${p.part}: CTA ligado ao gancho — "${q}"`);
+        } catch (e) { if (c.signal.aborted) throw e; c.log(`⚠ episódio ${p.part}: pergunta do CTA falhou (${(e as Error).message.slice(0, 120)}) — usa a reação da protagonista`); }
+      }
+    }
+    const cta = params.episodeCta === false ? false as const : { who, gender: genderOf(desc), hooks };
       await buildEpisodes({ ffmpeg: c.settings.ffmpeg, ffprobe: c.settings.ffprobe, final, outDir: c.outDir, parts: plan.parts, scenes: epScenes,
         timeline, language: c.project.language, offset: off, signal: c.signal, log: c.log, narrate, cta });
       if (plan.parts.length >= 2 && params.compilation16x9 !== false) {

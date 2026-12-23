@@ -1,5 +1,5 @@
 import * as assert from 'node:assert/strict';
-import { seriesTargetSec, isEpisodesSkill, protagonistOf, hookScene, recapLine, recapShots, recapSeconds, voiceRefScene, episodeLabels, splitLongParts, recapLinePrompt, parseRecapLine, finishedEpisodes, episodeCta, genderOf, displayName, reelsBox, fitFont, REELS_SAFE } from '../main/episodes';
+import { seriesTargetSec, isEpisodesSkill, protagonistOf, hookScene, recapLine, recapShots, recapSeconds, voiceRefScene, episodeLabels, splitLongParts, recapLinePrompt, parseRecapLine, finishedEpisodes, episodeCta, genderOf, displayName, splitLine, ctaHookPrompt, parseCtaHook, reelsBox, fitFont, REELS_SAFE } from '../main/episodes';
 import { publishItems } from '../main/channel-publish';
 import { guruClipDefect } from '../main/guru';
 import { episodeChaptersNote } from '../main/prompts';
@@ -122,6 +122,17 @@ assert.equal(guruClipDefect('16:9', 1280, 720, true), undefined);
   assert.ok(episodeCta({ who: 'KIM', next: 3 }).say.startsWith('Quer ver a reação de Kim?'));
   assert.ok(episodeCta({ next: 3 }).say.startsWith('Quer ver o que acontece agora?'));
   assert.ok(episodeCta({ who: 'ANNA', next: 4, language: 'en' }).say.includes('Comment "part 4"'));
+  /* pergunta ligada ao gancho: substitui a reação; longa vira 2 linhas + o pedido */
+  const h = episodeCta({ who: 'REN', gender: 'm', next: 3, hook: 'O que o Ren vai fazer com o segredo do Genta?' });
+  assert.equal(h.say, 'O que o Ren vai fazer com o segredo do Genta? Comenta "parte 3" e segue para não perder.');
+  assert.equal(h.lines.length, 3); assert.equal(h.lines[2], 'COMENTA "PARTE 3" E SEGUE');
+  assert.deepEqual(splitLine('O QUE O REN VAI FAZER COM O SEGREDO DO GENTA?'), ['O QUE O REN VAI FAZER', 'COM O SEGREDO DO GENTA?']);
+  assert.deepEqual(splitLine('CURTA?'), ['CURTA?']);
+  assert.equal(parseCtaHook('ok {"cta":"Será que a mãe do Ren sabia de tudo"}'), 'Será que a mãe do Ren sabia de tudo?');
+  assert.equal(parseCtaHook('{"cta":"Oi?"}'), undefined);
+  assert.equal(parseCtaHook('nada'), undefined);
+  const pr = ctaHookPrompt({ part: 1, from: 0, to: 70, scenes: ['s01', 's02', 's03'] }, { part: 2, from: 70, to: 140, scenes: ['s15'] }, scenes, 'JUDITH');
+  assert.ok(pr.includes('s03') && pr.includes('NÃO revele') && pr.includes('Judith') && pr.includes('{"cta"'));
 }
 /* área segura do Reels: 1080x1920 → x 65..929, y 269..1248; a fonte cabe na largura */
 {

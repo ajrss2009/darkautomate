@@ -7,8 +7,9 @@
  *      3) o episódio, que termina na reviravolta;
  *      4) GANCHO DO PRÓXIMO: a prévia (2,5 s) do episódio seguinte com "CONTINUA NO EPISÓDIO N+1" — a mesma prévia
  *         que abre o próximo, então quem viu o fim reconhece o começo;
- *      5) CTA: "Quer ver a reação da <protagonista>? Comenta parte N+1 e segue para não perder" (narrado na voz
- *         dela, texto na tela) — SÓ nos episódios curtos; a compilação 16:9 não leva;
+ *      5) CTA: pergunta LIGADA AO GANCHO do episódio (escrita pelo harness; reserva: "Quer ver a reação da <protagonista>?")
+ *         + "Comenta parte N+1 e segue para não perder" (narrado na voz dela, texto na área segura do Reels) — SÓ nos
+ *         episódios curtos; a compilação 16:9 não leva;
  *  - episódio acima de 180 s é dividido (splitLongParts) logo depois da cena mais intensa perto do meio;
  *  - a compilação 16:9 para o YouTube: os MESMOS clipes (o final.mp4), sem ganchos nem recapitulações entre os
  *    episódios — feita por buildSeries (series-parts.ts).
@@ -194,21 +195,56 @@ export function genderOf(text?: string): 'f' | 'm' | undefined {
 /** "JÚLIA MARIA" → "Júlia Maria". Função pura. */
 export const displayName = (who?: string) => String(who ?? '').trim().toLowerCase().replace(/(^|[\s-])(\p{L})/gu, (_, a: string, b: string) => a + b.toUpperCase());
 
-/** CTA DO FIM DO EPISÓDIO (só nos episódios curtos; a compilação 16:9 não leva): gancho com a protagonista + pede o
- *  comentário "parte N+1" + segue. "say" é a frase narrada; "lines" é o texto na tela (2 linhas). Função pura. */
-export function episodeCta(o: { who?: string; gender?: 'f' | 'm'; next: number; language?: string }): { say: string; lines: [string, string] } {
+/** Texto em até 2 linhas equilibradas (quebra no espaço mais perto do meio) quando passa de max letras. Função pura. */
+export function splitLine(text: string, max = 30): string[] {
+  const t = text.trim().replace(/\s+/g, ' ');
+  if (t.length <= max) return [t];
+  const mid = t.length / 2; let best = -1;
+  for (let i = 0; i < t.length; i++) if (t[i] === ' ' && (best < 0 || Math.abs(i - mid) < Math.abs(best - mid))) best = i;
+  return best < 0 ? [t] : [t.slice(0, best), t.slice(best + 1)];
+}
+
+/** Pede a pergunta do CTA LIGADA AO GANCHO do episódio (as últimas cenas) sem revelar o próximo. Função pura. */
+export function ctaHookPrompt(part: PartCut, next: PartCut | undefined, scenes: SceneLike[], who: string | undefined, language = 'pt-BR'): string {
+  const byId = new Map(scenes.map((s) => [s.id, s]));
+  const row = (id: string) => {
+    const s = byId.get(id); if (!s) return '';
+    const lines = (s.shots ?? []).filter((x) => x.line).map((x) => `${x.speaker ?? '?'}${x.thought ? ' (pensando)' : ''}: "${x.line}"`).join(' ');
+    return `${s.id} ${s.title ?? ''} — ${String(s.visualIntent ?? s.narration ?? '').slice(0, 220)}${lines ? ` | ${lines}` : ''}`;
+  };
+  const end = part.scenes.slice(-4).map(row).filter(Boolean);
+  const nxt = next ? next.scenes.slice(0, 2).map(row).filter(Boolean) : [];
+  const name = who ? displayName(who) : 'a protagonista';
+  return `Fim de um episódio de série vertical (TikTok/Reels). As últimas cenas DESTE episódio (o gancho final):\n${end.join('\n')}\n` +
+    (nxt.length ? `\nComo o próximo episódio começa (só para contexto — NÃO revele):\n${nxt.join('\n')}\n` : '') +
+    `\nEscreva UMA pergunta em ${language}, de 6 a 12 palavras, que faça o público querer ver a continuação, ligada DIRETAMENTE ao gancho final acima ` +
+    `e citando o personagem pelo nome (protagonista: ${name}). Exemplos do formato: "Quer ver a reação da Júlia quando o caixão abrir?", ` +
+    `"O que o Ren vai fazer com o segredo do Genta?". Sem revelar o que acontece depois, sem emoji, sem hashtag e sem pedir comentário (isso vem depois). ` +
+    `Responda SOMENTE com JSON: {"cta":"..."}`;
+}
+export function parseCtaHook(out: string): string | undefined {
+  const m = [...String(out ?? '').matchAll(/"cta"\s*:\s*("(?:[^"\\]|\\.)*")/g)].pop();
+  if (!m) return undefined;
+  try {
+    let q = String(JSON.parse(m[1]!)).trim().replace(/\s+/g, ' ').replace(/[#\u{1F300}-\u{1FAFF}]/gu, '').trim();
+    const n = q.split(' ').length;
+    if (n < 4 || n > 16) return undefined;
+    if (!/[?¿]$/.test(q)) q = q.replace(/[.!…]+$/, '') + '?';
+    return q;
+  } catch { return undefined; }
+}
+
+/** CTA DO FIM DO EPISÓDIO (só nos episódios curtos; a compilação 16:9 não leva): a pergunta LIGADA AO GANCHO (escrita pelo
+ *  harness do projeto; sem ela, a reação da protagonista) + pede o comentário "parte N+1" + segue. "say" é a frase narrada;
+ *  "lines" é o texto na tela (a pergunta em até 2 linhas e o pedido na última). Função pura. */
+export function episodeCta(o: { who?: string; gender?: 'f' | 'm'; next: number; language?: string; hook?: string }): { say: string; lines: string[] } {
   const name = displayName(o.who), lang = String(o.language ?? 'pt').slice(0, 2).toLowerCase();
-  if (lang === 'en') {
-    const q = name ? `Want to see ${name}'s reaction?` : 'Want to see what happens next?';
-    return { say: `${q} Comment "part ${o.next}" and follow so you don't miss it.`, lines: [q.toUpperCase(), `COMMENT "PART ${o.next}" AND FOLLOW`] };
-  }
-  if (lang === 'es') {
-    const q = name ? `¿Quieres ver la reacción de ${name}?` : '¿Quieres ver qué pasa ahora?';
-    return { say: `${q} Comenta "parte ${o.next}" y sígueme para no perdértelo.`, lines: [q.toUpperCase(), `COMENTA "PARTE ${o.next}" Y SIGUE`] };
-  }
+  const out = (q: string, ask: string, askLine: string) => ({ say: `${q} ${ask}`, lines: [...splitLine(q.toUpperCase()), askLine] });
+  const hook = o.hook?.trim();
+  if (lang === 'en') return out(hook || (name ? `Want to see ${name}'s reaction?` : 'Want to see what happens next?'), `Comment "part ${o.next}" and follow so you don't miss it.`, `COMMENT "PART ${o.next}" AND FOLLOW`);
+  if (lang === 'es') return out(hook || (name ? `¿Quieres ver la reacción de ${name}?` : '¿Quieres ver qué pasa ahora?'), `Comenta "parte ${o.next}" y sígueme para no perdértelo.`, `COMENTA "PARTE ${o.next}" Y SIGUE`);
   const art = o.gender === 'f' ? 'da' : o.gender === 'm' ? 'do' : 'de';
-  const q = name ? `Quer ver a reação ${art} ${name}?` : 'Quer ver o que acontece agora?';
-  return { say: `${q} Comenta "parte ${o.next}" e segue para não perder.`, lines: [q.toUpperCase(), `COMENTA "PARTE ${o.next}" E SEGUE`] };
+  return out(hook || (name ? `Quer ver a reação ${art} ${name}?` : 'Quer ver o que acontece agora?'), `Comenta "parte ${o.next}" e segue para não perder.`, `COMENTA "PARTE ${o.next}" E SEGUE`);
 }
 /** ÁREA SEGURA DO REELS (Instagram; serve para TikTok, Kwai, Shorts e Facebook): o topo tem o cabeçalho, a direita a
  *  coluna de botões e a base a legenda do post + botões. Todo texto dos episódios fica dentro desta caixa (frações da tela). */
@@ -230,7 +266,7 @@ export interface EpisodeOpts {
   /** narra a frase com a voz da protagonista; devolve o arquivo de áudio (ou undefined: sem recapitulação) */
   narrate?: (text: string, dest: string) => Promise<string | undefined>;
   /** CTA no fim de cada episódio (protagonista + gênero); false = sem CTA */
-  cta?: { who?: string; gender?: 'f' | 'm' } | false;
+  cta?: { who?: string; gender?: 'f' | 'm'; /** pergunta ligada ao gancho, por episódio (part → pergunta) */ hooks?: Record<number, string> } | false;
 }
 
 /** Episódios verticais: gancho + recapitulação narrada + episódio. */
@@ -319,7 +355,7 @@ export async function buildEpisodes(o: EpisodeOpts): Promise<string[]> {
     let ctaOk = false;
     if (o.cta !== false) {
       try {
-        const c = episodeCta({ who: o.cta?.who, gender: o.cta?.gender, next: p.part + 1, language: o.language });
+        const c = episodeCta({ who: o.cta?.who, gender: o.cta?.gender, next: p.part + 1, language: o.language, hook: o.cta?.hooks?.[p.part] });
         const last = body, frame = path.join(tmp, `e${p.part}-cta.png`);
         await ff.run(o.ffmpeg, ['-y', '-v', 'error', '-sseof', '-0.2', '-i', last, '-frames:v', '1', '-update', '1', frame], o.signal);
         let voice: string | undefined;
@@ -333,11 +369,15 @@ export async function buildEpisodes(o: EpisodeOpts): Promise<string[]> {
         const cs = Math.max(CTA_MIN_SEC, Math.min(CTA_MAX_SEC, vs + 0.6));
         const out = path.join(tmp, `e${p.part}-cta.mp4`);
         /* dentro da área segura do Reels: largura da caixa e as duas linhas no meio dela */
-        const fa = fitFont(c.lines[0], Math.min(W, H) * 0.06, box.width), fb = fitFont(c.lines[1], Math.min(W, H) * 0.068, box.width);
-        const ya = Math.round((box.y0 + box.y1) / 2 - fa * 1.4);
+        const qLines = c.lines.slice(0, -1), askLine = c.lines[c.lines.length - 1]!;
+        const fa = Math.min(...qLines.map((l) => fitFont(l, Math.min(W, H) * 0.062, box.width))), fb = fitFont(askLine, Math.min(W, H) * 0.066, box.width);
+        const blockH = qLines.length * fa * 1.3 + fb * 1.5;
+        const ya = Math.round((box.y0 + box.y1) / 2 - blockH / 2);
+        const qDraw = qLines.map((l, k) => `drawtext=${ff.fontArg()}textfile='${txt(`c${p.part}q${k}.txt`, l)}':expansion=none:fontsize=${fa}:fontcolor=white:borderw=4:bordercolor=black@0.8:x=${box.x}:y=${ya + Math.round(k * fa * 1.3)}`);
+        const yb = ya + Math.round(qLines.length * fa * 1.3 + fb * 0.5);
         const vf = [norm, 'eq=brightness=-0.18:saturation=0.7', 'gblur=sigma=6',
-          `drawtext=${ff.fontArg()}textfile='${txt(`c${p.part}a.txt`, c.lines[0])}':expansion=none:fontsize=${fa}:fontcolor=white:borderw=4:bordercolor=black@0.8:x=${box.x}:y=${ya}`,
-          `drawtext=${ff.fontArg()}textfile='${txt(`c${p.part}b.txt`, c.lines[1])}':expansion=none:fontsize=${fb}:fontcolor=0xF5C518:borderw=4:bordercolor=black@0.8:x=${box.x}:y=${ya + Math.round(fa * 1.8)}`,
+          ...qDraw,
+          `drawtext=${ff.fontArg()}textfile='${txt(`c${p.part}b.txt`, askLine)}':expansion=none:fontsize=${fb}:fontcolor=0xF5C518:borderw=4:bordercolor=black@0.8:x=${box.x}:y=${yb}`,
           'format=yuv420p'].join(',');
         await ff.run(o.ffmpeg, ['-y', '-v', 'error', '-loop', '1', '-framerate', '30', '-t', cs.toFixed(3), '-i', frame,
           ...(voice ? ['-i', voice] : ['-f', 'lavfi', '-t', cs.toFixed(3), '-i', 'anullsrc=r=44100:cl=stereo']),
