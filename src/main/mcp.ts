@@ -82,7 +82,7 @@ export const MCP_TOOLS: McpTool[] = [
       referenceVideo: str('vídeo de referência (remix/clone): caminho do arquivo; o app mede duração, quadros-chave, cortes e paleta'),
       remixMode: str('remix: same (mesma história e falas) | new-lines (mesma história, falas novas) | new-story (nova história, mesma forma)'),
       remixSimilarity: num('remix: semelhança com o original, 0–100 (100 = o mais próximo; 0 = o mais criativo; padrão 85)'),
-      cloneEngine: str('clonar vídeo: h3swap (MiniMax H3 Character Swap, PADRÃO) | viggle (Viggle 2, quadro a quadro, lento) | h3 (MiniMax H3 vídeo-para-vídeo) — escolhe a skill e a rota do clone'),
+      cloneEngine: str('clonar vídeo: h3swap (MiniMax H3 Character Swap, PADRÃO) | viggle (Viggle 2, quadro a quadro, lento) | h3 (MiniMax H3 vídeo-para-vídeo) | guru (Guru Motion Control) | guruh3 (Guru Motion e depois a troca no H3 do Wan2GP) — escolhe a skill e a rota do clone'),
       attachments: arr('arquivos anexados ao projeto: {path, use: scene|reference|character|music, character?, note?} — páginas de HQ e quadros de storyboard usam "scene"', { type: 'object' }),
       libraryItems: arr('itens da biblioteca a criar/atualizar antes de rodar: {name, entity: character|location|prop, look, kind?, sheet? (folha de personagem do usuário), voiceRef? (áudio de voz de referência, opcional), voice? (descrição da voz)}', { type: 'object' }),
     }, ['name', 'idea']),
@@ -105,7 +105,7 @@ export const MCP_TOOLS: McpTool[] = [
   {
     name: 'filmforge_clone_engine',
     description: 'Clonar vídeo: troca o motor do projeto entre Viggle 2 (viggle) e MiniMax H3 vídeo-para-vídeo (h3). Troca a skill e a rota; cenas e anexos ficam.',
-    inputSchema: obj({ projectId: str('id do projeto'), engine: str('viggle | h3 | h3swap') }, ['projectId', 'engine']),
+    inputSchema: obj({ projectId: str('id do projeto'), engine: str('viggle | h3 | h3swap | guru | guruh3') }, ['projectId', 'engine']),
   },
   {
     name: 'filmforge_library_item',
@@ -332,7 +332,7 @@ export function createMcpServer(deps: McpDeps) {
       case 'filmforge_clone_engine': {
         const p = project();
         const e = cloneEng.parseCloneEngine(args.engine);
-        if (!e) throw new Error('engine: viggle | h3 | h3swap');
+        if (!e) throw new Error('engine: viggle | h3 | h3swap | guru | guruh3');
         cloneEng.setCloneEngine(s, p, e);
         ops.saveProjectFile(s, p);
         return `motor do clone: ${cloneEng.CLONE_ENGINES[e].label} — skill ${p.skillId}, rota ${p.routeId}`;

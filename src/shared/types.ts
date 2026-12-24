@@ -84,7 +84,7 @@ export interface ApiBinding { type: 'api'; provider: string; model: string; voic
  * - lyric-words: grava os tempos da letra de cada cena (audio/words.json) para a cena por código;
  * - frame-thumbnail: thumbnail a partir de um quadro real do final.mp4 + texto do SEO.
  */
-export type BuiltinTool = 'kit-film' | 'silence-trim' | 'subtitles' | 'assemble' | 'library-music' | 'whisper' | 'estimate-words' | 'clip-musical' | 'lyric-song' | 'lyric-words' | 'frame-thumbnail' | 'sfx-code' | 'music-code' | 'youtube-upload' | 'social-publish' | 'wan2gp-showrunner' | 'viggle-remake' | 'media-folder' | 'beat-montage' | 'folder-join' | 'library-refs' | 'long-to-shorts' | 'remix-storyboard-frames' | 'guru-motion';
+export type BuiltinTool = 'kit-film' | 'silence-trim' | 'subtitles' | 'assemble' | 'library-music' | 'whisper' | 'estimate-words' | 'clip-musical' | 'lyric-song' | 'lyric-words' | 'frame-thumbnail' | 'sfx-code' | 'music-code' | 'youtube-upload' | 'social-publish' | 'wan2gp-showrunner' | 'viggle-remake' | 'media-folder' | 'beat-montage' | 'folder-join' | 'library-refs' | 'long-to-shorts' | 'remix-storyboard-frames' | 'guru-motion' | 'h3-character-swap';
 /** media-folder: imagem/clipe da pasta ou banco de mídia do usuário (bank = id do banco; vazio = todos, na ordem) */
 export interface BuiltinBinding { type: 'builtin'; tool: BuiltinTool; bank?: string }
 /** Pasta / banco de mídia (Provedores): imagens e clipes do usuário usados como provedor de imagem e de vídeo, sem repetir. */
@@ -714,7 +714,7 @@ export interface Project {
   remixDurationSec?: number;
   remixSimilarity?: number;
   /** Clonar vídeo: motor escolhido no projeto (Viggle 2 = clona quadro a quadro; MiniMax H3 = recria com o vídeo como referência) */
-  cloneEngine?: 'viggle' | 'h3' | 'h3swap' | 'guru';
+  cloneEngine?: 'viggle' | 'h3' | 'h3swap' | 'guru' | 'guruh3';
   /** Log das execuções (mais recente no fim), para consultar depois de reiniciar o app. */
   log?: string[];
   firstFrame?: string;                 // caminho do primeiro frame (jpg)

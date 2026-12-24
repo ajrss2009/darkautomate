@@ -4,6 +4,7 @@ import { castFrameTimes, parseCastPick } from "../main/scene-review";
 import { mergeShots, shotWindows, motionPrompt, swapOnly, motionWindows, motionPayload, motionRatio, motionSubject } from "../main/guru-motion";
 import { CLONE_ENGINES as CE_GURU, parseCloneEngine as pce, cloneEngineOf as ceo } from "../main/clone-engine";
 import { NS_ROUTES as NSR_GURU } from "../main/ns-builtin";
+import { h3SwapLoraFile, h3SwapPrompt, H3_SWAP_LORA_URL } from "../main/executors";
 import * as assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import * as fs from 'node:fs';
@@ -185,5 +186,19 @@ assert.equal(ceo({ routeId: "clonar-video-guru-motion", skillId: "clonar-video-t
   const p = cpG(s, wceG({ name: "t", idea: "troque o gato", videoType: "custom", skillId: "clonar-video-troca", cloneEngine: "guru" } as never) as never);
   assert.equal(p.routeId, "clonar-video-guru-motion");
   assert.deepEqual(p.route!.steps.map((x) => x.id), ["edit", "metadata", "thumbnail"]);
+  // Guru Motion + troca de personagem no H3 (Wan2GP): duas passadas, a 2ª lê o clone do Guru
+  assert.equal(pce("guruh3"), "guruh3"); assert.equal(pce("guru-h3"), "guruh3"); assert.equal(pce("guru"), "guru");
+  const pgh = cpG(s, wceG({ name: "t2", idea: "troque o gato", videoType: "custom", skillId: "clonar-video-troca", cloneEngine: "guruh3" } as never) as never);
+  assert.equal(pgh.routeId, "clonar-video-guru-h3");
+  assert.deepEqual(pgh.route!.steps.map((x) => x.id), ["motion", "edit", "metadata", "thumbnail"]);
+  const mo = pgh.route!.steps[0]!, sw = pgh.route!.steps[1]!;
+  assert.equal(mo.params!["output"], sw.params!["source"]);
+  assert.equal(sw.bindings[0]!.type === "builtin" && sw.bindings[0]!.tool, "h3-character-swap");
+  assert.equal(ceo({ routeId: "clonar-video-guru-h3" } as never), "guruh3");
+  const wr = fs.mkdtempSync(path.join(os.tmpdir(), "wan-")); fs.mkdirSync(path.join(wr, "loras", "minimax_h3"), { recursive: true });
+  assert.equal(h3SwapLoraFile(wr), H3_SWAP_LORA_URL);
+  for (const x of ["h3_character_swap_v1.1.safetensors", "h3_character_swap_v1.5.safetensors", "h3_image_character_swap_v1.safetensors", "viggle_remake_swap_bf16.safetensors"]) fs.writeFileSync(path.join(wr, "loras", "minimax_h3", x), "");
+  assert.equal(h3SwapLoraFile(wr), "h3_character_swap_v1.5.safetensors");
+  assert.ok(h3SwapPrompt("tuxedo cat").includes("<Subject 1> is the tuxedo cat shown in <Picture 1>"));
 }
 main().catch((e) => { console.error(e); process.exit(1); });

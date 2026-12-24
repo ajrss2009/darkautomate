@@ -2285,6 +2285,30 @@ if (!NS_SKILLS.some((s) => s.id === 'quadrinho-episodios')) {
 } as unknown as (typeof NS_ROUTES)[number]);
 }
 
+/* CLONAR VÍDEO em duas passadas: o Motion Control do Guru refaz o movimento com o personagem novo (Kling) e a LoRA de
+   troca de personagem do MiniMax H3 no Wan2GP (h3_character_swap, Ref2VA) refaz o clone em janelas de 8 s com a foto
+   anexada como <Picture 1> — o movimento vem do Kling, a cara do personagem vem do H3. */
+if (!NS_ROUTES.some((r) => r.id === 'clonar-video-guru-h3')) {
+  NS_ROUTES.push({
+    id: 'clonar-video-guru-h3',
+    name: 'Clonar vídeo: Guru Motion Control + troca de personagem no MiniMax H3 (Wan2GP)',
+    description: '1) O vídeo anexado vai ao Motion Control do Guru (Kling Character to Video) com o quadro em que o personagem novo já está no lugar. 2) O clone do Guru é refeito pelo MiniMax H3 Ref2VA com a LoRA de troca de personagem do Wan2GP (h3_character_swap), em janelas de até 8 s, com a foto anexada do personagem como referência. O som é o do original.',
+    videoTypes: ['custom'],
+    steps: [
+      { id: 'motion', kind: 'free', label: 'Motion Control no Guru (movimento do original com o personagem novo)', scope: 'project', dependsOn: [], enabled: true,
+        params: { projectId: 59260, maxSec: 60, frameAt: 'auto', ratio: 'Auto', frameEditors: ['flow', 'wan2gp-qwen-swap'], windowTimeoutMin: 60, output: 'out/guru-motion/clone-guru.mp4' },
+        retry: { max: 2, backoffMs: 30000 }, timeoutSec: 21600, bindings: [{ type: 'builtin', tool: 'guru-motion' }] },
+      { id: 'edit', kind: 'edit', label: 'Troca de personagem no MiniMax H3 (LoRA character swap no Wan2GP, janelas de 8 s)', scope: 'project', dependsOn: ['motion'], enabled: true,
+        params: { source: 'out/guru-motion/clone-guru.mp4', windowSec: 8 },
+        retry: { max: 2, backoffMs: 30000 }, timeoutSec: 21600, bindings: [{ type: 'builtin', tool: 'h3-character-swap' }] },
+      { id: 'metadata', kind: 'metadata', label: 'Título, descrição e tags', scope: 'project', dependsOn: ['edit'], enabled: true, params: {}, retry: { max: 1, backoffMs: 1000 }, timeoutSec: 900, optional: true, onFail: 'skip',
+        bindings: [{ type: 'harness', harness: 'antigravity', model: 'gemini-4-hydrogen-low' }, { type: 'harness', harness: 'auto' }] },
+      { id: 'thumbnail', kind: 'thumbnail', label: 'Thumbnail (quadro do clone)', scope: 'project', dependsOn: ['edit', 'metadata'], enabled: true, params: {}, retry: { max: 1, backoffMs: 1000 }, timeoutSec: 900, optional: true, onFail: 'skip',
+        bindings: [{ type: 'builtin', tool: 'frame-thumbnail' }] },
+    ],
+  } as unknown as (typeof NS_ROUTES)[number]);
+}
+
 /* CLONAR VÍDEO pelo Motion Control do Guru (Kling Character to Video, fila ilimitada, 1 por vez na conta):
    o vídeo anexado dá o movimento; o quadro com o personagem novo (anexado, Flow ou Wan2GP) dá quem aparece e o cenário. */
 if (!NS_ROUTES.some((r) => r.id === 'clonar-video-guru-motion')) {

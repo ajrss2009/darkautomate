@@ -3991,6 +3991,7 @@ const builtinExec = (o: ExecutorOptions): Executor => async (c) => {
   if (tool === 'clip-musical') return clipMusical(c, o);
   if (tool === 'viggle-remake') return viggleRemake(c, o);
   if (tool === 'guru-motion') return guruMotionClone(c, o);
+  if (tool === 'h3-character-swap') return h3SwapRefine(c, o);
   if (tool === 'kit-film') return kitFilm(c);
   const scenes = c.project.scenes;
   const dirOf = (s: Scene) => path.join(c.projectDir, 'scenes', s.id);
@@ -4731,7 +4732,8 @@ async function guruMotionClone(c: ExecContext, o: ExecutorOptions): Promise<Exec
   fs.writeFileSync(list, norm.map((f) => `file '${f.replace(/\\/g, '/').replace(/'/g, "'\\''")}'`).join('\n'));
   const joined = path.join(partsDir, 'emendado.mp4');
   await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-f', 'concat', '-safe', '0', '-i', list, '-c', 'copy', joined], c.signal);
-  const final = primaryFile('edit', c);
+  /* rota Guru + Viggle: o clone do Guru é a BASE da 2ª passada (troca no H3 do Wan2GP), não o final */
+  const final = prm['output'] ? path.join(c.projectDir, String(prm['output'])) : primaryFile('edit', c);
   ensureDir(final);
   /* som: o do vídeo original (o Character to Video não traz o som da referência) */
   await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-i', joined, '-i', src.video, '-map', '0:v:0', '-map', '1:a:0?', '-c:v', 'copy', '-c:a', 'aac', '-shortest', final], c.signal);
@@ -4784,6 +4786,80 @@ async function viggleRemake(c: ExecContext, o: ExecutorOptions): Promise<ExecRes
   if (hasAudio) fs.copyFileSync(pick, final);
   else await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-i', pick, '-i', src.video, '-map', '0:v:0', '-map', '1:a:0?', '-c:v', 'copy', '-c:a', 'aac', '-shortest', final], c.signal);
   c.log(`remake pronto: ${path.basename(final)} (${mode}, ${ch.modelType})`);
+  return { files: [final] };
+}
+
+/**
+ * 2ª passada da rota "Guru Motion + troca no H3": o clone do Guru Motion (movimento e câmera do original, personagem novo
+ * aproximado pelo Kling) vai ao MiniMax H3 Ref2VA do Wan2GP com a LoRA de troca de personagem (h3_character_swap, preset
+ * "BFS Character Swap" do Wan2GP): <Video 1> = guia alinhado (cenário, câmera, pose, movimento), <Picture 1> = a FOTO
+ * anexada do personagem (sem quadro repintado). Janelas de até 8 s; janelas já feitas do mesmo clone são reaproveitadas.
+ */
+export const H3_SWAP_LORA_URL = 'https://huggingface.co/Alissonerdx/Minimax-H3-ComfyUI/resolve/main/loras/minimax_h3_character_swap_v1.1_ref2va_fro.safetensors';
+export function h3SwapLoraFile(wan2gpRoot: string): string {
+  let files: string[] = [];
+  try { files = fs.readdirSync(path.join(wan2gpRoot, 'loras', 'minimax_h3')); } catch { /* sem pasta */ }
+  /* a versão mais nova instalada; sem nenhuma, o Wan2GP baixa a do preset dele (v1.1) */
+  const got = files.filter((x) => /character[_ -]?swap/i.test(x) && !/image/i.test(x) && /\.safetensors$/i.test(x)).sort((x, y) => y.localeCompare(x, undefined, { numeric: true }));
+  return got[0] ?? H3_SWAP_LORA_URL;
+}
+export function h3SwapPrompt(subject: string): string {
+  return `body_swap: subject_definitions: <Subject 1> is the ${subject} shown in <Picture 1>, whose identity, face, head, hair or fur, skin, body shape, proportions and clothing define the character in the target video. The guide video provides the scene and the performance: its background, environment, lighting, camera, framing, body pose, hand and arm movement, head rotation, gaze direction, lip movement and facial expression, frame by frame; only the main subject of the guide video is replaced: its face, hair, body and clothing become <Subject 1>.  summary: [video generation + reference] Replace the guide subject with <Subject 1>, keeping the scene, camera and the complete motion and performance of the guide video.  detailed_description: [Shot 1] <Subject 1> takes the exact place of the guide subject and moves with the same timing, body pose, gestures, head motion, gaze, speech and facial expressions, while keeping the complete identity from <Picture 1>: facial structure, hair or fur, markings, skin, body shape and clothing stay stable in every frame. The background, lighting, colors and camera of the guide video are preserved. Prevent identity drift, clothing changes, texture crawling and flicker.`;
+}
+async function h3SwapRefine(c: ExecContext, o: ExecutorOptions): Promise<ExecResult> {
+  const prm = (c.step.params ?? {}) as Record<string, unknown>;
+  const cfg = c.settings.wan2gp;
+  if (!cfg?.root) throw new Error('Wan2GP não configurado (a troca no H3 roda no Wan2GP: Provedores → Wan2GP)');
+  const source = String(prm['source'] ?? 'out/guru-motion/clone-guru.mp4');
+  const base = path.resolve(c.projectDir, source);
+  if (!fs.existsSync(base) || fs.statSync(base).size < 10_000) throw new Error(`a troca no H3 precisa do clone do Guru Motion (${source}) — rode a etapa do Guru antes`);
+  const inp = viggleInputs(c.project);
+  const ref = inp.refs.map((x) => ({ a: x, f: attachmentPath(c.projectDir, x) })).find((x) => fs.existsSync(x.f));
+  if (!ref) throw new Error('anexe a foto do personagem novo (imagem) — ela é a <Picture 1> da troca no H3');
+  const subject = String(prm['subject'] ?? '').trim() || (ref.a.note && /[a-z]{3,}\s+[a-z]{3,}/i.test(ref.a.note) ? ref.a.note : '') || c.project.idea;
+  const total = await ff.run(c.settings.ffprobe, ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', base], c.signal).then((r) => parseFloat(r.stdout.trim()) || 0);
+  if (total < 1) throw new Error(`clone do Guru sem duração legível: ${source}`);
+  const win = clamp(Number(prm['windowSec'] ?? 8) || 8, 3, 10);
+  const n = Math.max(1, Math.ceil(total / win - 0.05)), len = total / n;
+  const dir = path.join(c.outDir, 'h3-troca');
+  fs.mkdirSync(dir, { recursive: true });
+  const dims = await ff.run(c.settings.ffprobe, ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', base], c.signal).then((r) => r.stdout.trim().split(',').map(Number)).catch(() => [720, 1280]);
+  const W = (dims[0] || 720) & ~1, H = (dims[1] || 1280) & ~1;
+  const size = fitArea(W, H, Number(prm['megapixels'] ?? 0.45) || 0.45, 32);
+  const lora = h3SwapLoraFile(cfg.root);
+  const accel = String(prm['accelLora'] ?? 'MiniMax-H3-Ref2VA-Acc-8Step.safetensors');
+  const client = Wan2gpClient.get(cfg, path.join(o.toolsDir ?? path.resolve(__dirname, '../../tools'), 'wan2gp_bridge.py'));
+  const baseSig = crypto.createHash('sha1').update(`${fs.statSync(base).size}:${fs.statSync(base).mtimeMs}:${ref.f}:${lora}`).digest('hex');
+  c.log(`troca de personagem no MiniMax H3 (Wan2GP, LoRA ${path.basename(lora)}): clone do Guru de ${total.toFixed(1)} s em ${n} janela(s) de ${len.toFixed(1)} s, referência ${path.basename(ref.f)}`);
+  const parts: string[] = [];
+  for (let i = 0; i < n; i++) {
+    const nn = String(i + 1).padStart(2, '0');
+    const part = path.join(dir, `refeito-${nn}.mp4`), sig = part + '.origem';
+    try { if (fs.statSync(part).size > 10_000 && fs.readFileSync(sig, 'utf8') === baseSig) { c.log(`janela ${i + 1}/${n}: reaproveitada`); parts.push(part); continue; } } catch { /* refazer */ }
+    const seg = path.join(dir, `janela-${nn}.mp4`);
+    await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-ss', (i * len).toFixed(3), '-i', base, '-t', len.toFixed(3), '-vf', 'fps=24,format=yuv420p', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18', '-c:a', 'aac', '-b:a', '160k', seg], c.signal);
+    const settings: Record<string, unknown> = { prompt: h3SwapPrompt(subject), video_guide: seg, image_refs: [ref.f], video_prompt_type: 'IVU2',
+      activated_loras: [lora, accel], loras_multipliers: '1.0 1.0', num_inference_steps: 8, guidance_scale: 1, sample_solver: 'euler',
+      video_length: `${Math.max(1, Math.round(len))}s`, resolution: `${size.width}x${size.height}`, seed: parseInt(crypto.createHash('md5').update(c.project.id).digest('hex').slice(0, 8), 16) % 2147483647 };
+    const model = String(prm['model'] ?? 'minimax_h3_ref2va');
+    c.log(`janela ${i + 1}/${n} (${(i * len).toFixed(1)}–${((i + 1) * len).toFixed(1)} s): H3 Ref2VA + troca de personagem no Wan2GP…`);
+    const res = await client.generate(model, settings, c.signal, c.log);
+    if (res.unknownKeys.length && i === 0) c.log(`Wan2GP: chaves desconhecidas para ${model}: ${res.unknownKeys.join(', ')}`);
+    const pick = res.files.find((f) => /\.(mp4|mov|webm|mkv)$/i.test(f) && fs.existsSync(f));
+    if (!pick) throw new Error(`o H3 (troca de personagem) não gerou a janela ${i + 1}: ${res.files.join(', ')}`);
+    await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-i', pick, '-t', len.toFixed(3), '-an', '-vf', `scale=${W}:${H}:force_original_aspect_ratio=decrease,pad=${W}:${H}:(ow-iw)/2:(oh-ih)/2,fps=24,setsar=1,format=yuv420p`, '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18', part], c.signal);
+    fs.writeFileSync(sig, baseSig);
+    parts.push(part);
+  }
+  const list = path.join(dir, 'lista.txt');
+  fs.writeFileSync(list, parts.map((f) => `file '${f.replace(/\\/g, '/').replace(/'/g, "'\\''")}'`).join('\n'));
+  const joined = path.join(dir, 'emendado.mp4');
+  await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-f', 'concat', '-safe', '0', '-i', list, '-c', 'copy', joined], c.signal);
+  const final = primaryFile('edit', c);
+  ensureDir(final);
+  /* som: o do clone do Guru (que já é o som do original) */
+  await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-i', joined, '-i', base, '-map', '0:v:0', '-map', '1:a:0?', '-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k', '-shortest', final], c.signal);
+  c.log(`clone pronto: ${path.basename(final)} (Guru Motion + troca de personagem no H3, ${n} janela(s))`);
   return { files: [final] };
 }
 
