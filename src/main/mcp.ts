@@ -38,6 +38,8 @@ export interface McpDeps {
   progressOf: (id: string) => unknown;
   /** vídeo de referência (remix): copia, mede duração, quadros, cortes e paleta (o mesmo da tela Novo projeto) */
   prepareReferenceVideo?: (projectId: string, videoFile: string) => Promise<void>;
+  /** lote persistente (o mesmo do app): imagens de todos os projetos primeiro, depois os vídeos */
+  runBatch?: (ids: string[], concurrency?: number) => Promise<{ ok: boolean; error?: string }>;
   log?: (line: string) => void;
 }
 
@@ -96,6 +98,11 @@ export const MCP_TOOLS: McpTool[] = [
       sceneIds: arr('executar só estas cenas', { type: 'string' }),
       fresh: bool('refazer sem cache (ex.: depois de trocar voz ou referência); o clipe anterior das cenas escolhidas é substituído'),
     }, ['projectId']),
+  },
+  {
+    name: 'filmforge_batch_run',
+    description: 'Executa vários projetos em LOTE (o mesmo lote do app, que continua depois de reiniciar): primeiro os quadros/imagens de todos os projetos (etapas de quadro), depois os vídeos — a GPU carrega cada modelo uma vez. Assíncrono: acompanhe com filmforge_status.',
+    inputSchema: obj({ projectIds: arr('ids dos projetos, na ordem', { type: 'string' }), concurrency: num('projetos ao mesmo tempo (padrão 1)') }, ['projectIds']),
   },
   {
     name: 'filmforge_project_period',
@@ -321,6 +328,13 @@ export function createMcpServer(deps: McpDeps) {
         const resume = args.resume === true;
         const r = await deps.runProject(id, only, resume, args.fresh === true);
         return text(r.ok ? `execução de ${id} iniciada (acompanhe com filmforge_status)` : `não foi possível executar: ${r.error ?? 'erro'}`, !r.ok);
+      }
+      case 'filmforge_batch_run': {
+        const ids = (Array.isArray(args.projectIds) ? args.projectIds : []).map(String).filter(Boolean);
+        if (!ids.length) throw new Error('projectIds: informe os projetos');
+        if (!deps.runBatch) throw new Error('lote indisponível neste modo');
+        const r = await deps.runBatch(ids, Math.max(1, Math.min(4, Number(args.concurrency) || 1)));
+        return text(r.ok ? `lote de ${ids.length} projeto(s) iniciado: quadros primeiro, depois os vídeos` : `não foi possível iniciar o lote: ${r.error ?? 'erro'}`, !r.ok);
       }
       case 'filmforge_project_period': {
         const p = project();

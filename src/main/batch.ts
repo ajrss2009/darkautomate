@@ -7,7 +7,15 @@ export interface BatchJob { id: string; ok?: boolean; error?: string; tries?: nu
  * Lote gravado em disco: se o computador reiniciar (ou o app fechar) no meio, ao abrir de novo o lote CONTINUA
  * com os projetos que ainda não terminaram bem (cada um retoma do cache, do ponto onde parou).
  */
-export interface BatchState { ids: string[]; done: Record<string, boolean>; concurrency: number; only?: unknown; retries: number; startedAt: string; updatedAt?: string; resumes?: number }
+export interface BatchState { ids: string[]; done: Record<string, boolean>; concurrency: number; only?: unknown; retries: number; startedAt: string; updatedAt?: string; resumes?: number;
+  /** "imagens primeiro": 'frames' = 1ª passada (só as etapas de quadro de todos os projetos), 'all' = o resto */
+  phase?: 'frames' | 'all' }
+
+/** Etapas da passada de quadros: as marcadas com params.batchPhase = 'frames' (a GPU carrega o modelo de imagem uma vez
+ *  para todos os projetos e depois o de vídeo uma vez — sem trocar de modelo a cada projeto). Função pura. */
+export function framePhaseSteps(route: { steps: Array<{ id: string; enabled?: boolean; params?: Record<string, unknown> }> } | undefined): string[] {
+  return (route?.steps ?? []).filter((st) => st.enabled !== false && st.params?.['batchPhase'] === 'frames').map((st) => st.id);
+}
 
 /** Projetos do lote que ainda faltam (não concluídos com sucesso), na ordem original. Função pura. */
 export function batchPending(st: Pick<BatchState, 'ids' | 'done'>): string[] {

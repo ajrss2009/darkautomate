@@ -84,7 +84,7 @@ export interface ApiBinding { type: 'api'; provider: string; model: string; voic
  * - lyric-words: grava os tempos da letra de cada cena (audio/words.json) para a cena por código;
  * - frame-thumbnail: thumbnail a partir de um quadro real do final.mp4 + texto do SEO.
  */
-export type BuiltinTool = 'kit-film' | 'silence-trim' | 'subtitles' | 'assemble' | 'library-music' | 'whisper' | 'estimate-words' | 'clip-musical' | 'lyric-song' | 'lyric-words' | 'frame-thumbnail' | 'sfx-code' | 'music-code' | 'youtube-upload' | 'social-publish' | 'wan2gp-showrunner' | 'viggle-remake' | 'media-folder' | 'beat-montage' | 'folder-join' | 'library-refs' | 'long-to-shorts' | 'remix-storyboard-frames' | 'guru-motion' | 'h3-character-swap';
+export type BuiltinTool = 'kit-film' | 'silence-trim' | 'subtitles' | 'assemble' | 'library-music' | 'whisper' | 'estimate-words' | 'clip-musical' | 'lyric-song' | 'lyric-words' | 'frame-thumbnail' | 'sfx-code' | 'music-code' | 'youtube-upload' | 'social-publish' | 'wan2gp-showrunner' | 'viggle-remake' | 'media-folder' | 'beat-montage' | 'folder-join' | 'library-refs' | 'long-to-shorts' | 'remix-storyboard-frames' | 'guru-motion' | 'h3-character-swap' | 'guru-motion-frames';
 /** media-folder: imagem/clipe da pasta ou banco de mídia do usuário (bank = id do banco; vazio = todos, na ordem) */
 export interface BuiltinBinding { type: 'builtin'; tool: BuiltinTool; bank?: string }
 /** Pasta / banco de mídia (Provedores): imagens e clipes do usuário usados como provedor de imagem e de vídeo, sem repetir. */
@@ -601,6 +601,8 @@ export interface Project {
   sceneConcurrency?: number;           // cenas processadas ao mesmo tempo (pipeline por cena)
   /** narração + transcrição de todas as cenas antes dos clipes (ausente = padrão das Configurações, ligado) */
   audioFirst?: boolean;
+  /** imagens (quadros) de todas as cenas antes dos vídeos — a GPU não alterna modelos a cada cena. Padrão: ligado */
+  imagesFirst?: boolean;
   /** duração média desejada de cada cena no plano de cenas (s); vence o padrão da skill/rota */
   sceneSec?: number;
   /** bypass de executor: força um harness/modelo nas etapas de IA deste projeto, sem mexer na rota (liga/desliga) */
@@ -798,6 +800,8 @@ export interface Settings {
   stepAttempts?: number;
   /** Lote: quantas vezes refazer, no fim da fila, os projetos que falharam (retomando do cache; padrão 1). */
   batchRetries?: number;
+  /** lote: quadros de todos os projetos antes dos vídeos (rotas com etapa de quadros separada). Padrão: ligado */
+  batchFramesFirst?: boolean;
   comfyServers: ComfyServer[];
   /** MiniMax H3 a partir do quadro do storyboard no ComfyUI: pih3 (padrão), taomate, ultraframe (DWD UltraFrame 1080p), pi, lightx2v. A etapa (storyboardEngine) vence. */
   comfyH3Engine?: 'pih3' | 'taomate' | 'ultraframe' | 'pi' | 'lightx2v';
@@ -819,6 +823,8 @@ export interface Settings {
     maxProductionMin?: number;
     /** narrar todas as cenas antes dos clipes (ausente = ligado) */
     audioFirst?: boolean;
+    /** imagens (quadros) de todas as cenas antes dos vídeos — a GPU não alterna modelos a cada cena. Padrão: ligado */
+    imagesFirst?: boolean;
     /** legendas no Novo projeto (ausente = 'off') */
     subtitles?: 'off' | 'srt' | 'burn';
   };

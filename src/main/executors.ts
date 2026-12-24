@@ -3991,6 +3991,7 @@ const builtinExec = (o: ExecutorOptions): Executor => async (c) => {
   if (tool === 'clip-musical') return clipMusical(c, o);
   if (tool === 'viggle-remake') return viggleRemake(c, o);
   if (tool === 'guru-motion') return guruMotionClone(c, o);
+  if (tool === 'guru-motion-frames') return guruMotionClone(c, o, true);
   if (tool === 'h3-character-swap') return h3SwapRefine(c, o);
   if (tool === 'kit-film') return kitFilm(c);
   const scenes = c.project.scenes;
@@ -4597,7 +4598,7 @@ async function cloneEditedFrame(c: ExecContext, o: ExecutorOptions, frame: strin
   /* nova tentativa da mesma execução (login refeito, conta ocupada): o quadro feito há pouco serve — antes ia outro pedido ao Flow */
   const made = path.join(c.outDir, destName);
   const srcSig = crypto.createHash('sha1').update(fs.readFileSync(frame)).digest('hex'), sigFile = made + '.origem';
-  try { if (Date.now() - fs.statSync(made).mtimeMs < 24 * 3600_000 && fs.statSync(made).size > 2000 && fs.readFileSync(sigFile, 'utf8') === srcSig) { c.log(`quadro com o personagem novo reaproveitado (${destName})`); return made; } } catch { /* ainda não existe */ }
+  try { if (Date.now() - fs.statSync(made).mtimeMs < 14 * 24 * 3600_000 && fs.statSync(made).size > 2000 && fs.readFileSync(sigFile, 'utf8') === srcSig) { c.log(`quadro com o personagem novo reaproveitado (${destName})`); return made; } } catch { /* ainda não existe */ }
   const refFiles = inp.refs.map((x) => attachmentPath(c.projectDir, x)).filter((x) => fs.existsSync(x));
   for (const ed of editors) {
     try {
@@ -4655,7 +4656,8 @@ async function cloneEditedFrame(c: ExecContext, o: ExecutorOptions, frame: strin
 
 /** CLONE pelo Motion Control do Guru (Kling Character to Video, fila ilimitada): o vídeo original dá o movimento, o quadro com o
  *  personagem novo dá quem aparece e o cenário. Vídeo longo vai em trechos de 10 s (1 por vez na conta) e é emendado; o som é o do original. */
-async function guruMotionClone(c: ExecContext, o: ExecutorOptions): Promise<ExecResult> {
+/** framesOnly: só os quadros com o personagem novo (etapa "frames", 1ª passada do lote) — o Motion Control fica para a etapa seguinte */
+async function guruMotionClone(c: ExecContext, o: ExecutorOptions, framesOnly = false): Promise<ExecResult> {
   const prm = (c.step.params ?? {}) as Record<string, unknown>;
   const inp = viggleInputs(c.project);
   if (!inp.video) throw new Error('anexe o vídeo que será clonado (anexo de vídeo no projeto)');
@@ -4665,8 +4667,8 @@ async function guruMotionClone(c: ExecContext, o: ExecutorOptions): Promise<Exec
   const src = await prepareViggleSource(c.settings.ffmpeg, c.settings.ffprobe, attachmentPath(c.projectDir, inp.video), c.outDir, maxSec, manualAt > 0 ? manualAt : 0, c.signal);
   if (src.seconds < 2.6) throw new Error(`o vídeo tem ${src.seconds.toFixed(1)} s — o Motion Control pede pelo menos 3 s`);
   const noCaptions = prm['removeCaptions'] !== false;
-  /* padrão sem GPU local: o quadro no Flow; o Wan2GP fica de reserva */
-  const editors = Array.isArray(prm['frameEditors']) ? (prm['frameEditors'] as string[]) : ['flow', 'wan2gp-qwen-swap'];
+  /* padrão: o quadro no Qwen Image Swap do Wan2GP (o Flow falhava ou devolvia a própria imagem); o Flow fica de reserva */
+  const editors = Array.isArray(prm['frameEditors']) ? (prm['frameEditors'] as string[]) : ['wan2gp-qwen-swap', 'flow'];
   /* PLANOS: o Character to Video anima UMA imagem no trecho inteiro — num corte para close ele não sabe de quem é o close
      (gatos na cozinha v2: o close do gato trocado saiu com o gato mascarado). Cada plano vira seus trechos, com o quadro
      do próprio plano; quadro de referência = o momento do plano em que TODOS os personagens aparecem (o revisor escolhe
@@ -4703,6 +4705,7 @@ async function guruMotionClone(c: ExecContext, o: ExecutorOptions): Promise<Exec
     images.push(await cloneEditedFrame(c, o, frame, inpI, mode, noCaptions, editors, shots.length > 1 ? `guru-motion-frame-${nn}.png` : 'guru-motion-frame.png'));
     prompts.push(String(prm['prompt'] ?? '').trim() || motionPrompt(c.project.idea, picks[i]?.characters ?? []));
   }
+  if (framesOnly) { c.log(`quadros prontos: ${images.length} (${images.map((f) => path.basename(f)).join(', ')}) — o Motion Control vem na etapa seguinte`); return { files: images }; }
   const image = images[0]!;
   /* vídeo de envio: 720p no lado menor, leve (o Guru aceita até 120 MB) */
   const up = path.join(c.outDir, 'guru-motion-source.mp4');

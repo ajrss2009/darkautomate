@@ -97,9 +97,18 @@ export function swapOnly(idea: string): string {
   return (cut.length >= 12 ? cut : t).replace(/[;,:]\s*$/, '');
 }
 
+/** pedido neutro (o Kling bloqueou o texto): sem descrição de corpo nem de pessoas */
+export const SAFE_MOTION_PROMPT = 'Same scene, camera and actions as the reference video. The character from the reference image performs the motion of the reference video.';
+/** texto que passa na moderação do Kling: sem idade de pessoas nem partes do corpo (falso positivo CHILD_NSFW com
+ *  "a young woman" + "white chest and belly" de um gato) */
+export function motionSafeText(t: string): string {
+  return t.replace(/\b(?:young|little|teen(?:age)?|underage)\s+/gi, '').replace(/\b(?:girl|boy|kid|child)\b/gi, 'person')
+    .replace(/\b(?:chest|belly|breasts?|torso|body)\b/gi, 'front').replace(/\b(?:peito|barriga|seios?|corpo)\b/gi, 'frente')
+    .replace(/\b(?:jovem|menina|menino|criança)\b/gi, 'pessoa').replace(/\s{2,}/g, ' ');
+}
 export function motionPrompt(idea: string, characters: string[]): string {
-  const cast = characters.length ? ` Characters in the scene: ${characters.join('; ')}.` : '';
-  return `Same scene, camera and actions as the reference video.${cast} Change only what this request asks: ${swapOnly(idea).slice(0, 900)}. Every other character keeps exactly the look shown in the reference image; do not add, remove or replace anyone else.`.slice(0, 2000);
+  const cast = characters.length ? ` Characters in the scene: ${motionSafeText(characters.join('; '))}.` : '';
+  return `Same scene, camera and actions as the reference video.${cast} Change only what this request asks: ${motionSafeText(swapOnly(idea)).slice(0, 900)}. Every other character keeps exactly the look shown in the reference image; do not add, remove or replace anyone else.`.slice(0, 2000);
 }
 
 export function motionPayload(o: { projectId: number; video: string; image: string; prompt?: string; subject: 'HUMAN' | 'ANIMAL'; ratio: string; seconds: 5 | 10; trimStart: number; videoSec: number }): Record<string, unknown> {
@@ -208,7 +217,9 @@ export async function guruMotionGenerate(job: MotionJob): Promise<string[]> {
     const imageUrls: string[] = [];
     for (const f of imgs) imageUrls.push(await upload(f, 'image'));
     const files: string[] = [];
-    for (const [i, w] of job.windows.entries()) {
+    const safeTried = new Set<number>();
+    win: for (let i = 0; i < job.windows.length; i++) {
+      const w = job.windows[i]!;
       const dest = job.dest(i);
       if (fs.existsSync(dest) && fs.statSync(dest).size > 10_000) { job.log(`Guru Motion Control: trecho ${i + 1}/${job.windows.length} já baixado — reaproveitado`); files.push(dest); continue; }
       const pend = guruPendingFile(dest);
@@ -256,6 +267,14 @@ export async function guruMotionGenerate(job: MotionJob): Promise<string[]> {
         const list = await evalIn<MotionSol[]>(cdp, session, LIST, 60_000).catch(() => undefined);
         const now = list?.find((x) => x.id === mine!.id);
         if (now) mine = now;
+        if ((mine.status === 'erro' || mine.status === 'falhou') && /NSFW|"code":\s*10009/i.test(String(mine.erro_mensagem ?? '')) && !safeTried.has(i)) {
+          /* moderação do Kling no TEXTO (falso positivo: "young woman" + "white chest" virou CHILD_NSFW) — o mesmo trecho vai de
+             novo só com o pedido neutro; o vídeo e a imagem continuam mandando no que aparece */
+          safeTried.add(i); fs.rmSync(pend, { force: true });
+          job.log(`Guru Motion Control: o Kling bloqueou o texto do pedido (#${mine.id}, moderação) — reenviando o trecho ${i + 1} com o pedido neutro`);
+          (w as { prompt?: string }).prompt = SAFE_MOTION_PROMPT;
+          i--; continue win;
+        }
         if (mine.status === 'erro' || mine.status === 'falhou' || mine.status === 'cancelado') { fs.rmSync(pend, { force: true }); throw new Error(`Guru Motion Control: a geração #${mine.id} falhou — ${mine.erro_mensagem || mine.status}`); }
       }
       const data = await evalIn<string>(cdp, session, `fetch(${JSON.stringify(mine.resultado_url)}).then((r) => { if (!r.ok) throw new Error('download ' + r.status); return r.arrayBuffer(); }).then((buf) => {

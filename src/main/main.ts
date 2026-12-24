@@ -119,7 +119,7 @@ import { voicePreview, type VoicePreviewInput } from './voice-preview';
 import { languageName } from './prompts';
 import { SERIES_FORMULAS, episodeName, formulaById, nextEpisodeSeries, nextHookOf } from './microdrama-series';
 import { NEXT_PART_KEEP, nextPartAssets, nextPartIdea, nextPartName, partNumber, splitNextPartFiles } from '../shared/next-part';
-import { BatchRunner, batchPending, readBatchState, writeBatchState, type BatchJob, type BatchState } from './batch';
+import { BatchRunner, batchPending, framePhaseSteps, readBatchState, writeBatchState, type BatchJob, type BatchState } from './batch';
 import { prepareReferences } from './references';
 import { importClaudeSkill, type SkillImportInput } from './skill-import';
 import { adaptPlugin, removeAdaptation } from './plugin-adapt';
@@ -828,6 +828,11 @@ function mcpDeps() {
     renderFinal: (id: string) => { const p = ops.readProject(settings, id); return startRun(id, { stepIds: finalizeSteps(p, [], true) }, true); },
     running: () => [...running.keys()],
     progressOf: (id: string) => progressByProject.get(id) ?? null,
+    runBatch: async (ids: string[], concurrency = 1) => {
+      if (batch) return { ok: false, error: 'já existe um lote em andamento' };
+      void runBatchPersisted(ids, concurrency).catch((e) => console.error('[lote] ' + (e as Error).message));
+      return { ok: true };
+    },
     prepareReferenceVideo: async (id: string, videoFile: string) => {
       const p = ops.readProject(settings, id);
       await prepareReferences(settings, p, projectDirOf(settings, id), { videoFile }, toolsDir(), AbortSignal.timeout(20 * 60_000));
@@ -1107,6 +1112,25 @@ const batchStateFile = () => path.join(app.getPath('userData'), 'batch-state.jso
 async function runBatchPersisted(ids: string[], concurrency = 1, only?: Only, resumed?: BatchState): Promise<BatchJob[]> {
   if (batch) throw new Error('já existe um lote em andamento');
   const st: BatchState = resumed ?? { ids: [...ids], done: {}, concurrency, only, retries: Math.max(0, Math.min(3, settings.batchRetries ?? 1)), startedAt: new Date().toISOString() };
+  /* IMAGENS PRIMEIRO: com rotas que separam os quadros (params.batchPhase = 'frames'), a 1ª passada faz só os quadros de
+     TODOS os projetos e a 2ª os vídeos — o modelo de imagem (Qwen no Wan2GP) e o de vídeo (H3) carregam uma vez cada */
+  const frameSteps = (id: string): string[] => { try { return framePhaseSteps(ops.readProject(settings, id).route); } catch { return []; } };
+  if (!st.only && settings.batchFramesFirst !== false && (st.phase ?? 'frames') === 'frames') {
+    const withFrames = st.ids.filter((id) => frameSteps(id).length);
+    if (withFrames.length) {
+      st.phase = 'frames';
+      writeBatchState(batchStateFile(), st);
+      send({ t: 'log', line: `▶ lote: 1ª passada — quadros de ${withFrames.length} projeto(s); os vídeos vêm depois` } as EngineEvent);
+      const r1 = new BatchRunner((id) => startRun(id, { stepIds: frameSteps(id) }), (e) => send(e), (id) => running.get(id)?.abort(),
+        (job) => { st.done[job.id] = !!job.ok; writeBatchState(batchStateFile(), st); });
+      batch = r1;
+      try { await r1.run(withFrames.filter((id) => st.done[id] !== true), concurrency, st.retries); } finally { batch = null; }
+      if (r1.isCancelled) { writeBatchState(batchStateFile(), undefined); return []; }
+      send({ t: 'log', line: '▶ lote: 2ª passada — vídeos' } as EngineEvent);
+    }
+    st.phase = 'all'; st.done = {};
+    resumed = undefined;
+  }
   writeBatchState(batchStateFile(), st);
   const runner = new BatchRunner((id) => startRun(id, only), (e) => send(e), (id) => running.get(id)?.abort(),
     (job) => { st.done[job.id] = !!job.ok; writeBatchState(batchStateFile(), st); });

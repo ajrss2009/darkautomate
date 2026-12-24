@@ -145,6 +145,18 @@ export function splitAudio(block: RouteStep[]): { audio: RouteStep[]; rest: Rout
   return { audio, rest: block.filter((st) => !ids.has(st.id)) };
 }
 
+/** IMAGENS PRIMEIRO: as etapas de imagem (quadros) de TODAS as cenas antes dos vídeos — a GPU local carrega o modelo de
+ *  imagem uma vez e depois o de vídeo, em vez de alternar os dois a cada cena (VRAM). Mesma regra do "narrar primeiro". */
+export function splitImages(block: RouteStep[]): { images: RouteStep[]; rest: RouteStep[] } {
+  const ids = new Set<string>();
+  const images: RouteStep[] = [];
+  for (const st of block) {
+    const inBlock = st.dependsOn.filter((d) => block.some((b) => b.id === d));
+    if (st.kind === 'image' && inBlock.every((d) => ids.has(d))) { images.push(st); ids.add(st.id); }
+  }
+  return { images, rest: block.filter((st) => !ids.has(st.id)) };
+}
+
 /**
  * Falha que não muda tentando de novo no MESMO executor: timeout de harness/API (o agente travou ou é lento demais),
  * modelo inexistente na conta e chave de API ausente. GPU local (ComfyUI/Wan2GP) continua com novas tentativas
@@ -519,6 +531,8 @@ export async function runRoute(opts: RunOptions): Promise<{ ok: boolean; error?:
   const concScenes = Math.max(0, Math.min(8, Math.round(project.sceneConcurrency ?? deps.settings.defaults?.sceneConcurrency ?? 0)));
   /* narrar todas as cenas antes dos clipes: do projeto ou o padrão das configurações (ligado) */
   const audioFirst = project.audioFirst ?? deps.settings.defaults?.audioFirst ?? true;
+  /* imagens de todas as cenas antes dos vídeos (VRAM): do projeto ou o padrão das configurações (ligado) */
+  const imagesFirst = project.imagesFirst ?? deps.settings.defaults?.imagesFirst ?? true;
 
   try {
     const ordered = orderSteps(route.steps);
@@ -540,12 +554,19 @@ export async function runRoute(opts: RunOptions): Promise<{ ok: boolean; error?:
         }
         /* narrar primeiro: narração + transcrição de TODAS as cenas (em paralelo), depois os clipes.
            Áudio é rápido, a duração total aparece logo e a GPU local não alterna entre modelo de voz e de vídeo a cada cena. */
-        const { audio, rest } = audioFirst ? splitAudio(block) : { audio: [], rest: block };
-        if (audio.length && rest.length) {
-          emit({ t: 'log', line: `narrar primeiro: ${audio.map((b) => b.id).join(' + ')} de todas as cenas, depois ${rest.map((b) => b.id).join(' → ')}` });
+        const sa = audioFirst ? splitAudio(block) : { audio: [], rest: block };
+        const audio = sa.audio.length && sa.rest.length ? sa.audio : [];
+        const afterAudio = audio.length ? sa.rest : block;
+        if (audio.length) {
+          emit({ t: 'log', line: `narrar primeiro: ${audio.map((b) => b.id).join(' + ')} de todas as cenas, depois ${afterAudio.map((b) => b.id).join(' → ')}` });
           await runScenePipeline(audio, concScenes);
+        }
+        const { images, rest } = imagesFirst ? splitImages(afterAudio) : { images: [], rest: afterAudio };
+        if (images.length && rest.length) {
+          emit({ t: 'log', line: `imagens primeiro: ${images.map((b) => b.id).join(' + ')} de todas as cenas, depois ${rest.map((b) => b.id).join(' → ')} (a GPU não alterna os modelos a cada cena)` });
+          await runScenePipeline(images, concScenes);
           await runScenePipeline(rest, concScenes);
-        } else await runScenePipeline(block, concScenes);
+        } else if (afterAudio.length) await runScenePipeline(afterAudio, concScenes);
       } else if (step.scope === 'project') {
         emit({ t: 'step.queued', stepId: step.id });
         const r = await runUnit(step, undefined);

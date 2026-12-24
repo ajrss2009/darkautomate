@@ -4,6 +4,9 @@ import { castFrameTimes, parseCastPick } from "../main/scene-review";
 import { mergeShots, shotWindows, motionPrompt, swapOnly, motionWindows, motionPayload, motionRatio, motionSubject } from "../main/guru-motion";
 import { CLONE_ENGINES as CE_GURU, parseCloneEngine as pce, cloneEngineOf as ceo } from "../main/clone-engine";
 import { NS_ROUTES as NSR_GURU } from "../main/ns-builtin";
+import { framePhaseSteps } from "../main/batch";
+import { splitImages } from "../main/engine";
+import { motionSafeText } from "../main/guru-motion";
 import { h3SwapLoraFile, h3SwapPrompt, H3_SWAP_LORA_URL, h3SwapAccelLora, H3_SWAP_ACCEL_URL } from "../main/executors";
 import * as assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -151,7 +154,7 @@ assert.equal(pce("guru"), "guru"); assert.equal(pce("motion-control"), "guru");
 assert.equal(CE_GURU.guru.routeId, "clonar-video-guru-motion");
 assert.equal(ceo({ routeId: "clonar-video-guru-motion", skillId: "clonar-video-troca" } as never), "guru");
 { const r = NSR_GURU.find((x) => x.id === "clonar-video-guru-motion") as unknown as { steps: Array<{ id: string; bindings: Array<{ tool?: string }> }> };
-  assert.ok(r && r.steps[0]!.bindings[0]!.tool === "guru-motion"); }
+  assert.ok(r && r.steps[0]!.bindings[0]!.tool === "guru-motion-frames" && r.steps[1]!.bindings[0]!.tool === "guru-motion"); }
 /* quadro do elenco: candidatos espalhados no vídeo, resposta do revisor validada, prompt mantém os outros personagens */
 {
   const ts = castFrameTimes(13.04); assert.equal(ts.length, 12); assert.ok(ts[0]! > 0 && ts[11]! < 13.04 - 0.2);
@@ -185,13 +188,19 @@ assert.equal(ceo({ routeId: "clonar-video-guru-motion", skillId: "clonar-video-t
   const s = dsG(fs.mkdtempSync(path.join(os.tmpdir(), "ff-gm-")));
   const p = cpG(s, wceG({ name: "t", idea: "troque o gato", videoType: "custom", skillId: "clonar-video-troca", cloneEngine: "guru" } as never) as never);
   assert.equal(p.routeId, "clonar-video-guru-motion");
-  assert.deepEqual(p.route!.steps.map((x) => x.id), ["edit", "metadata", "thumbnail"]);
+  assert.deepEqual(p.route!.steps.map((x) => x.id), ["frames", "edit", "metadata", "thumbnail"]);
   // Guru Motion + troca de personagem no H3 (Wan2GP): duas passadas, a 2ª lê o clone do Guru
   assert.equal(pce("guruh3"), "guruh3"); assert.equal(pce("guru-h3"), "guruh3"); assert.equal(pce("guru"), "guru");
   const pgh = cpG(s, wceG({ name: "t2", idea: "troque o gato", videoType: "custom", skillId: "clonar-video-troca", cloneEngine: "guruh3" } as never) as never);
   assert.equal(pgh.routeId, "clonar-video-guru-h3");
-  assert.deepEqual(pgh.route!.steps.map((x) => x.id), ["motion", "edit", "metadata", "thumbnail"]);
-  const mo = pgh.route!.steps[0]!, sw = pgh.route!.steps[1]!;
+  assert.deepEqual(pgh.route!.steps.map((x) => x.id), ["frames", "motion", "edit", "metadata", "thumbnail"]);
+  const mo = pgh.route!.steps[1]!, sw = pgh.route!.steps[2]!;
+  assert.deepEqual(framePhaseSteps(pgh.route), ["frames"]);
+  { const st = (id: string, kind: string, dependsOn: string[] = []) => ({ id, kind, dependsOn }) as never;
+    const sp = splitImages([st("image", "image"), st("video", "video", ["image"]), st("review", "review", ["video"])]);
+    assert.deepEqual(sp.images.map((x: { id: string }) => x.id), ["image"]); assert.deepEqual(sp.rest.map((x: { id: string }) => x.id), ["video", "review"]); }
+  assert.equal((mo.params!["frameEditors"] as string[])[0], "wan2gp-qwen-swap");
+  assert.equal(motionSafeText("a young woman; a cat with white chest and belly"), "a woman; a cat with white front and front");
   assert.equal(mo.params!["output"], sw.params!["source"]);
   assert.equal(sw.bindings[0]!.type === "builtin" && sw.bindings[0]!.tool, "h3-character-swap");
   assert.equal(ceo({ routeId: "clonar-video-guru-h3" } as never), "guruh3");
