@@ -472,6 +472,14 @@ export async function snapgenImage(p: ProviderConfig, model: string, prompt: str
 }
 
 /** Endpoint/campos de cada família de vídeo do Snapgen (o site usa endpoints separados). */
+/** Nome do modelo que a API do Snapgen aceita: projetos antigos/skills gravaram apelidos ("minimax-h3_standard", "muse-2",
+    "muse", "muse-video-2") que a API recusa com HTTP 400 INVALID_MODEL ("Model must be muse-ai-video"). */
+export function snapgenApiModel(model: string): string {
+  if (/^minimax-h3/i.test(model)) return 'minimax-h3';
+  if (/^muse/i.test(model)) return 'muse-ai-video';
+  return model;
+}
+
 function snapgenVideoSpec(model: string): {
   path: string;
   aspectField: 'aspect_ratio' | 'orientation';
@@ -511,7 +519,7 @@ export async function snapgenVideo(p: ProviderConfig, model: string, prompt: str
   const form = new FormData();
   form.append('prompt', prompt);
   /* MiniMax H3: a API só aceita "minimax-h3" ("minimax-h3_standard" das rotas → HTTP 400 INVALID_MODEL) */
-  form.append('model', /^minimax-h3/i.test(model) ? 'minimax-h3' : model);
+  form.append('model', snapgenApiModel(model));
   form.append('duration', String(duration));
   form.append(spec.aspectField, aspect);
   form.append('resolution', o.resolution ?? '720p');

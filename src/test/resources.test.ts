@@ -244,6 +244,9 @@ async function main() {
   const sk = { id: 'k', name: 'k', builtin: false, global: 'Slideshow sem música com imagens do Google Flow.', steps: { code_scene: 'x' }, routeId: 'x', appearance: 'slideshow' } as unknown as Skill;
   const sm = auditSkill(sk, bad).map((x) => x.msg).join(' | ');
   assert.match(sm, /SEM música/); assert.match(sm, /etapa "code_scene", que a rota/);
+  for (const m of ['muse-2', 'muse', 'Muse-Video-2', 'muse-ai-video']) assert.equal(prov.snapgenApiModel(m), 'muse-ai-video');
+  assert.equal(prov.snapgenApiModel('minimax-h3_standard'), 'minimax-h3');
+  assert.equal(prov.snapgenApiModel('veo-3.1-fast'), 'veo-3.1-fast');
   console.log('resources tests: OK');
 }
 main().catch((e) => { console.error(e); process.exit(1); });
