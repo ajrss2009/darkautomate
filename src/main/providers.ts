@@ -496,7 +496,7 @@ export function snapgenVideoSpec(model: string): {
   if (/^flux/.test(m)) return { path: '/video-gen/flux', aspectField: 'aspect_ratio', imageField: 'ref_images', duration: fiveOrTen };
   if (/^vela/.test(m)) return { path: '/video-gen/vela', aspectField: 'orientation', imageField: 'files', duration: fiveOrTen };
   /* Muse 2 é OUTRO modelo (endpoint próprio, 3–30 s em segundos inteiros, cobra por bloco de 5 s, 720p fixo):
-     1 imagem = 1º quadro; 2+ imagens = referências (elenco). Não confundir com o muse-ai-video (sempre 10 s). */
+     imagens vão sempre como referências (image_mode=ingredient), mesmo uma só. Não confundir com o muse-ai-video (sempre 10 s). */
   if (/^muse-(video-)?2$/.test(m)) return { path: '/video-gen/muse-2', aspectField: 'orientation', imageField: 'files', noResolution: true, duration: (s) => Math.min(30, Math.max(3, Math.round(s))) };
   if (/^(meta-ai|muse)/.test(m)) return { path: '/video-gen/meta', aspectField: 'orientation', imageField: 'image', duration: () => 10 };
   return {
@@ -534,6 +534,8 @@ export async function snapgenVideo(p: ProviderConfig, model: string, prompt: str
     for (const img of imgs) snapAppendFile(form, spec.imageField, img);
     if (imgs.length > 1) o.log?.(`Snapgen ${model}: ${imgs.length} imagens de referência enviadas (máx. 10)`);
     if (spec.imageField === 'ref_images') form.append('mode_image', 'frame');
+    /* Muse 2: imagens sempre como REFERÊNCIA (elenco/estilo/cenário), até uma só — sem isso a API prende 1 imagem como 1º quadro */
+    if (spec.path === '/video-gen/muse-2' && imgs.length) form.append('image_mode', 'ingredient');
   }
 
   const created = (await (await ok(await fetch(snapUrl(p, spec.path), {
