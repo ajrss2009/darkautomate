@@ -3915,6 +3915,8 @@ app.whenReady().then(async () => {
   if (httpArg) {
     headless = true;
     void openDbHeadless();
+    /* o MCP também executa projetos: sem os protocolos, o thumbnail e as páginas falhavam com ERR_FAILED (-2) */
+    registerProtocols();
     const eq =httpArg.includes('=') ? httpArg.split('=')[1] : '';
     const next = process.argv[process.argv.indexOf(httpArg) + 1];
     const port = Math.max(0, Math.min(65535, Math.round(Number(eq || (next && /^\d+$/.test(next) ? next : process.env.FILMFORGE_MCP_PORT || 3333)) || 3333)));
@@ -3930,6 +3932,8 @@ app.whenReady().then(async () => {
   if (process.argv.includes('--mcp') || process.argv.includes('--mcp-server')) {
     headless = true;
     void openDbHeadless();
+    /* o MCP também executa projetos: sem os protocolos, o thumbnail e as páginas falhavam com ERR_FAILED (-2) */
+    registerProtocols();
     runMcpStdio(mcpDeps());
     return;
   }
