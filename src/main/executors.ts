@@ -4820,7 +4820,10 @@ export function h3SwapAligned(lora: string): boolean { return /v1[._]1|aligned|b
 /** pedido da v1.5 (o mesmo do workflow do ComfyUI): quem sai em <Video 1>, quem entra em <Picture 1> */
 export function h3SwapPromptV15(target: string, subject: string): string {
   return [`Replace ${target ? `the one in <Video 1> who is ${target}` : 'the main character in <Video 1>'} with the character in <Picture 1>: ${subject}.`,
-    "Keep the reference character's face, head, fur or hair, markings and clothing in every frame.",
+    /* do <Picture 1> vem SÓ a identidade (cara, pelagem, manchas); a ROUPA e os acessórios são os de <Video 1> — com "clothing"
+       o gato frajola perdeu o roupão rosa do original (roupão-rosa, 24/12) */
+    "Take only the identity from <Picture 1>: face, head, fur or hair colour and markings, in every frame.",
+    'Keep every outfit, costume, accessory and prop the replaced character wears or holds in <Video 1> (robe, glasses, bandana, clothes), exactly as in <Video 1>.',
     "Follow the source performance's pose, gaze, facial expression and movement at every moment, and the camera, cuts and timing of <Video 1>.",
     'Every shot, cut and camera framing comes from <Video 1>, from its first frame to its last.',
     'Only this one character changes: every other person or animal in <Video 1> keeps their own look and actions.',
@@ -4860,7 +4863,7 @@ async function h3SwapRefine(c: ExecContext, o: ExecutorOptions): Promise<ExecRes
   const lora = h3SwapLoraFile(cfg.root);
   const accel = String(prm['accelLora'] ?? h3SwapAccelLora(cfg.root));
   const client = Wan2gpClient.get(cfg, path.join(o.toolsDir ?? path.resolve(__dirname, '../../tools'), 'wan2gp_bridge.py'));
-  const baseSig = crypto.createHash('sha1').update(`${fs.statSync(base).size}:${fs.statSync(base).mtimeMs}:${ref.f}:${lora}:${total.toFixed(2)}:${h3SwapAligned(lora) ? "vu2" : "vu-v15"}`).digest('hex');
+  const baseSig = crypto.createHash('sha1').update(`${fs.statSync(base).size}:${fs.statSync(base).mtimeMs}:${ref.f}:${lora}:${total.toFixed(2)}:${h3SwapAligned(lora) ? "vu2" : "vu-v15-roupa"}`).digest('hex');
   c.log(`troca de personagem no MiniMax H3 (Wan2GP, LoRA ${path.basename(lora)}): ${source === 'original' ? 'vídeo original' : 'clone do Guru'} de ${total.toFixed(1)} s em ${n} janela(s) de ${len.toFixed(1)} s, referência ${path.basename(ref.f)}`);
   const parts: string[] = [];
   for (let i = 0; i < n; i++) {
