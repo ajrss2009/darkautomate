@@ -83,15 +83,23 @@ export async function insertClipAt(o: { ffmpeg: string; ffprobe: string; final: 
   const seconds = (await ff.duration(o.ffprobe, norm)) || 0;
   if (seconds <= 0.2) throw new Error('clipe sem duração (arquivo inválido?)');
   const at = Math.max(0, Math.min(o.total, o.at));
-  const same = `scale=${o.w}:${o.h},setsar=1,fps=${o.fps},format=yuv420p`;
-  const parts: string[] = [], labels: string[] = [];
-  if (at > 0.05) { parts.push(`[0:v]trim=0:${at.toFixed(3)},setpts=PTS-STARTPTS,${same}[v0]`, `[0:a]atrim=0:${at.toFixed(3)},asetpts=PTS-STARTPTS[a0]`); labels.push('[v0][a0]'); }
-  parts.push(`[1:v]setpts=PTS-STARTPTS,${same}[vc]`, `[1:a]asetpts=PTS-STARTPTS[ac]`); labels.push('[vc][ac]');
-  if (at < o.total - 0.05) { parts.push(`[0:v]trim=start=${at.toFixed(3)},setpts=PTS-STARTPTS,${same}[v1]`, `[0:a]atrim=start=${at.toFixed(3)},asetpts=PTS-STARTPTS[a1]`); labels.push('[v1][a1]'); }
-  const graph = `${parts.join(';')};${labels.join('')}concat=n=${labels.length}:v=1:a=1[v][a]`;
+  /* concat DEMUXER (uma entrada só, lida em ordem) e não o filtro concat com o mesmo arquivo em duas entradas:
+     o ffmpeg lendo final + clip em paralelo perdia ~58 s de cenas no meio (Asuras Verdict 1 parte 2: 626 s → 568 s),
+     e os episódios cortados pela timeline saíam desalinhados ou vazios. */
+  const same = `scale=${o.w}:${o.h}:force_original_aspect_ratio=decrease,pad=${o.w}:${o.h}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=${o.fps},format=yuv420p`;
+  const q = (p: string) => `file '${path.resolve(p).replace(/\\/g, '/').replace(/'/g, "'\\''")}'`;
+  const lines: string[] = [];
+  if (at > 0.05) lines.push(q(o.final), `outpoint ${at.toFixed(3)}`);
+  lines.push(q(norm));
+  if (at < o.total - 0.05) lines.push(q(o.final), ...(at > 0.05 ? [`inpoint ${at.toFixed(3)}`] : []));
+  const list = path.join(o.outDir, 'final.insert.txt');
+  fs.writeFileSync(list, lines.join('\n') + '\n');
   const tmp = path.join(o.outDir, 'final.insert.mp4');
-  await ff.run(o.ffmpeg, ['-y', '-i', o.final, '-i', norm, '-filter_complex', graph, '-map', '[v]', '-map', '[a]',
-    '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '19', '-c:a', 'aac', '-b:a', '192k', '-ar', '48000', '-movflags', '+faststart', tmp], o.signal);
+  await ff.run(o.ffmpeg, ['-y', '-f', 'concat', '-safe', '0', '-i', list, '-vf', same, '-af', 'aresample=48000:async=1',
+    '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '19', '-c:a', 'aac', '-b:a', '192k', '-ar', '48000', '-ac', '2', '-movflags', '+faststart', tmp], o.signal);
+  fs.rmSync(list, { force: true });
+  const want = o.total + seconds, got = (await ff.duration(o.ffprobe, tmp)) || 0;
+  if (Math.abs(got - want) > 1) { fs.rmSync(tmp, { force: true }); throw new Error(`inserção saiu com ${got.toFixed(1)} s (esperado ${want.toFixed(1)} s) — vídeo mantido sem o clipe`); }
   try { fs.renameSync(tmp, o.final); } catch { fs.copyFileSync(tmp, o.final); fs.rmSync(tmp, { force: true }); }
   fs.rmSync(norm, { force: true });
   /* legendas .srt (publicação/YouTube) andam o tempo do clip */

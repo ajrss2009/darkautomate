@@ -401,6 +401,10 @@ export async function buildEpisodes(o: EpisodeOpts): Promise<string[]> {
       } catch (e) { if (o.signal?.aborted) throw e; o.log?.(`⚠ episódio ${p.part}: CTA não feito (${(e as Error).message.slice(0, 140)})`); }
     }
     const file = path.join(dir, `episodio-${p.part}.mp4`);
+    /* trecho vazio (corte além do fim do vídeo) derrubava o episódio inteiro ("Stream specifier :v") — fica de fora */
+    const bad = pieces.filter((x) => { try { return fs.statSync(x).size < 4096; } catch { return true; } });
+    if (bad.length) { o.log?.(`⚠ episódio ${p.part}: ${bad.length} trecho(s) vazio(s) ignorado(s) (${bad.map((x) => path.basename(x)).join(', ')})`); pieces.splice(0, pieces.length, ...pieces.filter((x) => !bad.includes(x))); }
+    if (!pieces.length) throw new Error(`episódio ${p.part}: nenhum trecho válido`);
     if (pieces.length === 1) fs.copyFileSync(pieces[0]!, file);
     else await ff.run(o.ffmpeg, ['-y', '-v', 'error', ...pieces.flatMap((x) => ['-i', x]), '-filter_complex',
       `${pieces.map((_, k) => `[${k}:v][${k}:a]`).join('')}concat=n=${pieces.length}:v=1:a=1[v][a]`, '-map', '[v]', '-map', '[a]', ...enc, '-movflags', '+faststart', file], o.signal);
