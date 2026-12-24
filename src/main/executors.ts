@@ -4818,7 +4818,7 @@ export function h3SwapAccelLora(wan2gpRoot: string): string {
  *  ComfyUI do app) lê o vídeo em contexto como <Video 1> (VU) — com VU2 a v1.5 só COPIA o vídeo (gato laranja continuou laranja) */
 export function h3SwapAligned(lora: string): boolean { return /v1[._]1|aligned|bfs/i.test(path.basename(lora)); }
 /** pedido da v1.5 (o mesmo do workflow do ComfyUI): quem sai em <Video 1>, quem entra em <Picture 1> */
-export function h3SwapPromptV15(target: string, subject: string): string {
+export function h3SwapPromptV15(target: string, subject: string, look = false): string {
   return [`Replace ${target ? `the one in <Video 1> who is ${target}` : 'the main character in <Video 1>'} with the character in <Picture 1>: ${subject}.`,
     /* do <Picture 1> vem SÓ a identidade (cara, pelagem, manchas); a ROUPA e os acessórios são os de <Video 1> — com "clothing"
        o gato frajola perdeu o roupão rosa do original (roupão-rosa, 24/12) */
@@ -4828,7 +4828,10 @@ export function h3SwapPromptV15(target: string, subject: string): string {
     "Follow the source performance's pose, gaze, facial expression and movement at every moment, and the camera, cuts and timing of <Video 1>.",
     'Every shot, cut and camera framing comes from <Video 1>, from its first frame to its last.',
     'Only this one character changes: every other person or animal in <Video 1> keeps their own look and actions.',
-    'Preserve the scene and the sound of <Video 1>. No caption or subtitle text anywhere.'].join(' ');
+    'Preserve the scene and the sound of <Video 1>. No caption or subtitle text anywhere.',
+    /* janelas 2+: <Picture 2> = quadro da 1ª janela, o personagem novo JÁ trocado e vestido — a 2ª janela do roupão rosa,
+       gerada sem saber da 1ª, saiu sem o roupão (24/12) */
+    ...(look ? ['<Picture 2> shows the new character earlier in this same video, already replaced and dressed: keep exactly that look, fur and outfit in every frame.'] : [])].join(' ');
 }
 export function h3SwapPrompt(subject: string): string {
   return `body_swap: subject_definitions: <Subject 1> is the ${subject} shown in <Picture 1>, whose identity, face, head, hair or fur, skin, body shape, proportions and clothing define the character in the target video. The guide video provides the scene and the performance: its background, environment, lighting, camera, framing, body pose, hand and arm movement, head rotation, gaze direction, lip movement and facial expression, frame by frame; only the main subject of the guide video is replaced: its face, hair, body and clothing become <Subject 1>.  summary: [video generation + reference] Replace the guide subject with <Subject 1>, keeping the scene, camera and the complete motion and performance of the guide video.  detailed_description: [Shot 1] <Subject 1> takes the exact place of the guide subject and moves with the same timing, body pose, gestures, head motion, gaze, speech and facial expressions, while keeping the complete identity from <Picture 1>: facial structure, hair or fur, markings, skin, body shape and clothing stay stable in every frame. The background, lighting, colors and camera of the guide video are preserved. Prevent identity drift, clothing changes, texture crawling and flicker.`;
@@ -4867,14 +4870,20 @@ async function h3SwapRefine(c: ExecContext, o: ExecutorOptions): Promise<ExecRes
   const baseSig = crypto.createHash('sha1').update(`${fs.statSync(base).size}:${fs.statSync(base).mtimeMs}:${ref.f}:${lora}:${total.toFixed(2)}:${h3SwapAligned(lora) ? "vu2" : "vu-v15-roupa"}`).digest('hex');
   c.log(`troca de personagem no MiniMax H3 (Wan2GP, LoRA ${path.basename(lora)}): ${source === 'original' ? 'vídeo original' : 'clone do Guru'} de ${total.toFixed(1)} s em ${n} janela(s) de ${len.toFixed(1)} s, referência ${path.basename(ref.f)}`);
   const parts: string[] = [];
+  /* quadro do personagem novo na 1ª janela (meio dela): referência de visual/roupa para as janelas seguintes */
+  const lookFrame = path.join(dir, 'visual-janela-01.png');
   for (let i = 0; i < n; i++) {
     const nn = String(i + 1).padStart(2, '0');
     const part = path.join(dir, `refeito-${nn}.mp4`), sig = part + '.origem';
-    try { if (fs.statSync(part).size > 10_000 && fs.readFileSync(sig, 'utf8') === baseSig) { c.log(`janela ${i + 1}/${n}: reaproveitada`); parts.push(part); continue; } } catch { /* refazer */ }
+    /* janelas 2+ (v1.5) dependem do visual da 1ª: assinatura própria (a 1ª continua reaproveitável) */
+    const wantSig = i > 0 && !h3SwapAligned(lora) ? `${baseSig}:visual` : baseSig;
+    try { if (fs.statSync(part).size > 10_000 && fs.readFileSync(sig, 'utf8') === wantSig) { c.log(`janela ${i + 1}/${n}: reaproveitada`); parts.push(part); continue; } } catch { /* refazer */ }
     const seg = path.join(dir, `janela-${nn}.mp4`);
     await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-ss', (i * len).toFixed(3), '-i', base, '-t', len.toFixed(3), '-vf', 'fps=24,format=yuv420p', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18', '-c:a', 'aac', '-b:a', '160k', seg], c.signal);
     const aligned = h3SwapAligned(lora);
-    const settings: Record<string, unknown> = { prompt: aligned ? h3SwapPrompt(subject) : h3SwapPromptV15(target, subject), video_guide: seg, image_refs: [ref.f], video_prompt_type: aligned ? 'IVU2' : 'IVU',
+    if (i > 0 && !aligned && !fs.existsSync(lookFrame) && parts[0]) await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-ss', (len / 2).toFixed(3), '-i', parts[0], '-frames:v', '1', lookFrame], c.signal).catch(() => undefined);
+    const look = i > 0 && !aligned && fs.existsSync(lookFrame);
+    const settings: Record<string, unknown> = { prompt: aligned ? h3SwapPrompt(subject) : h3SwapPromptV15(target, subject, look), video_guide: seg, image_refs: look ? [ref.f, lookFrame] : [ref.f], video_prompt_type: aligned ? 'IVU2' : 'IVU',
       activated_loras: [lora, accel], loras_multipliers: '1.0 1.0', num_inference_steps: 8, guidance_scale: 1, flow_shift: 12, sample_solver: 'euler',
       video_length: `${Math.max(1, Math.round(len))}s`, resolution: `${size.width}x${size.height}`, seed: parseInt(crypto.createHash('md5').update(c.project.id).digest('hex').slice(0, 8), 16) % 2147483647 };
     const model = String(prm['model'] ?? 'minimax_h3_ref2va');
@@ -4884,7 +4893,7 @@ async function h3SwapRefine(c: ExecContext, o: ExecutorOptions): Promise<ExecRes
     const pick = res.files.find((f) => /\.(mp4|mov|webm|mkv)$/i.test(f) && fs.existsSync(f));
     if (!pick) throw new Error(`o H3 (troca de personagem) não gerou a janela ${i + 1}: ${res.files.join(', ')}`);
     await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-i', pick, '-t', len.toFixed(3), '-an', '-vf', `scale=${W}:${H}:force_original_aspect_ratio=decrease,pad=${W}:${H}:(ow-iw)/2:(oh-ih)/2,fps=24,setsar=1,format=yuv420p`, '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18', part], c.signal);
-    fs.writeFileSync(sig, baseSig);
+    fs.writeFileSync(sig, wantSig);
     parts.push(part);
   }
   const list = path.join(dir, 'lista.txt');
