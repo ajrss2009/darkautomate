@@ -4848,11 +4848,14 @@ async function h3SwapRefine(c: ExecContext, o: ExecutorOptions): Promise<ExecRes
   if (source === 'original' && !inp.video) throw new Error('anexe o vídeo que será clonado (anexo de vídeo no projeto)');
   const base = source === 'original' ? attachmentPath(c.projectDir, inp.video!) : path.resolve(c.projectDir, source);
   if (!fs.existsSync(base) || fs.statSync(base).size < 10_000) throw new Error(`a troca no H3 precisa do vídeo de origem (${source === 'original' ? 'anexo de vídeo' : source})`);
-  const ref = inp.refs.map((x) => ({ a: x, f: attachmentPath(c.projectDir, x) })).find((x) => fs.existsSync(x.f));
-  if (!ref) throw new Error('anexe a foto do personagem novo (imagem) — ela é a <Picture 1> da troca no H3');
+  /* QUEM ENTRA: cada foto anexada (fora o "quadro editado") é um personagem novo — UMA PASSADA DO H3 POR PERSONAGEM, cada
+     passada sobre o resultado da anterior (a LoRA de troca muda um personagem por geração) */
+  const refs = inp.refs.map((x) => ({ a: x, f: attachmentPath(c.projectDir, x) })).filter((x) => fs.existsSync(x.f)).slice(0, Math.max(1, Math.min(4, Number(prm['maxSwaps'] ?? 4) || 4)));
+  if (!refs.length) throw new Error('anexe a foto do personagem novo (imagem) — ela é a <Picture 1> da troca no H3');
+  const ref = refs[0]!;
   /* quem SAI: param target, senão o pedido do projeto ("troque o gato laranja de roupão rosa…") sem a lista do resto */
   const target = String(prm['target'] ?? '').trim() || swapOnly(c.project.idea).replace(/^\s*(?:troque|substitua|replace)\s+/i, '').replace(/\s+(?:por|pelo|pela|with)\s+.*$/i, '').trim();
-  const subject = String(prm['subject'] ?? '').trim() || (ref.a.note && /[a-z]{3,}\s+[a-z]{3,}/i.test(ref.a.note) ? ref.a.note : '') || c.project.idea;
+  const subjectOf = (r: typeof ref) => String(refs.length === 1 ? prm['subject'] ?? '' : '').trim() || (r.a.note && /[a-z]{3,}\s+[a-z]{3,}/i.test(r.a.note) ? r.a.note : '') || c.project.idea;
   const full = await ff.run(c.settings.ffprobe, ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', base], c.signal).then((r) => parseFloat(r.stdout.trim()) || 0);
   if (full < 1) throw new Error(`vídeo de origem sem duração legível: ${source}`);
   const total = Math.min(full, Math.max(3, Number(c.project.targetDurationSec) || full));
@@ -4860,65 +4863,95 @@ async function h3SwapRefine(c: ExecContext, o: ExecutorOptions): Promise<ExecRes
   const n = Math.max(1, Math.ceil(total / win - 0.05)), len = total / n;
   const dir = path.join(c.outDir, source === 'original' ? 'h3-original' : 'h3-troca');
   fs.mkdirSync(dir, { recursive: true });
-  /* QUEM SAI, em inglês e pela imagem: o revisor (harness do projeto) olha o 1º quadro e a foto. Com o alvo em português
+  const lora = h3SwapLoraFile(cfg.root);
+  const aligned = h3SwapAligned(lora);
+  /* QUEM SAI, em inglês e pela imagem: o revisor (harness do projeto) olha um quadro e as fotos. Com o alvo em português
      ("o gato preto ao lado do husky") o H3 trocou o HUSKY (cinema-16+, 24/12) — o gato preto já parecia frajola */
-  let swapT = target, keep = '';
-  if (!h3SwapAligned(h3SwapLoraFile(cfg.root)) && !prm['target']) {
-    const tj = path.join(dir, 'alvo.json'), want = crypto.createHash('sha1').update(`${swapOnly(c.project.idea)}:${fs.statSync(base).size}`).digest('hex');
-    try { const j = JSON.parse(fs.readFileSync(tj, 'utf8')) as { sig?: string; target?: string; keep?: string }; if (j.sig === want && j.target) { swapT = j.target; keep = j.keep ?? ''; } } catch { /* perguntar */ }
-    if (swapT === target) {
+  let swaps: Array<{ r: typeof ref; target: string; keep: string }> = refs.length === 1 ? [{ r: ref, target, keep: '' }] : [];
+  if (!aligned && !prm['target']) {
+    const tj = path.join(dir, 'alvo.json'), want = crypto.createHash('sha1').update(`${swapOnly(c.project.idea)}:${fs.statSync(base).size}${refs.length > 1 ? ':' + refs.map((r) => r.a.file).join('|') : ''}`).digest('hex');
+    try {
+      const j = JSON.parse(fs.readFileSync(tj, 'utf8')) as { sig?: string; target?: string; keep?: string; swaps?: Array<{ n: number; target: string; keep?: string }> };
+      if (j.sig === want && refs.length === 1 && j.target) swaps = [{ r: ref, target: j.target, keep: j.keep ?? '' }];
+      if (j.sig === want && refs.length > 1 && j.swaps?.length) swaps = j.swaps.filter((x) => refs[x.n - 1]).map((x) => ({ r: refs[x.n - 1]!, target: x.target, keep: x.keep ?? '' }));
+    } catch { /* perguntar */ }
+    const asked = refs.length === 1 ? swaps[0]!.target !== target || !!swaps[0]!.keep : swaps.length > 0;
+    if (!asked) {
       const fr = path.join(dir, 'alvo-quadro.jpg');
       try {
         await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-ss', '0.5', '-i', base, '-frames:v', '1', '-vf', 'scale=-2:720', fr], c.signal);
-        const out = await askProjectHarness(c, `Image 1 is a frame of a video. Image 2 is a NEW character that will replace ONE character of that video.\nThe user's request (Portuguese): "${swapOnly(c.project.idea)}"\nAnswer ONLY with JSON: {"target":"short English description of the ONE character in image 1 that must be replaced, with its position and distinctive look (e.g. 'the small black cat on the left, beside the husky')","keep":"short English list of the OTHER characters in image 1 that must stay unchanged (e.g. 'the husky and the man in the red vest'), or empty"}`, [fr, ref.f], dir);
-        const m = /\{[\s\S]*\}/.exec(out); const j = m ? JSON.parse(m[0]) as { target?: string; keep?: string } : {};
-        if (j.target && j.target.length > 5) { swapT = j.target.trim().replace(/^the\s+one\s+/i, ''); keep = (j.keep ?? '').trim(); fs.writeFileSync(tj, JSON.stringify({ sig: want, target: swapT, keep }, null, 2)); }
-        c.log(`revisor: troca ${swapT}${keep ? ` · mantém ${keep}` : ''}`);
+        if (refs.length === 1) {
+          const out = await askProjectHarness(c, `Image 1 is a frame of a video. Image 2 is a NEW character that will replace ONE character of that video.\nThe user's request (Portuguese): "${swapOnly(c.project.idea)}"\nAnswer ONLY with JSON: {"target":"short English description of the ONE character in image 1 that must be replaced, with its position and distinctive look (e.g. 'the small black cat on the left, beside the husky')","keep":"short English list of the OTHER characters in image 1 that must stay unchanged (e.g. 'the husky and the man in the red vest'), or empty"}`, [fr, ref.f], dir);
+          const m = /\{[\s\S]*\}/.exec(out); const j = m ? JSON.parse(m[0]) as { target?: string; keep?: string } : {};
+          if (j.target && j.target.length > 5) { swaps = [{ r: ref, target: j.target.trim().replace(/^the\s+one\s+/i, ''), keep: (j.keep ?? '').trim() }]; fs.writeFileSync(tj, JSON.stringify({ sig: want, target: swaps[0]!.target, keep: swaps[0]!.keep }, null, 2)); }
+        } else {
+          const out = await askProjectHarness(c, `Image 1 is a frame of a video. Images 2 to ${refs.length + 1} are NEW characters; each one replaces ONE different character of that video.\nThe user's request (Portuguese): "${swapOnly(c.project.idea)}"\nAnswer ONLY with JSON: {"swaps":[{"n":1,"target":"short English description of the character in image 1 that new character n (image n+1) replaces, with its position and distinctive look","keep":"short English list of the characters in image 1 that are NOT replaced by anyone, or empty"}]} — one item per new character that replaces someone; n counts the new characters from 1.`, [fr, ...refs.map((r) => r.f)], dir);
+          const m = /\{[\s\S]*\}/.exec(out); const j = m ? JSON.parse(m[0]) as { swaps?: Array<{ n?: number; target?: string; keep?: string }> } : {};
+          const ok = (j.swaps ?? []).filter((x) => x.n && refs[x.n - 1] && x.target && x.target.length > 5);
+          if (ok.length) { swaps = ok.map((x) => ({ r: refs[x.n! - 1]!, target: x.target!.trim(), keep: (x.keep ?? '').trim() })); fs.writeFileSync(tj, JSON.stringify({ sig: want, swaps: ok }, null, 2)); }
+        }
+        c.log(`revisor: ${swaps.map((x) => `troca ${x.target}`).join(' · ')}${swaps[0]?.keep ? ` · mantém ${swaps[0].keep}` : ''}`);
       } catch (e) { if (c.signal.aborted) throw e; c.log(`revisor não respondeu sobre quem trocar (${(e as Error).message.slice(0, 120)}) — usando o pedido do projeto`); }
     }
+  }
+  /* sem resposta com várias fotos: SAI/ENTRA do roteiro, senão uma passada por foto com o pedido do projeto */
+  if (!swaps.length) {
+    let script = ''; try { script = fs.readFileSync(path.join(c.projectDir, 'script.md'), 'utf8'); } catch { /* sem roteiro */ }
+    const pairs = cloneSwapPairs(script);
+    swaps = refs.map((r, i) => ({ r, target: pairs[i] ? swapTarget(pairs[i]!.sai).replace(/^the\s+/i, '') : target, keep: '' }));
   }
   const dims = await ff.run(c.settings.ffprobe, ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', base], c.signal).then((r) => r.stdout.trim().split(',').map(Number)).catch(() => [720, 1280]);
   /* saída em 720 no lado menor (o reel vem em 1080x1920) */
   const sc = Math.min(1, 720 / Math.min(dims[0] || 720, dims[1] || 1280));
   const W = Math.round((dims[0] || 720) * sc) & ~1, H = Math.round((dims[1] || 1280) * sc) & ~1;
   const size = fitArea(W, H, Number(prm['megapixels'] ?? 0.45) || 0.45, 32);
-  const lora = h3SwapLoraFile(cfg.root);
   const accel = String(prm['accelLora'] ?? h3SwapAccelLora(cfg.root));
   const client = Wan2gpClient.get(cfg, path.join(o.toolsDir ?? path.resolve(__dirname, '../../tools'), 'wan2gp_bridge.py'));
-  const baseSig = crypto.createHash('sha1').update(`${fs.statSync(base).size}:${fs.statSync(base).mtimeMs}:${ref.f}:${lora}:${total.toFixed(2)}:${h3SwapAligned(lora) ? "vu2" : "vu-v15-roupa"}`).digest('hex');
-  c.log(`troca de personagem no MiniMax H3 (Wan2GP, LoRA ${path.basename(lora)}): ${source === 'original' ? 'vídeo original' : 'clone do Guru'} de ${total.toFixed(1)} s em ${n} janela(s) de ${len.toFixed(1)} s, referência ${path.basename(ref.f)}`);
-  const parts: string[] = [];
-  /* quadro do personagem novo na 1ª janela (meio dela): referência de visual/roupa para as janelas seguintes */
-  const lookFrame = path.join(dir, 'visual-janela-01.png');
-  for (let i = 0; i < n; i++) {
-    const nn = String(i + 1).padStart(2, '0');
-    const part = path.join(dir, `refeito-${nn}.mp4`), sig = part + '.origem';
-    /* janelas 2+ (v1.5) dependem do visual da 1ª: assinatura própria (a 1ª continua reaproveitável) */
-    const tSig = swapT === target && !keep ? '' : `:${crypto.createHash('sha1').update(swapT + '|' + keep).digest('hex').slice(0, 10)}`;
-    const wantSig = (i > 0 && !h3SwapAligned(lora) ? `${baseSig}:visual` : baseSig) + tSig;
-    try { if (fs.statSync(part).size > 10_000 && fs.readFileSync(sig, 'utf8') === wantSig) { c.log(`janela ${i + 1}/${n}: reaproveitada`); parts.push(part); continue; } } catch { /* refazer */ }
-    const seg = path.join(dir, `janela-${nn}.mp4`);
-    await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-ss', (i * len).toFixed(3), '-i', base, '-t', len.toFixed(3), '-vf', 'fps=24,format=yuv420p', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18', '-c:a', 'aac', '-b:a', '160k', seg], c.signal);
-    const aligned = h3SwapAligned(lora);
-    if (i > 0 && !aligned && !fs.existsSync(lookFrame) && parts[0]) await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-ss', (len / 2).toFixed(3), '-i', parts[0], '-frames:v', '1', lookFrame], c.signal).catch(() => undefined);
-    const look = i > 0 && !aligned && fs.existsSync(lookFrame);
-    const settings: Record<string, unknown> = { prompt: aligned ? h3SwapPrompt(subject) : h3SwapPromptV15(swapT, subject, look, keep), video_guide: seg, image_refs: look ? [ref.f, lookFrame] : [ref.f], video_prompt_type: aligned ? 'IVU2' : 'IVU',
-      activated_loras: [lora, accel], loras_multipliers: '1.0 1.0', num_inference_steps: 8, guidance_scale: 1, flow_shift: 12, sample_solver: 'euler',
-      video_length: `${Math.max(1, Math.round(len))}s`, resolution: `${size.width}x${size.height}`, seed: parseInt(crypto.createHash('md5').update(c.project.id).digest('hex').slice(0, 8), 16) % 2147483647 };
-    const model = String(prm['model'] ?? 'minimax_h3_ref2va');
-    c.log(`janela ${i + 1}/${n} (${(i * len).toFixed(1)}–${((i + 1) * len).toFixed(1)} s): H3 Ref2VA + troca de personagem no Wan2GP…`);
-    const res = await client.generate(model, settings, c.signal, c.log);
-    if (res.unknownKeys.length && i === 0) c.log(`Wan2GP: chaves desconhecidas para ${model}: ${res.unknownKeys.join(', ')}`);
-    const pick = res.files.find((f) => /\.(mp4|mov|webm|mkv)$/i.test(f) && fs.existsSync(f));
-    if (!pick) throw new Error(`o H3 (troca de personagem) não gerou a janela ${i + 1}: ${res.files.join(', ')}`);
-    await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-i', pick, '-t', len.toFixed(3), '-an', '-vf', `scale=${W}:${H}:force_original_aspect_ratio=decrease,pad=${W}:${H}:(ow-iw)/2:(oh-ih)/2,fps=24,setsar=1,format=yuv420p`, '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18', part], c.signal);
-    fs.writeFileSync(sig, wantSig);
-    parts.push(part);
+  const model = String(prm['model'] ?? 'minimax_h3_ref2va');
+  const P = swaps.length;
+  c.log(`troca de personagem no MiniMax H3 (Wan2GP, LoRA ${path.basename(lora)}): ${source === 'original' ? 'vídeo original' : 'clone do Guru'} de ${total.toFixed(1)} s em ${n} janela(s) de ${len.toFixed(1)} s, ${P > 1 ? `${P} passadas (uma por personagem)` : `referência ${path.basename(ref.f)}`}`);
+  /* uma passada = todas as janelas com UM personagem; a passada k usa o resultado da k-1 como <Video 1> */
+  const runPass = async (src: string, sw: (typeof swaps)[number], pdir: string, tag: string): Promise<string> => {
+    fs.mkdirSync(pdir, { recursive: true });
+    const subject = subjectOf(sw.r);
+    const baseSig = crypto.createHash('sha1').update(`${fs.statSync(src).size}:${fs.statSync(src).mtimeMs}:${sw.r.f}:${lora}:${total.toFixed(2)}:${aligned ? "vu2" : "vu-v15-roupa"}`).digest('hex');
+    const tSig = sw.target === target && !sw.keep ? '' : `:${crypto.createHash('sha1').update(sw.target + '|' + sw.keep).digest('hex').slice(0, 10)}`;
+    const parts: string[] = [];
+    /* quadro do personagem novo na 1ª janela (meio dela): referência de visual/roupa para as janelas seguintes */
+    const lookFrame = path.join(pdir, 'visual-janela-01.png');
+    for (let i = 0; i < n; i++) {
+      const nn = String(i + 1).padStart(2, '0');
+      const part = path.join(pdir, `refeito-${nn}.mp4`), sig = part + '.origem';
+      /* janelas 2+ (v1.5) dependem do visual da 1ª: assinatura própria (a 1ª continua reaproveitável) */
+      const wantSig = (i > 0 && !aligned ? `${baseSig}:visual` : baseSig) + tSig;
+      try { if (fs.statSync(part).size > 10_000 && fs.readFileSync(sig, 'utf8') === wantSig) { c.log(`${tag}janela ${i + 1}/${n}: reaproveitada`); parts.push(part); continue; } } catch { /* refazer */ }
+      const seg = path.join(pdir, `janela-${nn}.mp4`);
+      await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-ss', (i * len).toFixed(3), '-i', src, '-t', len.toFixed(3), '-vf', 'fps=24,format=yuv420p', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18', '-c:a', 'aac', '-b:a', '160k', seg], c.signal);
+      if (i > 0 && !aligned && !fs.existsSync(lookFrame) && parts[0]) await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-ss', (len / 2).toFixed(3), '-i', parts[0], '-frames:v', '1', lookFrame], c.signal).catch(() => undefined);
+      const look = i > 0 && !aligned && fs.existsSync(lookFrame);
+      const settings: Record<string, unknown> = { prompt: aligned ? h3SwapPrompt(subject) : h3SwapPromptV15(sw.target, subject, look, sw.keep), video_guide: seg, image_refs: look ? [sw.r.f, lookFrame] : [sw.r.f], video_prompt_type: aligned ? 'IVU2' : 'IVU',
+        activated_loras: [lora, accel], loras_multipliers: '1.0 1.0', num_inference_steps: 8, guidance_scale: 1, flow_shift: 12, sample_solver: 'euler',
+        video_length: `${Math.max(1, Math.round(len))}s`, resolution: `${size.width}x${size.height}`, seed: parseInt(crypto.createHash('md5').update(c.project.id).digest('hex').slice(0, 8), 16) % 2147483647 };
+      c.log(`${tag}janela ${i + 1}/${n} (${(i * len).toFixed(1)}–${((i + 1) * len).toFixed(1)} s): H3 Ref2VA + troca de personagem no Wan2GP…`);
+      const res = await client.generate(model, settings, c.signal, c.log);
+      if (res.unknownKeys.length && i === 0) c.log(`Wan2GP: chaves desconhecidas para ${model}: ${res.unknownKeys.join(', ')}`);
+      const pick = res.files.find((f) => /\.(mp4|mov|webm|mkv)$/i.test(f) && fs.existsSync(f));
+      if (!pick) throw new Error(`o H3 (troca de personagem) não gerou a janela ${i + 1}: ${res.files.join(', ')}`);
+      await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-i', pick, '-t', len.toFixed(3), '-an', '-vf', `scale=${W}:${H}:force_original_aspect_ratio=decrease,pad=${W}:${H}:(ow-iw)/2:(oh-ih)/2,fps=24,setsar=1,format=yuv420p`, '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18', part], c.signal);
+      fs.writeFileSync(sig, wantSig);
+      parts.push(part);
+    }
+    const list = path.join(pdir, 'lista.txt');
+    fs.writeFileSync(list, parts.map((f) => `file '${f.replace(/\\/g, '/').replace(/'/g, "'\\''")}'`).join('\n'));
+    const out = path.join(pdir, 'emendado.mp4');
+    await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-f', 'concat', '-safe', '0', '-i', list, '-c', 'copy', out], c.signal);
+    return out;
+  };
+  let joined = base;
+  for (let p = 0; p < P; p++) {
+    if (P > 1) c.log(`passada ${p + 1}/${P}: ${path.basename(swaps[p]!.r.f)} no lugar de ${swaps[p]!.target}`);
+    joined = await runPass(joined, swaps[p]!, p === 0 ? dir : path.join(dir, `passada-${p + 1}`), P > 1 ? `passada ${p + 1}/${P} · ` : '');
   }
-  const list = path.join(dir, 'lista.txt');
-  fs.writeFileSync(list, parts.map((f) => `file '${f.replace(/\\/g, '/').replace(/'/g, "'\\''")}'`).join('\n'));
-  const joined = path.join(dir, 'emendado.mp4');
-  await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-f', 'concat', '-safe', '0', '-i', list, '-c', 'copy', joined], c.signal);
   const final = primaryFile('edit', c);
   ensureDir(final);
   /* som: o do vídeo de origem (o original, ou o clone do Guru que já traz o som do original) */
