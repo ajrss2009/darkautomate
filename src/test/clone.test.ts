@@ -4,7 +4,7 @@ import { castFrameTimes, parseCastPick } from "../main/scene-review";
 import { mergeShots, shotWindows, motionPrompt, swapOnly, motionWindows, motionPayload, motionRatio, motionSubject } from "../main/guru-motion";
 import { CLONE_ENGINES as CE_GURU, parseCloneEngine as pce, cloneEngineOf as ceo } from "../main/clone-engine";
 import { NS_ROUTES as NSR_GURU } from "../main/ns-builtin";
-import { h3SwapLoraFile, h3SwapPrompt, H3_SWAP_LORA_URL } from "../main/executors";
+import { h3SwapLoraFile, h3SwapPrompt, H3_SWAP_LORA_URL, h3SwapAccelLora, H3_SWAP_ACCEL_URL } from "../main/executors";
 import * as assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import * as fs from 'node:fs';
@@ -197,8 +197,10 @@ assert.equal(ceo({ routeId: "clonar-video-guru-motion", skillId: "clonar-video-t
   assert.equal(ceo({ routeId: "clonar-video-guru-h3" } as never), "guruh3");
   const wr = fs.mkdtempSync(path.join(os.tmpdir(), "wan-")); fs.mkdirSync(path.join(wr, "loras", "minimax_h3"), { recursive: true });
   assert.equal(h3SwapLoraFile(wr), H3_SWAP_LORA_URL);
-  for (const x of ["h3_character_swap_v1.1.safetensors", "h3_character_swap_v1.5.safetensors", "h3_image_character_swap_v1.safetensors", "viggle_remake_swap_bf16.safetensors"]) fs.writeFileSync(path.join(wr, "loras", "minimax_h3", x), "");
+  assert.equal(h3SwapAccelLora(wr), H3_SWAP_ACCEL_URL);
+  for (const x of ["h3_character_swap_v1.1.safetensors", "h3_character_swap_v1.5.safetensors", "h3_image_character_swap_v1.safetensors", "viggle_remake_swap_bf16.safetensors", "MiniMax-H3-Ref2VA-Acc-8Step.safetensors", "minimax_h3_lightx2v_ref2v_turbo_8step_alpha8_v1.0_768p_bf16.safetensors"]) fs.writeFileSync(path.join(wr, "loras", "minimax_h3", x), "");
   assert.equal(h3SwapLoraFile(wr), "h3_character_swap_v1.5.safetensors");
+  assert.equal(h3SwapAccelLora(wr), "minimax_h3_lightx2v_ref2v_turbo_8step_alpha8_v1.0_768p_bf16.safetensors");
   assert.ok(h3SwapPrompt("tuxedo cat").includes("<Subject 1> is the tuxedo cat shown in <Picture 1>"));
 }
 main().catch((e) => { console.error(e); process.exit(1); });

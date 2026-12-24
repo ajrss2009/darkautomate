@@ -4803,6 +4803,14 @@ export function h3SwapLoraFile(wan2gpRoot: string): string {
   const got = files.filter((x) => /character[_ -]?swap/i.test(x) && !/image/i.test(x) && /\.safetensors$/i.test(x)).sort((x, y) => y.localeCompare(x, undefined, { numeric: true }));
   return got[0] ?? H3_SWAP_LORA_URL;
 }
+/** acelerador de 8 passos do Ref2VA que o Wan2GP aceita (o perfil "Lightx2v Ref2V 8 Steps" dele): o MiniMax-H3-Ref2VA-Acc-8Step
+ *  traz camadas inteiras (final_layer.audio_out…) e o Wan2GP recusa ("contains non Lora keys") */
+export const H3_SWAP_ACCEL_URL = 'https://huggingface.co/DeepBeepMeep/MiniMax-H3/resolve/main/loras/minimax_h3_lightx2v_ref2v_turbo_8step_alpha8_v1.0_768p_bf16.safetensors';
+export function h3SwapAccelLora(wan2gpRoot: string): string {
+  let files: string[] = [];
+  try { files = fs.readdirSync(path.join(wan2gpRoot, 'loras', 'minimax_h3')); } catch { /* sem pasta */ }
+  return files.filter((x) => /lightx2v_ref2v_turbo_8step/i.test(x)).sort((x, y) => y.localeCompare(x, undefined, { numeric: true }))[0] ?? H3_SWAP_ACCEL_URL;
+}
 export function h3SwapPrompt(subject: string): string {
   return `body_swap: subject_definitions: <Subject 1> is the ${subject} shown in <Picture 1>, whose identity, face, head, hair or fur, skin, body shape, proportions and clothing define the character in the target video. The guide video provides the scene and the performance: its background, environment, lighting, camera, framing, body pose, hand and arm movement, head rotation, gaze direction, lip movement and facial expression, frame by frame; only the main subject of the guide video is replaced: its face, hair, body and clothing become <Subject 1>.  summary: [video generation + reference] Replace the guide subject with <Subject 1>, keeping the scene, camera and the complete motion and performance of the guide video.  detailed_description: [Shot 1] <Subject 1> takes the exact place of the guide subject and moves with the same timing, body pose, gestures, head motion, gaze, speech and facial expressions, while keeping the complete identity from <Picture 1>: facial structure, hair or fur, markings, skin, body shape and clothing stay stable in every frame. The background, lighting, colors and camera of the guide video are preserved. Prevent identity drift, clothing changes, texture crawling and flicker.`;
 }
@@ -4827,7 +4835,7 @@ async function h3SwapRefine(c: ExecContext, o: ExecutorOptions): Promise<ExecRes
   const W = (dims[0] || 720) & ~1, H = (dims[1] || 1280) & ~1;
   const size = fitArea(W, H, Number(prm['megapixels'] ?? 0.45) || 0.45, 32);
   const lora = h3SwapLoraFile(cfg.root);
-  const accel = String(prm['accelLora'] ?? 'MiniMax-H3-Ref2VA-Acc-8Step.safetensors');
+  const accel = String(prm['accelLora'] ?? h3SwapAccelLora(cfg.root));
   const client = Wan2gpClient.get(cfg, path.join(o.toolsDir ?? path.resolve(__dirname, '../../tools'), 'wan2gp_bridge.py'));
   const baseSig = crypto.createHash('sha1').update(`${fs.statSync(base).size}:${fs.statSync(base).mtimeMs}:${ref.f}:${lora}`).digest('hex');
   c.log(`troca de personagem no MiniMax H3 (Wan2GP, LoRA ${path.basename(lora)}): clone do Guru de ${total.toFixed(1)} s em ${n} janela(s) de ${len.toFixed(1)} s, referência ${path.basename(ref.f)}`);
@@ -4839,7 +4847,7 @@ async function h3SwapRefine(c: ExecContext, o: ExecutorOptions): Promise<ExecRes
     const seg = path.join(dir, `janela-${nn}.mp4`);
     await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-ss', (i * len).toFixed(3), '-i', base, '-t', len.toFixed(3), '-vf', 'fps=24,format=yuv420p', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18', '-c:a', 'aac', '-b:a', '160k', seg], c.signal);
     const settings: Record<string, unknown> = { prompt: h3SwapPrompt(subject), video_guide: seg, image_refs: [ref.f], video_prompt_type: 'IVU2',
-      activated_loras: [lora, accel], loras_multipliers: '1.0 1.0', num_inference_steps: 8, guidance_scale: 1, sample_solver: 'euler',
+      activated_loras: [lora, accel], loras_multipliers: '1.0 1.0', num_inference_steps: 8, guidance_scale: 1, flow_shift: 12, sample_solver: 'euler',
       video_length: `${Math.max(1, Math.round(len))}s`, resolution: `${size.width}x${size.height}`, seed: parseInt(crypto.createHash('md5').update(c.project.id).digest('hex').slice(0, 8), 16) % 2147483647 };
     const model = String(prm['model'] ?? 'minimax_h3_ref2va');
     c.log(`janela ${i + 1}/${n} (${(i * len).toFixed(1)}–${((i + 1) * len).toFixed(1)} s): H3 Ref2VA + troca de personagem no Wan2GP…`);
