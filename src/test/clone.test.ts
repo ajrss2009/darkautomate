@@ -7,7 +7,7 @@ import { NS_ROUTES as NSR_GURU } from "../main/ns-builtin";
 import { framePhaseSteps } from "../main/batch";
 import { splitImages } from "../main/engine";
 import { motionSafeText } from "../main/guru-motion";
-import { h3SwapLoraFile, h3SwapPrompt, H3_SWAP_LORA_URL, h3SwapAccelLora, H3_SWAP_ACCEL_URL } from "../main/executors";
+import { h3SwapAligned, h3SwapPromptV15, h3SwapLoraFile, h3SwapPrompt, H3_SWAP_LORA_URL, h3SwapAccelLora, H3_SWAP_ACCEL_URL } from "../main/executors";
 import * as assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import * as fs from 'node:fs';
@@ -210,6 +210,8 @@ assert.equal(ceo({ routeId: "clonar-video-guru-motion", skillId: "clonar-video-t
   for (const x of ["h3_character_swap_v1.1.safetensors", "h3_character_swap_v1.5.safetensors", "h3_image_character_swap_v1.safetensors", "viggle_remake_swap_bf16.safetensors", "MiniMax-H3-Ref2VA-Acc-8Step.safetensors", "minimax_h3_lightx2v_ref2v_turbo_8step_alpha8_v1.0_768p_bf16.safetensors"]) fs.writeFileSync(path.join(wr, "loras", "minimax_h3", x), "");
   assert.equal(h3SwapLoraFile(wr), "h3_character_swap_v1.5.safetensors");
   assert.equal(h3SwapAccelLora(wr), "minimax_h3_lightx2v_ref2v_turbo_8step_alpha8_v1.0_768p_bf16.safetensors");
+  assert.equal(h3SwapAligned("h3_character_swap_v1.5.safetensors"), false); assert.equal(h3SwapAligned(H3_SWAP_LORA_URL), true);
+  assert.match(h3SwapPromptV15("o gato laranja de roupão rosa", "tuxedo cat"), /^Replace the one in <Video 1> who is o gato laranja de roupão rosa with the character in <Picture 1>: tuxedo cat\./);
   assert.ok(h3SwapPrompt("tuxedo cat").includes("<Subject 1> is the tuxedo cat shown in <Picture 1>"));
 }
 main().catch((e) => { console.error(e); process.exit(1); });
