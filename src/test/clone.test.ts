@@ -1,4 +1,5 @@
 import { createProject as cpG, defaultSettings as dsG } from "../main/settings";
+import { BUILTIN_TOOL_VERSION, cacheKey } from '../main/engine';
 import { withCloneEngine as wceG } from "../main/clone-engine";
 import { castFrameTimes, parseCastPick } from "../main/scene-review";
 import { mergeShots, shotWindows, motionPrompt, swapOnly, motionWindows, motionPayload, motionRatio, motionSubject } from "../main/guru-motion";
@@ -216,3 +217,10 @@ assert.equal(ceo({ routeId: "clonar-video-guru-motion", skillId: "clonar-video-t
   assert.ok(h3SwapPrompt("tuxedo cat").includes("<Subject 1> is the tuxedo cat shown in <Picture 1>"));
 }
 main().catch((e) => { console.error(e); process.exit(1); });
+
+{ /* nova versão da ferramenta muda a chave de cache (etapa refeita) */
+  const p = { quality: 'standard' } as never; const st = { id: 'edit', kind: 'edit', params: { a: 1 } } as never;
+  const b = { type: 'builtin', tool: 'h3-character-swap' } as never; const k1 = cacheKey(p, st, b);
+  BUILTIN_TOOL_VERSION['h3-character-swap'] = (BUILTIN_TOOL_VERSION['h3-character-swap'] ?? 0) + 1;
+  if (cacheKey(p, st, b) === k1) throw new Error('cacheKey não mudou com BUILTIN_TOOL_VERSION');
+  BUILTIN_TOOL_VERSION['h3-character-swap']! -= 1; }

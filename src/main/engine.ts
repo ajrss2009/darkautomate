@@ -321,10 +321,15 @@ export function withDramaExtras<T extends { steps: RouteStep[] }>(route: T, proj
   return steps === route.steps ? route : { ...route, steps };
 }
 
+/** versão da LÓGICA de ferramentas embutidas: subir aqui quando a ferramenta passa a gerar outra coisa com os mesmos
+ *  parâmetros (troca no H3: pedido v1.5 + roupa do vídeo) — senão o cache reaproveita a saída antiga e a etapa é pulada */
+export const BUILTIN_TOOL_VERSION: Record<string, number> = { 'h3-character-swap': 3 };
+
 export function cacheKey(project: Project, step: RouteStep, binding: Binding, scene?: Scene): string {
   const h = crypto.createHash('sha256');
+  const tv = binding.type === 'builtin' ? BUILTIN_TOOL_VERSION[(binding as { tool?: string }).tool ?? ''] : undefined;
   h.update(JSON.stringify({
-    kind: step.kind, binding, params: step.params, quality: project.quality,
+    kind: step.kind, binding, params: step.params, quality: project.quality, ...(tv ? { tv } : {}),
     memories: project.memories, vt: project.videoType, aspect: project.aspect,
     idea: step.scope === 'project' ? project.idea : undefined,
     // campos novos só entram na chave quando existem (projetos antigos mantêm o cache)
