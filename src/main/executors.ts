@@ -2336,6 +2336,27 @@ async function askProjectHarness(c: ExecContext, prompt: string, images: string[
   return (await runHarness(hq.cfg, { cwd, prompt, model: hq.model, effort: (qb.effort ?? hq.cfg.effort) as never, signal: c.signal, timeoutSec: 300,
     env: hq.id === 'antigravity' ? agyEnvForProject(c.settings, c.project) : undefined, images, tools: isHttpHarness(hq.cfg) ? undefined : { roots: [cwd], allowShell: false } })).stdout;
 }
+/** Como askProjectHarness, mas insiste até vir um JSON: cada harness da rota (na ordem), 2 tentativas cada, registrando o
+ *  que veio quando não há JSON (futebol, 24/12: o revisor voltou sem JSON e o pedido em português — "gato cinza LISTRADO" —
+ *  virou uma camiseta listrada no H3). Devolve o texto do JSON, ou '' se ninguém respondeu. */
+async function askProjectHarnessJson(c: ExecContext, prompt: string, images: string[], cwd: string): Promise<string> {
+  const bs = (c.project.route?.steps ?? []).filter((st) => st.enabled !== false).flatMap((st) => st.bindings ?? []).filter((bb) => bb.type === 'harness') as HarnessBinding[];
+  const seen = new Set<string>();
+  for (const qb of bs) {
+    const key = `${qb.harness}:${qb.model ?? ''}`; if (seen.has(key)) continue; seen.add(key);
+    for (let at = 1; at <= 2; at++) {
+      try {
+        const hq = await resolveHarness(c.settings, qb, c.project.route?.harnessFallback);
+        const out = (await runHarness(hq.cfg, { cwd, prompt, model: hq.model, effort: (qb.effort ?? hq.cfg.effort) as never, signal: c.signal, timeoutSec: 300,
+          env: hq.id === 'antigravity' ? agyEnvForProject(c.settings, c.project) : undefined, images, tools: isHttpHarness(hq.cfg) ? undefined : { roots: [cwd], allowShell: false } })).stdout;
+        const m = /\{[\s\S]*\}/.exec(out);
+        if (m) { try { JSON.parse(m[0]); return m[0]; } catch { /* JSON quebrado */ } }
+        c.log(`revisor (${hq.id}${hq.model ? '/' + hq.model : ''}, tentativa ${at}) sem JSON: ${out.replace(/\s+/g, ' ').slice(0, 160) || '(vazio)'}`);
+      } catch (e) { if (c.signal.aborted) throw e; c.log(`revisor (${qb.harness}, tentativa ${at}) falhou: ${(e as Error).message.slice(0, 140)}`); }
+    }
+  }
+  return '';
+}
 /** Resposta {"map":[{"n":1,"target":"…"|null}]} → alvo por personagem novo (índice 0..n-1). Função pura. */
 export function parseCastMap(out: string, n: number): Array<string | undefined> | undefined {
   const m = /\{[\s\S]*"map"[\s\S]*\}/.exec(out);
@@ -4881,16 +4902,17 @@ async function h3SwapRefine(c: ExecContext, o: ExecutorOptions): Promise<ExecRes
       try {
         await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-ss', '0.5', '-i', base, '-frames:v', '1', '-vf', 'scale=-2:720', fr], c.signal);
         if (refs.length === 1) {
-          const out = await askProjectHarness(c, `Image 1 is a frame of a video. Image 2 is a NEW character that will replace ONE character of that video.\nThe user's request (Portuguese): "${swapOnly(c.project.idea)}"\nAnswer ONLY with JSON: {"target":"short English description of the ONE character in image 1 that must be replaced, with its position and distinctive look (e.g. 'the small black cat on the left, beside the husky')","keep":"short English list of the OTHER characters in image 1 that must stay unchanged (e.g. 'the husky and the man in the red vest'), or empty"}`, [fr, ref.f], dir);
+          const out = await askProjectHarnessJson(c, `Image 1 is a frame of a video. Image 2 is a NEW character that will replace ONE character of that video.\nThe user's request (Portuguese): "${swapOnly(c.project.idea)}"\nAnswer ONLY with JSON: {"target":"short English description of the ONE character in image 1 that must be replaced, with its position and distinctive look (e.g. 'the small black cat on the left, beside the husky')","keep":"short English list of the OTHER characters in image 1 that must stay unchanged (e.g. 'the husky and the man in the red vest'), or empty"}`, [fr, ref.f], dir);
           const m = /\{[\s\S]*\}/.exec(out); const j = m ? JSON.parse(m[0]) as { target?: string; keep?: string } : {};
           if (j.target && j.target.length > 5) { swaps = [{ r: ref, target: j.target.trim().replace(/^the\s+one\s+/i, ''), keep: (j.keep ?? '').trim() }]; fs.writeFileSync(tj, JSON.stringify({ sig: want, target: swaps[0]!.target, keep: swaps[0]!.keep }, null, 2)); }
         } else {
-          const out = await askProjectHarness(c, `Image 1 is a frame of a video. Images 2 to ${refs.length + 1} are NEW characters; each one replaces ONE different character of that video.\nThe user's request (Portuguese): "${swapOnly(c.project.idea)}"\nAnswer ONLY with JSON: {"swaps":[{"n":1,"target":"short English description of the character in image 1 that new character n (image n+1) replaces, with its position and distinctive look","keep":"short English list of the characters in image 1 that are NOT replaced by anyone, or empty"}]} — one item per new character that replaces someone; n counts the new characters from 1.`, [fr, ...refs.map((r) => r.f)], dir);
+          const out = await askProjectHarnessJson(c, `Image 1 is a frame of a video. Images 2 to ${refs.length + 1} are NEW characters; each one replaces ONE different character of that video.\nThe user's request (Portuguese): "${swapOnly(c.project.idea)}"\nAnswer ONLY with JSON: {"swaps":[{"n":1,"target":"short English description of the character in image 1 that new character n (image n+1) replaces, with its position and distinctive look","keep":"short English list of the characters in image 1 that are NOT replaced by anyone, or empty"}]} — one item per new character that replaces someone; n counts the new characters from 1.`, [fr, ...refs.map((r) => r.f)], dir);
           const m = /\{[\s\S]*\}/.exec(out); const j = m ? JSON.parse(m[0]) as { swaps?: Array<{ n?: number; target?: string; keep?: string }> } : {};
           const ok = (j.swaps ?? []).filter((x) => x.n && refs[x.n - 1] && x.target && x.target.length > 5);
           if (ok.length) { swaps = ok.map((x) => ({ r: refs[x.n! - 1]!, target: x.target!.trim(), keep: (x.keep ?? '').trim() })); fs.writeFileSync(tj, JSON.stringify({ sig: want, swaps: ok }, null, 2)); }
         }
-        c.log(`revisor: ${swaps.map((x) => `troca ${x.target}`).join(' · ')}${swaps[0]?.keep ? ` · mantém ${swaps[0].keep}` : ''}`);
+        if (!fs.existsSync(tj)) c.log('revisor não respondeu com JSON — usando o pedido do projeto (pode confundir o H3)');
+        else c.log(`revisor: ${swaps.map((x) => `troca ${x.target}`).join(' · ')}${swaps[0]?.keep ? ` · mantém ${swaps[0].keep}` : ''}`);
       } catch (e) { if (c.signal.aborted) throw e; c.log(`revisor não respondeu sobre quem trocar (${(e as Error).message.slice(0, 120)}) — usando o pedido do projeto`); }
     }
   }
