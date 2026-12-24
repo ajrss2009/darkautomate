@@ -472,16 +472,17 @@ export async function snapgenImage(p: ProviderConfig, model: string, prompt: str
 }
 
 /** Endpoint/campos de cada família de vídeo do Snapgen (o site usa endpoints separados). */
-/** Nome do modelo que a API do Snapgen aceita: projetos antigos/skills gravaram apelidos ("minimax-h3_standard", "muse-2",
-    "muse", "muse-video-2") que a API recusa com HTTP 400 INVALID_MODEL ("Model must be muse-ai-video"). */
+/** Nome do modelo que a API do Snapgen aceita: as rotas gravam "minimax-h3_standard", que a API recusa (HTTP 400 INVALID_MODEL).
+    Muse 2 (muse-2/muse-video-2) é OUTRO modelo, não o muse-ai-video: nunca trocar. */
 export function snapgenApiModel(model: string): string {
   if (/^minimax-h3/i.test(model)) return 'minimax-h3';
-  if (/^muse/i.test(model)) return 'muse-ai-video';
   return model;
 }
 
-function snapgenVideoSpec(model: string): {
+export function snapgenVideoSpec(model: string): {
   path: string;
+  /** Muse 2: a resolução é sempre 720p e não se manda */
+  noResolution?: boolean;
   aspectField: 'aspect_ratio' | 'orientation';
   imageField?: 'ref_images' | 'files' | 'image';
   duration: (seconds: number) => number;
@@ -494,6 +495,9 @@ function snapgenVideoSpec(model: string): {
   if (/^minimax/.test(m)) return { path: '/video-gen/minimax', aspectField: 'aspect_ratio', imageField: 'ref_images', duration: fiveOrTen };
   if (/^flux/.test(m)) return { path: '/video-gen/flux', aspectField: 'aspect_ratio', imageField: 'ref_images', duration: fiveOrTen };
   if (/^vela/.test(m)) return { path: '/video-gen/vela', aspectField: 'orientation', imageField: 'files', duration: fiveOrTen };
+  /* Muse 2 é OUTRO modelo (endpoint próprio, 3–30 s em segundos inteiros, cobra por bloco de 5 s, 720p fixo):
+     1 imagem = 1º quadro; 2+ imagens = referências (elenco). Não confundir com o muse-ai-video (sempre 10 s). */
+  if (/^muse-(video-)?2$/.test(m)) return { path: '/video-gen/muse-2', aspectField: 'orientation', imageField: 'files', noResolution: true, duration: (s) => Math.min(30, Math.max(3, Math.round(s))) };
   if (/^(meta-ai|muse)/.test(m)) return { path: '/video-gen/meta', aspectField: 'orientation', imageField: 'image', duration: () => 10 };
   return {
     path: '/video-gen/veo',
@@ -519,10 +523,10 @@ export async function snapgenVideo(p: ProviderConfig, model: string, prompt: str
   const form = new FormData();
   form.append('prompt', prompt);
   /* MiniMax H3: a API só aceita "minimax-h3" ("minimax-h3_standard" das rotas → HTTP 400 INVALID_MODEL) */
-  form.append('model', snapgenApiModel(model));
+  if (spec.path !== '/video-gen/muse-2') form.append('model', snapgenApiModel(model));
   form.append('duration', String(duration));
   form.append(spec.aspectField, aspect);
-  form.append('resolution', o.resolution ?? '720p');
+  if (!spec.noResolution) form.append('resolution', o.resolution ?? '720p');
   if (spec.imageField) {
     /* Muse/Meta (e os demais) aceitam várias imagens de referência — até 10.
        A 1ª é o quadro-base gerado (start frame); as seguintes são folhas/retratos do elenco. */

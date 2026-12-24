@@ -244,8 +244,10 @@ async function main() {
   const sk = { id: 'k', name: 'k', builtin: false, global: 'Slideshow sem música com imagens do Google Flow.', steps: { code_scene: 'x' }, routeId: 'x', appearance: 'slideshow' } as unknown as Skill;
   const sm = auditSkill(sk, bad).map((x) => x.msg).join(' | ');
   assert.match(sm, /SEM música/); assert.match(sm, /etapa "code_scene", que a rota/);
-  for (const m of ['muse-2', 'muse', 'Muse-Video-2', 'muse-ai-video']) assert.equal(prov.snapgenApiModel(m), 'muse-ai-video');
+  for (const m of ['muse-2', 'muse-video-2', 'muse-ai-video']) assert.equal(prov.snapgenApiModel(m), m);
   assert.equal(prov.snapgenApiModel('minimax-h3_standard'), 'minimax-h3');
+  for (const m of ['muse-2', 'muse-video-2']) { const sp = prov.snapgenVideoSpec(m); assert.equal(sp.path, '/video-gen/muse-2'); assert.equal(sp.duration(15), 15); assert.equal(sp.duration(40), 30); assert.equal(sp.duration(2), 3); assert.ok(sp.noResolution); }
+  assert.equal(prov.snapgenVideoSpec('muse-ai-video').path, '/video-gen/meta'); assert.equal(prov.snapgenVideoSpec('muse-ai-video').duration(15), 10);
   assert.equal(prov.snapgenApiModel('veo-3.1-fast'), 'veo-3.1-fast');
   console.log('resources tests: OK');
 }
