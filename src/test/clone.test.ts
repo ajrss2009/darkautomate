@@ -205,6 +205,9 @@ assert.equal(ceo({ routeId: "clonar-video-guru-motion", skillId: "clonar-video-t
   assert.equal(sw.params!["source"], "original"); assert.equal(mo.params!["output"], sw.params!["compareWith"]);
   assert.equal(sw.bindings[0]!.type === "builtin" && sw.bindings[0]!.tool, "h3-character-swap");
   assert.equal(ceo({ routeId: "clonar-video-guru-h3" } as never), "guruh3");
+  assert.equal(pce("h3wan"), "h3wan"); assert.equal(ceo({ routeId: "clonar-video-h3-wan2gp" } as never), "h3wan");
+  { const pw: any = cpG(s, wceG({ name: "t3", idea: "troque o gato", videoType: "custom", skillId: "clonar-video-troca", cloneEngine: "h3wan" } as never) as never);
+    assert.deepEqual(pw.route.steps.map((x: { id: string }) => x.id), ["edit", "metadata", "thumbnail"]); assert.equal(pw.route.steps[0].bindings[0].tool, "h3-character-swap"); assert.equal(pw.route.steps[0].params.source, "original"); }
   const wr = fs.mkdtempSync(path.join(os.tmpdir(), "wan-")); fs.mkdirSync(path.join(wr, "loras", "minimax_h3"), { recursive: true });
   assert.equal(h3SwapLoraFile(wr), H3_SWAP_LORA_URL);
   assert.equal(h3SwapAccelLora(wr), H3_SWAP_ACCEL_URL);

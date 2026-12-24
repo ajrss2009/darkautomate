@@ -2288,6 +2288,26 @@ if (!NS_SKILLS.some((s) => s.id === 'quadrinho-episodios')) {
 /* CLONAR VÍDEO em duas passadas: o Motion Control do Guru refaz o movimento com o personagem novo (Kling) e a LoRA de
    troca de personagem do MiniMax H3 no Wan2GP (h3_character_swap, Ref2VA) refaz o clone em janelas de 8 s com a foto
    anexada como <Picture 1> — o movimento vem do Kling, a cara do personagem vem do H3. */
+/* CLONAR VÍDEO só com o MiniMax H3 (Wan2GP): a LoRA de troca troca o personagem direto no vídeo anexado — sem Guru e sem
+   quadro editado; uma passada por personagem; o revisor (harness do projeto) diz quem sai e quem fica */
+if (!NS_ROUTES.some((r) => r.id === 'clonar-video-h3-wan2gp')) {
+  NS_ROUTES.push({
+    id: 'clonar-video-h3-wan2gp',
+    name: 'Clonar vídeo: só MiniMax H3 (troca de personagem no Wan2GP)',
+    description: 'O MiniMax H3 Ref2VA com a LoRA de troca de personagem do Wan2GP (h3_character_swap) troca o personagem direto no vídeo anexado, em janelas de até 8 s, com a foto anexada como referência; uma passada por personagem trocado. Sem Guru, sem quadro editado. O som é o do original.',
+    videoTypes: ['custom'],
+    steps: [
+      { id: 'edit', kind: 'edit', label: 'Troca de personagem no MiniMax H3 (LoRA character swap no Wan2GP) direto no vídeo original', scope: 'project', dependsOn: [], enabled: true,
+        params: { source: 'original', windowSec: 8 },
+        retry: { max: 2, backoffMs: 30000 }, timeoutSec: 21600, bindings: [{ type: 'builtin', tool: 'h3-character-swap' }] },
+      { id: 'metadata', kind: 'metadata', label: 'Título, descrição e tags', scope: 'project', dependsOn: ['edit'], enabled: true, params: {}, retry: { max: 1, backoffMs: 1000 }, timeoutSec: 900, optional: true, onFail: 'skip',
+        bindings: [{ type: 'harness', harness: 'antigravity', model: 'gemini-4-hydrogen-low' }, { type: 'harness', harness: 'auto' }] },
+      { id: 'thumbnail', kind: 'thumbnail', label: 'Thumbnail (quadro do clone)', scope: 'project', dependsOn: ['edit', 'metadata'], enabled: true, params: {}, retry: { max: 1, backoffMs: 1000 }, timeoutSec: 900, optional: true, onFail: 'skip',
+        bindings: [{ type: 'builtin', tool: 'frame-thumbnail' }] },
+    ],
+  } as unknown as (typeof NS_ROUTES)[number]);
+}
+
 if (!NS_ROUTES.some((r) => r.id === 'clonar-video-guru-h3')) {
   NS_ROUTES.push({
     id: 'clonar-video-guru-h3',

@@ -716,7 +716,7 @@ export interface Project {
   remixDurationSec?: number;
   remixSimilarity?: number;
   /** Clonar vídeo: motor escolhido no projeto (Viggle 2 = clona quadro a quadro; MiniMax H3 = recria com o vídeo como referência) */
-  cloneEngine?: 'viggle' | 'h3' | 'h3swap' | 'guru' | 'guruh3';
+  cloneEngine?: 'viggle' | 'h3' | 'h3swap' | 'guru' | 'guruh3' | 'h3wan';
   /** Log das execuções (mais recente no fim), para consultar depois de reiniciar o app. */
   log?: string[];
   firstFrame?: string;                 // caminho do primeiro frame (jpg)
