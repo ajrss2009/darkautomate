@@ -229,7 +229,15 @@ export async function guruMotionGenerate(job: MotionJob): Promise<string[]> {
           await sleep(15_000, job.signal);
         }
         const body = motionPayload({ projectId: job.projectId, video: videoUrl, image: imageUrls[w.image ?? 0] ?? imageUrls[0]!, prompt: w.prompt ?? job.prompt, subject: job.subject, ratio: job.ratio, seconds: w.seconds, trimStart: w.start, videoSec: job.videoSec });
-        const sent = await evalIn<{ ok: boolean; status: number; data: Record<string, unknown> }>(cdp, session, `fetch('/api/solicitacoes', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: ${JSON.stringify(JSON.stringify(body))} }).then(async (r) => ({ ok: r.ok, status: r.status, data: await r.json().catch(() => ({})) }))`, 60_000);
+        const send = () => evalIn<{ ok: boolean; status: number; data: Record<string, unknown> }>(cdp, session, `fetch('/api/solicitacoes', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: ${JSON.stringify(JSON.stringify(body))} }).then(async (r) => ({ ok: r.ok, status: r.status, data: await r.json().catch(() => ({})) }))`, 60_000);
+        let sent = await send();
+        /* 429 "você já possui 1 vídeo em geração": o Guru ainda trava o trecho anterior por alguns minutos depois de pronto
+           (gatos Guru+H3: o #449662 já baixado travou o projeto seguinte) — espera e reenvia, até 20 min */
+        for (const t1 = Date.now(); sent.status === 429 && /já possui|em geração|1 vídeo por vez/i.test(String(sent.data['error'] ?? sent.data['message'] ?? '')) && Date.now() - t1 < 20 * 60_000;) {
+          if (Date.now() - t1 < 1000) job.log('Guru Motion Control: a conta ainda está com o vídeo anterior em geração — aguardando para enviar…');
+          await sleep(30_000, job.signal);
+          sent = await send();
+        }
         if (!sent.ok || sent.data['success'] === false) throw new Error(`Guru Motion Control recusou o pedido (${sent.status}): ${String(sent.data['error'] ?? sent.data['message'] ?? '').slice(0, 200)}`);
         const id = Number((sent.data['solicitacao'] as { id?: number } | undefined)?.id ?? sent.data['id']) || 0;
         job.log(`Guru Motion Control: trecho ${i + 1}/${job.windows.length} enviado (${w.start.toFixed(1)}–${(w.start + w.seconds).toFixed(1)} s, ${w.seconds} s${id ? `, #${id}` : ''}) — gerando (média 5 a 12 min)…`);
