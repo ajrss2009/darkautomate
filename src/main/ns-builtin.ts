@@ -2292,7 +2292,7 @@ if (!NS_ROUTES.some((r) => r.id === 'clonar-video-guru-h3')) {
   NS_ROUTES.push({
     id: 'clonar-video-guru-h3',
     name: 'Clonar vídeo: Guru Motion Control + troca de personagem no MiniMax H3 (Wan2GP)',
-    description: '1) O vídeo anexado vai ao Motion Control do Guru (Kling Character to Video) com o quadro em que o personagem novo já está no lugar. 2) O clone do Guru é refeito pelo MiniMax H3 Ref2VA com a LoRA de troca de personagem do Wan2GP (h3_character_swap), em janelas de até 8 s, com a foto anexada do personagem como referência. O som é o do original.',
+    description: '1) O vídeo anexado vai ao Motion Control do Guru (Kling Character to Video) com o quadro em que o personagem novo já está no lugar. 2) O MiniMax H3 Ref2VA com a LoRA de troca de personagem do Wan2GP (h3_character_swap) troca o personagem direto no vídeo ORIGINAL, em janelas de até 8 s, com a foto anexada como referência; o vídeo final é o do H3 e out/comparacao-guru-h3.mp4 mostra os dois lado a lado. O som é o do original.',
     videoTypes: ['custom'],
     steps: [
       { id: 'frames', kind: 'free', label: 'Quadros com o personagem novo (Qwen Image Swap no Wan2GP)', scope: 'project', dependsOn: [], enabled: true,
@@ -2301,8 +2301,8 @@ if (!NS_ROUTES.some((r) => r.id === 'clonar-video-guru-h3')) {
       { id: 'motion', kind: 'free', label: 'Motion Control no Guru (movimento do original com o personagem novo)', scope: 'project', dependsOn: ['frames'], enabled: true,
         params: { projectId: 59260, maxSec: 60, frameAt: 'auto', ratio: 'Auto', frameEditors: ['wan2gp-qwen-swap', 'flow'], windowTimeoutMin: 60, output: 'out/guru-motion/clone-guru.mp4' },
         retry: { max: 2, backoffMs: 30000 }, timeoutSec: 21600, bindings: [{ type: 'builtin', tool: 'guru-motion' }] },
-      { id: 'edit', kind: 'edit', label: 'Troca de personagem no MiniMax H3 (LoRA character swap no Wan2GP, janelas de 8 s)', scope: 'project', dependsOn: ['motion'], enabled: true,
-        params: { source: 'out/guru-motion/clone-guru.mp4', windowSec: 8 },
+      { id: 'edit', kind: 'edit', label: 'Troca de personagem no MiniMax H3 sobre o vídeo ORIGINAL (LoRA character swap no Wan2GP) + comparação com o Guru', scope: 'project', dependsOn: ['motion'], enabled: true,
+        params: { source: 'original', compareWith: 'out/guru-motion/clone-guru.mp4', windowSec: 8 },
         retry: { max: 2, backoffMs: 30000 }, timeoutSec: 21600, bindings: [{ type: 'builtin', tool: 'h3-character-swap' }] },
       { id: 'metadata', kind: 'metadata', label: 'Título, descrição e tags', scope: 'project', dependsOn: ['edit'], enabled: true, params: {}, retry: { max: 1, backoffMs: 1000 }, timeoutSec: 900, optional: true, onFail: 'skip',
         bindings: [{ type: 'harness', harness: 'antigravity', model: 'gemini-4-hydrogen-low' }, { type: 'harness', harness: 'auto' }] },

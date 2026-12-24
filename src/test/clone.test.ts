@@ -201,7 +201,7 @@ assert.equal(ceo({ routeId: "clonar-video-guru-motion", skillId: "clonar-video-t
     assert.deepEqual(sp.images.map((x: { id: string }) => x.id), ["image"]); assert.deepEqual(sp.rest.map((x: { id: string }) => x.id), ["video", "review"]); }
   assert.equal((mo.params!["frameEditors"] as string[])[0], "wan2gp-qwen-swap");
   assert.equal(motionSafeText("a young woman; a cat with white chest and belly"), "a woman; a cat with white front and front");
-  assert.equal(mo.params!["output"], sw.params!["source"]);
+  assert.equal(sw.params!["source"], "original"); assert.equal(mo.params!["output"], sw.params!["compareWith"]);
   assert.equal(sw.bindings[0]!.type === "builtin" && sw.bindings[0]!.tool, "h3-character-swap");
   assert.equal(ceo({ routeId: "clonar-video-guru-h3" } as never), "guruh3");
   const wr = fs.mkdtempSync(path.join(os.tmpdir(), "wan-")); fs.mkdirSync(path.join(wr, "loras", "minimax_h3"), { recursive: true });

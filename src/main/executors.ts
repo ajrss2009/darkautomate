@@ -4821,27 +4821,33 @@ async function h3SwapRefine(c: ExecContext, o: ExecutorOptions): Promise<ExecRes
   const prm = (c.step.params ?? {}) as Record<string, unknown>;
   const cfg = c.settings.wan2gp;
   if (!cfg?.root) throw new Error('Wan2GP não configurado (a troca no H3 roda no Wan2GP: Provedores → Wan2GP)');
-  const source = String(prm['source'] ?? 'out/guru-motion/clone-guru.mp4');
-  const base = path.resolve(c.projectDir, source);
-  if (!fs.existsSync(base) || fs.statSync(base).size < 10_000) throw new Error(`a troca no H3 precisa do clone do Guru Motion (${source}) — rode a etapa do Guru antes`);
+  const source = String(prm['source'] ?? 'original');
   const inp = viggleInputs(c.project);
+  /* 'original' = o vídeo anexado (o reel do Instagram): o H3 troca o personagem no vídeo LIMPO — o clone do Guru como guia
+     só era copiado pelo H3, com os defeitos do Kling (sombra do personagem antigo, borrões) */
+  if (source === 'original' && !inp.video) throw new Error('anexe o vídeo que será clonado (anexo de vídeo no projeto)');
+  const base = source === 'original' ? attachmentPath(c.projectDir, inp.video!) : path.resolve(c.projectDir, source);
+  if (!fs.existsSync(base) || fs.statSync(base).size < 10_000) throw new Error(`a troca no H3 precisa do vídeo de origem (${source === 'original' ? 'anexo de vídeo' : source})`);
   const ref = inp.refs.map((x) => ({ a: x, f: attachmentPath(c.projectDir, x) })).find((x) => fs.existsSync(x.f));
   if (!ref) throw new Error('anexe a foto do personagem novo (imagem) — ela é a <Picture 1> da troca no H3');
   const subject = String(prm['subject'] ?? '').trim() || (ref.a.note && /[a-z]{3,}\s+[a-z]{3,}/i.test(ref.a.note) ? ref.a.note : '') || c.project.idea;
-  const total = await ff.run(c.settings.ffprobe, ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', base], c.signal).then((r) => parseFloat(r.stdout.trim()) || 0);
-  if (total < 1) throw new Error(`clone do Guru sem duração legível: ${source}`);
+  const full = await ff.run(c.settings.ffprobe, ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', base], c.signal).then((r) => parseFloat(r.stdout.trim()) || 0);
+  if (full < 1) throw new Error(`vídeo de origem sem duração legível: ${source}`);
+  const total = Math.min(full, Math.max(3, Number(c.project.targetDurationSec) || full));
   const win = clamp(Number(prm['windowSec'] ?? 8) || 8, 3, 10);
   const n = Math.max(1, Math.ceil(total / win - 0.05)), len = total / n;
-  const dir = path.join(c.outDir, 'h3-troca');
+  const dir = path.join(c.outDir, source === 'original' ? 'h3-original' : 'h3-troca');
   fs.mkdirSync(dir, { recursive: true });
   const dims = await ff.run(c.settings.ffprobe, ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', base], c.signal).then((r) => r.stdout.trim().split(',').map(Number)).catch(() => [720, 1280]);
-  const W = (dims[0] || 720) & ~1, H = (dims[1] || 1280) & ~1;
+  /* saída em 720 no lado menor (o reel vem em 1080x1920) */
+  const sc = Math.min(1, 720 / Math.min(dims[0] || 720, dims[1] || 1280));
+  const W = Math.round((dims[0] || 720) * sc) & ~1, H = Math.round((dims[1] || 1280) * sc) & ~1;
   const size = fitArea(W, H, Number(prm['megapixels'] ?? 0.45) || 0.45, 32);
   const lora = h3SwapLoraFile(cfg.root);
   const accel = String(prm['accelLora'] ?? h3SwapAccelLora(cfg.root));
   const client = Wan2gpClient.get(cfg, path.join(o.toolsDir ?? path.resolve(__dirname, '../../tools'), 'wan2gp_bridge.py'));
-  const baseSig = crypto.createHash('sha1').update(`${fs.statSync(base).size}:${fs.statSync(base).mtimeMs}:${ref.f}:${lora}`).digest('hex');
-  c.log(`troca de personagem no MiniMax H3 (Wan2GP, LoRA ${path.basename(lora)}): clone do Guru de ${total.toFixed(1)} s em ${n} janela(s) de ${len.toFixed(1)} s, referência ${path.basename(ref.f)}`);
+  const baseSig = crypto.createHash('sha1').update(`${fs.statSync(base).size}:${fs.statSync(base).mtimeMs}:${ref.f}:${lora}:${total.toFixed(2)}`).digest('hex');
+  c.log(`troca de personagem no MiniMax H3 (Wan2GP, LoRA ${path.basename(lora)}): ${source === 'original' ? 'vídeo original' : 'clone do Guru'} de ${total.toFixed(1)} s em ${n} janela(s) de ${len.toFixed(1)} s, referência ${path.basename(ref.f)}`);
   const parts: string[] = [];
   for (let i = 0; i < n; i++) {
     const nn = String(i + 1).padStart(2, '0');
@@ -4868,8 +4874,16 @@ async function h3SwapRefine(c: ExecContext, o: ExecutorOptions): Promise<ExecRes
   await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-f', 'concat', '-safe', '0', '-i', list, '-c', 'copy', joined], c.signal);
   const final = primaryFile('edit', c);
   ensureDir(final);
-  /* som: o do clone do Guru (que já é o som do original) */
-  await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-i', joined, '-i', base, '-map', '0:v:0', '-map', '1:a:0?', '-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k', '-shortest', final], c.signal);
+  /* som: o do vídeo de origem (o original, ou o clone do Guru que já traz o som do original) */
+  await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-i', joined, '-t', total.toFixed(3), '-i', base, '-map', '0:v:0', '-map', '1:a:0?', '-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k', '-shortest', final], c.signal);
+  /* COMPARAÇÃO: Guru (esquerda) × H3 no original (direita), lado a lado, com o som do original — out/comparacao-guru-h3.mp4 */
+  const cmpWith = prm['compareWith'] ? path.resolve(c.projectDir, String(prm['compareWith'])) : undefined;
+  if (cmpWith && fs.existsSync(cmpWith)) {
+    const cmp = path.join(c.outDir, 'comparacao-guru-h3.mp4');
+    await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-i', cmpWith, '-i', final, '-filter_complex', `[0:v]scale=${W}:${H}:force_original_aspect_ratio=decrease,pad=${W}:${H}:(ow-iw)/2:(oh-ih)/2,fps=24,setsar=1[a];[1:v]scale=${W}:${H},fps=24,setsar=1[b];[a][b]hstack=inputs=2:shortest=1[v]`, '-map', '[v]', '-map', '1:a:0?', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-shortest', cmp], c.signal)
+      .then(() => c.log(`comparação: ${path.basename(cmp)} (esquerda: Guru Motion · direita: H3 no vídeo original)`))
+      .catch((e) => c.log(`comparação não montada: ${(e as Error).message.slice(0, 160)}`));
+  }
   c.log(`clone pronto: ${path.basename(final)} (Guru Motion + troca de personagem no H3, ${n} janela(s))`);
   return { files: [final] };
 }
