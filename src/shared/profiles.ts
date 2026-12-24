@@ -32,7 +32,8 @@ const W = (template: string): Binding => ({ type: 'wan2gp', template });
 const COMFY_IMAGE = [C('krea2-turbo-t2i.json'), C('z-image-turbo-t2i.json'), W('wan2gp-image.json')];
 const COMFY_VIDEO = [C('minimax-h3-ref2v.json'), C('minimax-h3-t2v.json'), W('wan2gp-ltx2-i2v.json')];
 const COMFY_VOICE = [C('omnivoice-clone-tts.json'), W('wan2gp-tts.json')];
-const COMFY_MUSIC: Binding[] = [C('yue2-text2music.json'), W('wan2gp-music.json'), { type: 'builtin', tool: 'library-music' }];
+/* ACE-Step (8 passos, minutos) ANTES do YuE2 no Wan2GP: o YuE2 leva horas para 6 min de trilha numa GPU de 12 GB */
+const COMFY_MUSIC: Binding[] = [C('yue2-text2music.json'), W('wan2gp-music-ace.json'), W('wan2gp-music.json'), { type: 'builtin', tool: 'library-music' }];
 
 export const BUILTIN_PROFILES: ExecutorProfile[] = [
   { id: 'local-ollama', name: '100 % local — Ollama + ComfyUI', builtin: true,
