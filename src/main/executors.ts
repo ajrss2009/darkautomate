@@ -4823,7 +4823,8 @@ export function h3SwapPromptV15(target: string, subject: string): string {
     /* do <Picture 1> vem SÓ a identidade (cara, pelagem, manchas); a ROUPA e os acessórios são os de <Video 1> — com "clothing"
        o gato frajola perdeu o roupão rosa do original (roupão-rosa, 24/12) */
     "Take only the identity from <Picture 1>: face, head, fur or hair colour and markings, in every frame.",
-    'Keep every outfit, costume, accessory and prop the replaced character wears or holds in <Video 1> (robe, glasses, bandana, clothes), exactly as in <Video 1>.',
+    /* sem exemplos de roupa: "(robe, glasses, bandana…)" fez o H3 trocar o roupão rosa por uma bandana (24/12) */
+    'The new character wears exactly the same outfit as the replaced character in <Video 1>, with the same colours and fit, and holds the same objects; add no clothing or accessory that is not in <Video 1>.',
     "Follow the source performance's pose, gaze, facial expression and movement at every moment, and the camera, cuts and timing of <Video 1>.",
     'Every shot, cut and camera framing comes from <Video 1>, from its first frame to its last.',
     'Only this one character changes: every other person or animal in <Video 1> keeps their own look and actions.',
