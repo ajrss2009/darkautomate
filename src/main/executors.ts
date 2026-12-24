@@ -4818,7 +4818,7 @@ export function h3SwapAccelLora(wan2gpRoot: string): string {
  *  ComfyUI do app) lê o vídeo em contexto como <Video 1> (VU) — com VU2 a v1.5 só COPIA o vídeo (gato laranja continuou laranja) */
 export function h3SwapAligned(lora: string): boolean { return /v1[._]1|aligned|bfs/i.test(path.basename(lora)); }
 /** pedido da v1.5 (o mesmo do workflow do ComfyUI): quem sai em <Video 1>, quem entra em <Picture 1> */
-export function h3SwapPromptV15(target: string, subject: string, look = false): string {
+export function h3SwapPromptV15(target: string, subject: string, look = false, keep = ''): string {
   return [`Replace ${target ? `the one in <Video 1> who is ${target}` : 'the main character in <Video 1>'} with the character in <Picture 1>: ${subject}.`,
     /* do <Picture 1> vem SÓ a identidade (cara, pelagem, manchas); a ROUPA e os acessórios são os de <Video 1> — com "clothing"
        o gato frajola perdeu o roupão rosa do original (roupão-rosa, 24/12) */
@@ -4828,6 +4828,7 @@ export function h3SwapPromptV15(target: string, subject: string, look = false): 
     "Follow the source performance's pose, gaze, facial expression and movement at every moment, and the camera, cuts and timing of <Video 1>.",
     'Every shot, cut and camera framing comes from <Video 1>, from its first frame to its last.',
     'Only this one character changes: every other person or animal in <Video 1> keeps their own look and actions.',
+    ...(keep ? [`Do not change ${keep}: they keep their own species, face, fur and clothing in every frame.`] : []),
     'Preserve the scene and the sound of <Video 1>. No caption or subtitle text anywhere.',
     /* janelas 2+: <Picture 2> = quadro da 1ª janela, o personagem novo JÁ trocado e vestido — a 2ª janela do roupão rosa,
        gerada sem saber da 1ª, saiu sem o roupão (24/12) */
@@ -4859,6 +4860,23 @@ async function h3SwapRefine(c: ExecContext, o: ExecutorOptions): Promise<ExecRes
   const n = Math.max(1, Math.ceil(total / win - 0.05)), len = total / n;
   const dir = path.join(c.outDir, source === 'original' ? 'h3-original' : 'h3-troca');
   fs.mkdirSync(dir, { recursive: true });
+  /* QUEM SAI, em inglês e pela imagem: o revisor (harness do projeto) olha o 1º quadro e a foto. Com o alvo em português
+     ("o gato preto ao lado do husky") o H3 trocou o HUSKY (cinema-16+, 24/12) — o gato preto já parecia frajola */
+  let swapT = target, keep = '';
+  if (!h3SwapAligned(h3SwapLoraFile(cfg.root)) && !prm['target']) {
+    const tj = path.join(dir, 'alvo.json'), want = crypto.createHash('sha1').update(`${swapOnly(c.project.idea)}:${fs.statSync(base).size}`).digest('hex');
+    try { const j = JSON.parse(fs.readFileSync(tj, 'utf8')) as { sig?: string; target?: string; keep?: string }; if (j.sig === want && j.target) { swapT = j.target; keep = j.keep ?? ''; } } catch { /* perguntar */ }
+    if (swapT === target) {
+      const fr = path.join(dir, 'alvo-quadro.jpg');
+      try {
+        await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-ss', '0.5', '-i', base, '-frames:v', '1', '-vf', 'scale=-2:720', fr], c.signal);
+        const out = await askProjectHarness(c, `Image 1 is a frame of a video. Image 2 is a NEW character that will replace ONE character of that video.\nThe user's request (Portuguese): "${swapOnly(c.project.idea)}"\nAnswer ONLY with JSON: {"target":"short English description of the ONE character in image 1 that must be replaced, with its position and distinctive look (e.g. 'the small black cat on the left, beside the husky')","keep":"short English list of the OTHER characters in image 1 that must stay unchanged (e.g. 'the husky and the man in the red vest'), or empty"}`, [fr, ref.f], dir);
+        const m = /\{[\s\S]*\}/.exec(out); const j = m ? JSON.parse(m[0]) as { target?: string; keep?: string } : {};
+        if (j.target && j.target.length > 5) { swapT = j.target.trim().replace(/^the\s+one\s+/i, ''); keep = (j.keep ?? '').trim(); fs.writeFileSync(tj, JSON.stringify({ sig: want, target: swapT, keep }, null, 2)); }
+        c.log(`revisor: troca ${swapT}${keep ? ` · mantém ${keep}` : ''}`);
+      } catch (e) { if (c.signal.aborted) throw e; c.log(`revisor não respondeu sobre quem trocar (${(e as Error).message.slice(0, 120)}) — usando o pedido do projeto`); }
+    }
+  }
   const dims = await ff.run(c.settings.ffprobe, ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', base], c.signal).then((r) => r.stdout.trim().split(',').map(Number)).catch(() => [720, 1280]);
   /* saída em 720 no lado menor (o reel vem em 1080x1920) */
   const sc = Math.min(1, 720 / Math.min(dims[0] || 720, dims[1] || 1280));
@@ -4876,14 +4894,15 @@ async function h3SwapRefine(c: ExecContext, o: ExecutorOptions): Promise<ExecRes
     const nn = String(i + 1).padStart(2, '0');
     const part = path.join(dir, `refeito-${nn}.mp4`), sig = part + '.origem';
     /* janelas 2+ (v1.5) dependem do visual da 1ª: assinatura própria (a 1ª continua reaproveitável) */
-    const wantSig = i > 0 && !h3SwapAligned(lora) ? `${baseSig}:visual` : baseSig;
+    const tSig = swapT === target && !keep ? '' : `:${crypto.createHash('sha1').update(swapT + '|' + keep).digest('hex').slice(0, 10)}`;
+    const wantSig = (i > 0 && !h3SwapAligned(lora) ? `${baseSig}:visual` : baseSig) + tSig;
     try { if (fs.statSync(part).size > 10_000 && fs.readFileSync(sig, 'utf8') === wantSig) { c.log(`janela ${i + 1}/${n}: reaproveitada`); parts.push(part); continue; } } catch { /* refazer */ }
     const seg = path.join(dir, `janela-${nn}.mp4`);
     await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-ss', (i * len).toFixed(3), '-i', base, '-t', len.toFixed(3), '-vf', 'fps=24,format=yuv420p', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18', '-c:a', 'aac', '-b:a', '160k', seg], c.signal);
     const aligned = h3SwapAligned(lora);
     if (i > 0 && !aligned && !fs.existsSync(lookFrame) && parts[0]) await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-ss', (len / 2).toFixed(3), '-i', parts[0], '-frames:v', '1', lookFrame], c.signal).catch(() => undefined);
     const look = i > 0 && !aligned && fs.existsSync(lookFrame);
-    const settings: Record<string, unknown> = { prompt: aligned ? h3SwapPrompt(subject) : h3SwapPromptV15(target, subject, look), video_guide: seg, image_refs: look ? [ref.f, lookFrame] : [ref.f], video_prompt_type: aligned ? 'IVU2' : 'IVU',
+    const settings: Record<string, unknown> = { prompt: aligned ? h3SwapPrompt(subject) : h3SwapPromptV15(swapT, subject, look, keep), video_guide: seg, image_refs: look ? [ref.f, lookFrame] : [ref.f], video_prompt_type: aligned ? 'IVU2' : 'IVU',
       activated_loras: [lora, accel], loras_multipliers: '1.0 1.0', num_inference_steps: 8, guidance_scale: 1, flow_shift: 12, sample_solver: 'euler',
       video_length: `${Math.max(1, Math.round(len))}s`, resolution: `${size.width}x${size.height}`, seed: parseInt(crypto.createHash('md5').update(c.project.id).digest('hex').slice(0, 8), 16) % 2147483647 };
     const model = String(prm['model'] ?? 'minimax_h3_ref2va');
