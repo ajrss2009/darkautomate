@@ -4837,6 +4837,21 @@ export function h3SwapAccelLora(wan2gpRoot: string): string {
 }
 /** modo da LoRA de troca: a v1.1 (BFS, "Aligned Guide") lê o vídeo como guia alinhado (VU2); a v1.5 (a do workflow do
  *  ComfyUI do app) lê o vídeo em contexto como <Video 1> (VU) — com VU2 a v1.5 só COPIA o vídeo (gato laranja continuou laranja) */
+/** Janelas da troca no H3 respeitando os CORTES do vídeo: cada plano vira um ou mais trechos de até `win` s (iguais dentro
+ *  do plano); planos curtos (< 0,75 s) entram no vizinho. Sem cortes = janelas iguais como antes. Função pura.
+ *  (roupão listrado, 25/12: a janela atravessava o corte para a COBRA e o H3 emendou tudo num plano só, sem a cobra) */
+export function h3Segments(total: number, win: number, cuts: number[]): Array<{ s: number; d: number }> {
+  const cs = [...new Set(cuts.filter((t) => t > 0.75 && t < total - 0.75).map((t) => Math.round(t * 1000) / 1000))].sort((a, b) => a - b);
+  const bounds = [0, ...cs, total];
+  const shots: Array<{ s: number; d: number }> = [];
+  for (let i = 0; i < bounds.length - 1; i++) {
+    const d = bounds[i + 1]! - bounds[i]!;
+    if (d < 0.75 && shots.length) shots[shots.length - 1]!.d += d; else shots.push({ s: bounds[i]!, d });
+  }
+  const out: Array<{ s: number; d: number }> = [];
+  for (const sh of shots) { const k = Math.max(1, Math.ceil(sh.d / win - 0.05)); for (let j = 0; j < k; j++) out.push({ s: sh.s + (sh.d / k) * j, d: sh.d / k }); }
+  return out;
+}
 export function h3SwapAligned(lora: string): boolean { return /v1[._]1|aligned|bfs/i.test(path.basename(lora)); }
 /** pedido da v1.5 (o mesmo do workflow do ComfyUI): quem sai em <Video 1>, quem entra em <Picture 1> */
 export function h3SwapPromptV15(target: string, subject: string, look = false, keep = ''): string {
@@ -4881,7 +4896,13 @@ async function h3SwapRefine(c: ExecContext, o: ExecutorOptions): Promise<ExecRes
   if (full < 1) throw new Error(`vídeo de origem sem duração legível: ${source}`);
   const total = Math.min(full, Math.max(3, Number(c.project.targetDurationSec) || full));
   const win = clamp(Number(prm['windowSec'] ?? 8) || 8, 3, 10);
-  const n = Math.max(1, Math.ceil(total / win - 0.05)), len = total / n;
+  /* cortes do vídeo (mudança de plano): as janelas não atravessam um corte */
+  const cuts = await ff.run(c.settings.ffmpeg, ['-hide_banner', '-v', 'info', '-t', total.toFixed(3), '-i', base, '-an', '-vf', "select='gt(scene,0.35)',showinfo", '-f', 'null', '-'], c.signal)
+    .then((r) => [...`${r.stdout}\n${r.stderr}`.matchAll(/pts_time:([\d.]+)/g)].map((m) => Number(m[1]))).catch(() => [] as number[]);
+  const segs = h3Segments(total, win, cuts);
+  const n = segs.length, len = total / n;
+  const byCuts = cuts.length > 0;
+  if (byCuts) c.log(`cortes no vídeo: ${cuts.map((t) => t.toFixed(1) + ' s').join(', ')} → ${n} trecho(s) que não atravessam um corte`);
   const dir = path.join(c.outDir, source === 'original' ? 'h3-original' : 'h3-troca');
   fs.mkdirSync(dir, { recursive: true });
   const lora = h3SwapLoraFile(cfg.root);
@@ -4941,27 +4962,53 @@ async function h3SwapRefine(c: ExecContext, o: ExecutorOptions): Promise<ExecRes
     const parts: string[] = [];
     /* quadro do personagem novo na 1ª janela (meio dela): referência de visual/roupa para as janelas seguintes */
     const lookFrame = path.join(pdir, 'visual-janela-01.png');
+    /* plano sem o personagem que sai (a cobra no chão): copia o trecho, sem H3 — o revisor olha o quadro do meio */
+    const presFile = path.join(pdir, 'presenca.json');
+    let pres: Record<string, boolean> = {}; try { pres = JSON.parse(fs.readFileSync(presFile, 'utf8')) as Record<string, boolean>; } catch { /* novo */ }
+    const visible = async (sg: { s: number; d: number }): Promise<boolean> => {
+      if (!byCuts || aligned) return true;
+      const key = `${sg.s.toFixed(2)}+${sg.d.toFixed(2)}|${sw.target}`;
+      if (key in pres) return pres[key]!;
+      const fr = path.join(pdir, `plano-${sg.s.toFixed(2)}.jpg`);
+      try {
+        await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-ss', (sg.s + sg.d / 2).toFixed(3), '-i', base, '-frames:v', '1', '-vf', 'scale=-2:540', fr], c.signal);
+        const out = await askProjectHarnessJson(c, `Is this character visible in the image (even partially): ${sw.target}?\nAnswer ONLY with JSON: {"visible": true} or {"visible": false}`, [fr], pdir);
+        const v = out ? (JSON.parse(out) as { visible?: boolean }).visible : undefined;
+        if (typeof v !== 'boolean') return true;
+        pres[key] = v; fs.writeFileSync(presFile, JSON.stringify(pres, null, 2));
+        return v;
+      } catch (e) { if (c.signal.aborted) throw e; return true; }
+    };
+    let firstSwapped = -1;
     for (let i = 0; i < n; i++) {
       const nn = String(i + 1).padStart(2, '0');
+      const sg = segs[i]!, segSig = byCuts ? `:${sg.s.toFixed(2)}+${sg.d.toFixed(2)}` : '';
       const part = path.join(pdir, `refeito-${nn}.mp4`), sig = part + '.origem';
       /* janelas 2+ (v1.5) dependem do visual da 1ª: assinatura própria (a 1ª continua reaproveitável) */
-      const wantSig = (i > 0 && !aligned ? `${baseSig}:visual` : baseSig) + tSig;
-      try { if (fs.statSync(part).size > 10_000 && fs.readFileSync(sig, 'utf8') === wantSig) { c.log(`${tag}janela ${i + 1}/${n}: reaproveitada`); parts.push(part); continue; } } catch { /* refazer */ }
+      const wantSig = (i > 0 && !aligned ? `${baseSig}:visual` : baseSig) + tSig + segSig;
+      try { if (fs.statSync(part).size > 10_000 && fs.readFileSync(sig, 'utf8') === wantSig) { c.log(`${tag}janela ${i + 1}/${n}: reaproveitada`); parts.push(part); if (firstSwapped < 0 && !fs.existsSync(part + '.copia')) firstSwapped = parts.length - 1; continue; } } catch { /* refazer */ }
       const seg = path.join(pdir, `janela-${nn}.mp4`);
-      await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-ss', (i * len).toFixed(3), '-i', src, '-t', len.toFixed(3), '-vf', 'fps=24,format=yuv420p', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18', '-c:a', 'aac', '-b:a', '160k', seg], c.signal);
-      if (i > 0 && !aligned && !fs.existsSync(lookFrame) && parts[0]) await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-ss', (len / 2).toFixed(3), '-i', parts[0], '-frames:v', '1', lookFrame], c.signal).catch(() => undefined);
-      const look = i > 0 && !aligned && fs.existsSync(lookFrame);
+      if (!(await visible(sg))) {
+        c.log(`${tag}janela ${i + 1}/${n} (${sg.s.toFixed(1)}–${(sg.s + sg.d).toFixed(1)} s): o personagem não aparece neste plano — trecho copiado do vídeo, sem H3`);
+        await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-ss', sg.s.toFixed(3), '-i', src, '-t', sg.d.toFixed(3), '-an', '-vf', `scale=${W}:${H}:force_original_aspect_ratio=decrease,pad=${W}:${H}:(ow-iw)/2:(oh-ih)/2,fps=24,setsar=1,format=yuv420p`, '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18', part], c.signal);
+        fs.writeFileSync(sig, wantSig); fs.writeFileSync(part + '.copia', '1'); parts.push(part); continue;
+      }
+      try { fs.unlinkSync(part + '.copia'); } catch { /* não era cópia */ }
+      await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-ss', sg.s.toFixed(3), '-i', src, '-t', sg.d.toFixed(3), '-vf', 'fps=24,format=yuv420p', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18', '-c:a', 'aac', '-b:a', '160k', seg], c.signal);
+      if (firstSwapped >= 0 && !aligned && !fs.existsSync(lookFrame)) await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-ss', (segs[firstSwapped]!.d / 2).toFixed(3), '-i', parts[firstSwapped]!, '-frames:v', '1', lookFrame], c.signal).catch(() => undefined);
+      const look = firstSwapped >= 0 && !aligned && fs.existsSync(lookFrame);
       const settings: Record<string, unknown> = { prompt: aligned ? h3SwapPrompt(subject) : h3SwapPromptV15(sw.target, subject, look, sw.keep), video_guide: seg, image_refs: look ? [sw.r.f, lookFrame] : [sw.r.f], video_prompt_type: aligned ? 'IVU2' : 'IVU',
         activated_loras: [lora, accel], loras_multipliers: '1.0 1.0', num_inference_steps: 8, guidance_scale: 1, flow_shift: 12, sample_solver: 'euler',
-        video_length: `${Math.max(1, Math.round(len))}s`, resolution: `${size.width}x${size.height}`, seed: parseInt(crypto.createHash('md5').update(c.project.id).digest('hex').slice(0, 8), 16) % 2147483647 };
-      c.log(`${tag}janela ${i + 1}/${n} (${(i * len).toFixed(1)}–${((i + 1) * len).toFixed(1)} s): H3 Ref2VA + troca de personagem no Wan2GP…`);
+        video_length: `${Math.max(1, Math.round(sg.d))}s`, resolution: `${size.width}x${size.height}`, seed: parseInt(crypto.createHash('md5').update(c.project.id).digest('hex').slice(0, 8), 16) % 2147483647 };
+      c.log(`${tag}janela ${i + 1}/${n} (${sg.s.toFixed(1)}–${(sg.s + sg.d).toFixed(1)} s): H3 Ref2VA + troca de personagem no Wan2GP…`);
       const res = await client.generate(model, settings, c.signal, c.log);
       if (res.unknownKeys.length && i === 0) c.log(`Wan2GP: chaves desconhecidas para ${model}: ${res.unknownKeys.join(', ')}`);
       const pick = res.files.find((f) => /\.(mp4|mov|webm|mkv)$/i.test(f) && fs.existsSync(f));
       if (!pick) throw new Error(`o H3 (troca de personagem) não gerou a janela ${i + 1}: ${res.files.join(', ')}`);
-      await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-i', pick, '-t', len.toFixed(3), '-an', '-vf', `scale=${W}:${H}:force_original_aspect_ratio=decrease,pad=${W}:${H}:(ow-iw)/2:(oh-ih)/2,fps=24,setsar=1,format=yuv420p`, '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18', part], c.signal);
+      await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-i', pick, '-t', sg.d.toFixed(3), '-an', '-vf', `scale=${W}:${H}:force_original_aspect_ratio=decrease,pad=${W}:${H}:(ow-iw)/2:(oh-ih)/2,fps=24,setsar=1,format=yuv420p`, '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18', part], c.signal);
       fs.writeFileSync(sig, wantSig);
       parts.push(part);
+      if (firstSwapped < 0) firstSwapped = parts.length - 1;
     }
     const list = path.join(pdir, 'lista.txt');
     fs.writeFileSync(list, parts.map((f) => `file '${f.replace(/\\/g, '/').replace(/'/g, "'\\''")}'`).join('\n'));

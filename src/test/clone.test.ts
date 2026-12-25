@@ -8,7 +8,7 @@ import { NS_ROUTES as NSR_GURU } from "../main/ns-builtin";
 import { framePhaseSteps } from "../main/batch";
 import { splitImages } from "../main/engine";
 import { motionSafeText } from "../main/guru-motion";
-import { h3SwapAligned, h3SwapPromptV15, h3SwapLoraFile, h3SwapPrompt, H3_SWAP_LORA_URL, h3SwapAccelLora, H3_SWAP_ACCEL_URL } from "../main/executors";
+import { h3Segments, h3SwapAligned, h3SwapPromptV15, h3SwapLoraFile, h3SwapPrompt, H3_SWAP_LORA_URL, h3SwapAccelLora, H3_SWAP_ACCEL_URL } from "../main/executors";
 import * as assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import * as fs from 'node:fs';
@@ -228,3 +228,10 @@ main().catch((e) => { console.error(e); process.exit(1); });
   BUILTIN_TOOL_VERSION['h3-character-swap'] = (BUILTIN_TOOL_VERSION['h3-character-swap'] ?? 0) + 1;
   if (cacheKey(p, st, b) === k1) throw new Error('cacheKey não mudou com BUILTIN_TOOL_VERSION');
   BUILTIN_TOOL_VERSION['h3-character-swap']! -= 1; }
+
+{ /* janelas do H3 não atravessam cortes */
+  const a = h3Segments(15, 8, []); if (a.length !== 2 || Math.abs(a[1]!.s - 7.5) > 1e-6) throw new Error('h3Segments sem cortes');
+  const b = h3Segments(22, 8, [9.4, 11.2, 11.5]); /* 11.5 a 0,3 s do corte anterior entra no plano */
+  if (b.some((x) => x.s < 9.4 && x.s + x.d > 9.41)) throw new Error('janela atravessa o corte 9.4');
+  if (Math.abs(b.reduce((t, x) => t + x.d, 0) - 22) > 1e-6) throw new Error('h3Segments não cobre o vídeo');
+  if (b.some((x) => x.d > 8.0001)) throw new Error('trecho maior que a janela'); }

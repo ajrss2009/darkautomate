@@ -323,7 +323,7 @@ export function withDramaExtras<T extends { steps: RouteStep[] }>(route: T, proj
 
 /** versão da LÓGICA de ferramentas embutidas: subir aqui quando a ferramenta passa a gerar outra coisa com os mesmos
  *  parâmetros (troca no H3: pedido v1.5 + roupa do vídeo) — senão o cache reaproveita a saída antiga e a etapa é pulada */
-export const BUILTIN_TOOL_VERSION: Record<string, number> = { 'h3-character-swap': 7 };
+export const BUILTIN_TOOL_VERSION: Record<string, number> = { 'h3-character-swap': 8 };
 
 export function cacheKey(project: Project, step: RouteStep, binding: Binding, scene?: Scene): string {
   const h = crypto.createHash('sha256');
