@@ -87,7 +87,7 @@ import { buildEpisodes, episodeLabels, genderOf, ctaHookPrompt, parseCtaHook, pr
 import { castNames as storyCast, readRecapInfo, buildRecap, parseRecapPick, prevClips, recapInfoFile, recapPickFile, recapPickPrompt, recapPlan, RECAP_VOICE_MIN, RECAP_VOICE_MAX } from './recap';
 import { IMAGE_EXT, takeMedia, bankCoverage, words as mediaWords } from './media-bank';
 import { llmJson } from './editor';
-import { languageName, remixReferenceMissing } from './prompts';
+import { languageName, remixReferenceMissing, usesRef2vShots } from './prompts';
 import { inScene } from './characters';
 import { isPerson, projectThumbDesign, renderThumb, type SnapHtml , thumbText as thumbTextOf, THUMB_ASPECT, thumbSize } from './thumb-render';
 import { THUMB_DESIGN_TEMPLATES } from '../shared/thumbdesign';
@@ -512,10 +512,40 @@ async function ensureRemixSpeechAndLength(c: ExecContext, o: ExecutorOptions): P
  * Grant", mas na bíblia deixou a Betty ruiva de cabelo curto loira de cabelo longo e deu ao Hal chapéu e cicatriz que não
  * existem — o H3 copiou tudo. Personagem, ambiente e objeto vêm só do que a leitura viu. Função pura.
  */
+/** Falas de um plano de cenas (narration + line dos planos) ou de um roteiro (linhas "NOME: fala"). Função pura. */
+export function speechLinesOf(kind: string, text: string): string[] {
+  if (kind === 'scene_plan') {
+    try {
+      const j = JSON.parse(text) as unknown; const arr = Array.isArray(j) ? j : ((j as { scenes?: unknown[] })?.scenes ?? []);
+      const out: string[] = [];
+      for (const sc of arr as Array<{ narration?: string; shots?: Array<{ line?: string }> }>) {
+        const shotLines = (sc.shots ?? []).map((x) => String(x.line ?? '').trim()).filter(Boolean);
+        if (shotLines.length) out.push(...shotLines); else if (String(sc.narration ?? '').trim()) out.push(String(sc.narration));
+      }
+      return out;
+    } catch { return []; }
+  }
+  return text.split(/\r?\n/).map((l) => /^\s*[-*]?\s*\**([A-ZÀ-Ú][\wÀ-ú .'-]{0,30})\**\s*:\s*(.+)$/.exec(l)?.[2]?.trim() ?? '').filter((l) => l.length > 3);
+}
+
+const EN_WORDS = new Set('the a an and you i is are was were to of in it that this what my your me he she we they not do don\'t i\'m it\'s have has with for on at be all but so if just can will would think want go'.split(' '));
+const PT_WORDS = new Set('o a os as e você eu é são era foi de do da em que isso isto meu minha seu sua me ele ela nós eles não com para por um uma mas se só pode vai quer acho estou está tá tudo nada'.split(' '));
+/** Fração das falas que parecem inglês (mais palavras comuns do inglês que do português). Função pura. */
+export function englishShare(lines: string[]): number {
+  if (!lines.length) return 0;
+  let en = 0;
+  for (const l of lines) {
+    const w = l.toLowerCase().replace(/[^a-zà-ú' ]+/g, ' ').split(/\s+/).filter(Boolean);
+    const e = w.filter((x) => EN_WORDS.has(x)).length, p = w.filter((x) => PT_WORDS.has(x)).length;
+    if (e >= 2 && e > p * 1.5) en++;
+  }
+  return en / lines.length;
+}
+
 export function hqFidelityRule(kind: string): string {
   const base = 'FIDELIDADE À HQ (vence qualquer outra regra): ';
   if (kind === 'asset_design') return `\n${base}cada personagem, cenário e objeto da bíblia vem SÓ do que a LEITURA acima descreve. PERSONAGENS: cor e comprimento do cabelo, penteado, cor e tipo da roupa, idade aparente e gênero exatamente como lidos (ruiva de cabelo curto continua ruiva de cabelo curto); NÃO acrescente cicatriz, tatuagem, chapéu, óculos, joia, barba ou qualquer traço que a leitura não citou. AMBIENTES: só os lugares que aparecem nos quadros, com a luz, as cores e os elementos lidos (rua à noite com letreiro de cinema, sala de cinema…), nada de cômodos ou locais inventados. OBJETOS: só os que a leitura cita. ÉPOCA: a que a roupa e os cenários lidos indicam. Quando a leitura não disser um detalhe, deixe simples e neutro (ex.: "roupa escura lisa"), nunca invente um marcante.\n`;
-  if (kind === 'scene_plan' || kind === 'script') return `\n${base}personagens, roupas, lugares e objetos de cada cena são os da LEITURA e da bíblia — nada de acessórios, cenários ou objetos que os quadros não mostram.\n`;
+  if (kind === 'scene_plan' || kind === 'script') return `\n${base}personagens, roupas, lugares e objetos de cada cena são os da LEITURA e da bíblia — nada de acessórios, cenários ou objetos que os quadros não mostram. As FALAS vão no idioma do projeto: o texto dos balões é TRADUZIDO (nunca copiado em outra língua).\n`;
   return '';
 }
 
@@ -644,7 +674,7 @@ const harnessExec = (o: ExecutorOptions): Executor => async (c) => {
   if (env?.['USERPROFILE']) c.log(`Antigravity com a conta "${c.project.agyAccount || c.settings.automations?.agyAccount}"${c.project.agyAccount ? ' (escolhida no projeto)' : ' (padrão de Automações)'}`);
   /* modelos locais em modo estrito: etapas que gravam JSON (plano de cenas, metadados) usam decodificação guiada —
      a resposta só pode ser JSON no esquema da etapa (sem ferramentas: o app grava o arquivo) */
-  const schema = isHttpHarness(cfg) && cfg.strict !== false ? stepSchema(c.step.kind) : undefined;
+  const schema = isHttpHarness(cfg) && cfg.strict !== false ? stepSchema(c.step.kind, { h3: usesRef2vShots(c.project) }) : undefined;
   /* HQ com modelo LOCAL (HTTP): o modelo não abre as páginas sozinho — o app corta cada página em faixas, o modelo de visão
      lê uma por vez (reference/leitura-hq.md) e a leitura entra no pedido. params.readModel escolhe outro modelo de leitura
      (ex.: qwen3-vl-8b quando o 4B erra quem é quem). */
@@ -707,6 +737,26 @@ const harnessExec = (o: ExecutorOptions): Executor => async (c) => {
   }
   if (!fs.existsSync(file)) throw new Error(`o harness não gravou ${path.relative(cwd, file)}`);
   validateText(c.step.kind, file);
+  /* IDIOMA DO PROJETO: as falas saem no idioma do projeto — o plano de cenas da HQ "Love for Grant" copiou os balões em
+     inglês num projeto pt-BR e os clipes falaram inglês. Falas em inglês num projeto em outra língua → pede a tradução (até 2×). */
+  if ((c.step.kind === 'scene_plan' || c.step.kind === 'script') && !/^en/i.test(c.project.language ?? 'pt-BR')) {
+    for (let fix = 1; fix <= 2; fix++) {
+      const lines = speechLinesOf(c.step.kind, fs.readFileSync(file, 'utf8'));
+      const share = englishShare(lines);
+      if (lines.length < 2 || share <= 0.3) break;
+      const lang = languageName(c.project.language);
+      c.log(`⚠ ${Math.round(share * 100)}% das falas estão em inglês e o projeto é em ${lang} — pedindo a tradução (${fix}/2)`);
+      const cur = fs.readFileSync(file, 'utf8');
+      const ask = `O arquivo ${path.basename(file)} abaixo tem falas em INGLÊS, mas o vídeo é em ${lang}. Reescreva o arquivo INTEIRO igual, só com TODAS as falas (${c.step.kind === 'scene_plan' ? '"narration" e "line" dos planos' : 'os diálogos'}) traduzidas para ${lang} natural, curtas, no mesmo sentido; nomes próprios ficam. Campos em inglês para o gerador de imagem/vídeo (visualIntent, action, setting, voice, wardrobe…) continuam em inglês.${schema ? ` Responda SOMENTE com o conteúdo do arquivo.` : ` Grave o arquivo ${path.relative(cwd, file).split(path.sep).join('/')}.`}\n\n${cur.slice(0, 60000)}`;
+      const r2 = await runHarness(cfg, { cwd, prompt: ask, model, effort, signal: c.signal, onLine: c.log, timeoutSec: stepTimeoutSec(c.step, c.project.targetDurationSec) + 30, env, schema,
+        tools: schema ? undefined : { roots: [c.projectDir], allowShell: false } });
+      if (schema || isHttpHarness(cfg)) {
+        const raw = prov.stripFences(r2.stdout).trim();
+        if (raw && (c.step.kind !== 'scene_plan' || (() => { try { JSON.parse(raw); return true; } catch { return false; } })())) fs.writeFileSync(file, raw);
+      }
+      validateText(c.step.kind, file);
+    }
+  }
   /* REMIX: as falas têm de caber no ritmo do original (±20% de palavras em cada trecho). O roteiro saiu com 1762
      palavras para 335 do original (moeda 15/12) — as falas não cabiam nos planos. Fora da faixa → pede a correção (até 2×). */
   if (c.step.kind === 'script' && /remix/i.test(c.project.skillId ?? '') && c.project.remixMode !== 'new-story') {

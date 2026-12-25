@@ -403,7 +403,9 @@ export function usesRef2vShots(p: Pick<Project, 'route'>): boolean {
   return !!p.route?.steps?.some((s) => s.enabled !== false && s.kind === 'video'
     && s.bindings.some((b) => (b.type === 'comfyui' && /minimax-h3-taomate-ref2v/i.test(String(b.workflow ?? '')))
       /* Guru Studio: o vídeo sai dos planos (prompt ref2v + painel/retratos) — sem planos o plano vinha pobre (parte 1 do Ressuscitei) */
-      || (b.type === 'flow' && (b as { site?: string }).site === 'guru')));
+      || (b.type === 'flow' && (b as { site?: string }).site === 'guru')
+      /* Wan2GP MiniMax H3 ref2va (UltraFrame, HyperFlow…): o executor também monta o prompt pelos planos */
+      || (b.type === 'wan2gp' && /h3.*ref2va|ref2va.*h3/i.test(String((b as { template?: string }).template ?? '')))));
 }
 
 /**

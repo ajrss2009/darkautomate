@@ -291,3 +291,19 @@ main().catch((e) => { console.error(e); process.exit(1); });
   const r = hqFidelityRule("asset_design");
   if (!/cicatriz/.test(r) || !/AMBIENTES/.test(r) || !/OBJETOS/.test(r)) throw new Error("hqFidelityRule bíblia");
   if (!hqFidelityRule("scene_plan") || hqFidelityRule("video")) throw new Error("hqFidelityRule etapas"); }
+
+{ /* falas no idioma do projeto: inglês num projeto pt-BR é detectado */
+  const { englishShare, speechLinesOf } = require("../main/executors") as typeof import("../main/executors");
+  const plan = JSON.stringify([{ narration: "x", shots: [{ line: "YOU ALWAYS SEEM TO BE PASSING ME BY, HAL." }, { line: "OH, HI, BETTY. I'M SORRY! I WAS DEEP IN THOUGHT." }] }, { narration: "Você sempre passa por mim, Hal." }]);
+  const l = speechLinesOf("scene_plan", plan);
+  if (l.length !== 3) throw new Error("speechLinesOf plano: " + l.length);
+  if (Math.abs(englishShare(l) - 2 / 3) > 0.01) throw new Error("englishShare: " + englishShare(l));
+  if (englishShare(speechLinesOf("script", "HAL: Eu não consigo dizer o que penso.\nBETTY: Você quer ir ao cinema?")) !== 0) throw new Error("pt-BR marcado como inglês"); }
+
+{ /* H3: o modelo local é obrigado a escrever os planos (quem fala + fala) — rota Wan2GP H3 ref2va também conta */
+  const { stepSchema } = require("../shared/strict") as typeof import("../shared/strict");
+  const { usesRef2vShots } = require("../main/prompts") as typeof import("../main/prompts");
+  const h3 = stepSchema("scene_plan", { h3: true }) as { items: { required: string[]; properties: { shots: { items: { required: string[] } } } } };
+  if (!h3.items.required.includes("shots") || !h3.items.properties.shots.items.required.includes("line")) throw new Error("esquema H3 sem planos");
+  const route = { steps: [{ id: "video", kind: "video", enabled: true, bindings: [{ type: "wan2gp", template: "wan2gp-h3-ultraframe-ref2va.json" }] }] } as never;
+  if (!usesRef2vShots({ route })) throw new Error("Wan2GP H3 ref2va não pede planos"); }

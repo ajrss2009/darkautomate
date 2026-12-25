@@ -73,7 +73,36 @@ export const METADATA_SCHEMA = {
   },
 } as const;
 
-/** Esquema JSON da saída de uma etapa (undefined = saída livre, ex.: HTML da cena). */
-export function stepSchema(kind: string): object | undefined {
-  return kind === 'scene_plan' ? SCENE_PLAN_SCHEMA : kind === 'metadata' ? METADATA_SCHEMA : undefined;
+/**
+ * MiniMax H3: cada cena traz os PLANOS do clipe (quem fala, a fala, enquadramento, ação) — o formato que o app monta no
+ * prompt do H3. Com o esquema, o modelo local (Qwen no llama.cpp) é OBRIGADO a escrever os planos: sem ele o Qwen3.5-4B
+ * devolvia só "narration" e o diálogo não chegava ao H3 no formato dele.
+ */
+export const H3_SHOT_SCHEMA = {
+  type: 'object', required: ['t', 'framing', 'camera', 'action', 'speaker', 'line'],
+  properties: {
+    t: { type: 'number', minimum: 0, maximum: 15 },
+    framing: { type: 'string', enum: ['extreme close-up', 'close-up', 'medium close-up', 'medium shot', 'two-shot', 'wide shot', 'extreme wide shot', 'insert'] },
+    camera: { type: 'string' }, action: { type: 'string' }, speaker: { type: 'string' }, line: { type: 'string' },
+    offscreen: { type: 'boolean' }, thought: { type: 'boolean' }, voice: { type: 'string' },
+  },
+} as const;
+
+export const SCENE_PLAN_H3_SCHEMA = {
+  type: 'array', minItems: 1,
+  items: {
+    type: 'object', required: [...SCENE_PLAN_SCHEMA.items.required, 'speaker', 'location', 'setting', 'shots'],
+    properties: {
+      ...SCENE_PLAN_SCHEMA.items.properties,
+      location: { type: 'string' }, props: { type: 'array', items: { type: 'string' } },
+      wardrobe: { type: 'object', additionalProperties: { type: 'string' } },
+      setting: { type: 'string' }, soundscape: { type: 'string' }, music: { type: 'string' }, panel: { type: 'string' }, panelNote: { type: 'string' },
+      shots: { type: 'array', minItems: 1, maxItems: 5, items: H3_SHOT_SCHEMA },
+    },
+  },
+} as const;
+
+/** Esquema JSON da saída de uma etapa (undefined = saída livre, ex.: HTML da cena). h3: plano de cenas com os planos do H3. */
+export function stepSchema(kind: string, o: { h3?: boolean } = {}): object | undefined {
+  return kind === 'scene_plan' ? (o.h3 ? SCENE_PLAN_H3_SCHEMA : SCENE_PLAN_SCHEMA) : kind === 'metadata' ? METADATA_SCHEMA : undefined;
 }
