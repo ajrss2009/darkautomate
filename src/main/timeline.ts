@@ -162,8 +162,9 @@ export async function sceneTiming(ffprobe: string, scene: Scene, sceneDir: strin
       const sp = await clipSpeechEnd(ffprobe, clipF);
       if (sp && sp.end + SPEECH_TAIL_CLIP > sec + 0.05) sec = Math.min(sp.dur, Math.max(sec, sp.end + SPEECH_TAIL_CLIP));
     }
-    /* remix: teto (plano + folga) — o som de fundo do clipe Guru/H3 parecia fala e a cena ia até o fim do clipe */
-    if (Number(scene.speechMax) > 0 && sec > Number(scene.speechMax)) sec = Math.max(scene.durationSec, Number(scene.speechMax));
+    /* remix: teto da cena (o plano já tem a fala estimada + 0,3 s) — o som de fundo do clipe Guru/H3 parecia fala e a cena
+       ia até o fim do clipe de 6–10 s (parte 1 com 293 s para um original de 166 s) */
+    if (Number(scene.speechMax) > 0 && sec > Number(scene.speechMax)) sec = Number(scene.speechMax);
     return timing(sec, 'manual');
   }
   /* áudio extraído do próprio clipe H3: a cena dura o clipe inteiro (sem a folga de 0,15 s) */

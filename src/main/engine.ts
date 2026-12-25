@@ -827,32 +827,10 @@ export async function runRoute(opts: RunOptions): Promise<{ ok: boolean; error?:
         /* a fala ADAPTADA tem de caber: plano curto do original (2,6 s) com 12 palavras cortava o diálogo no meio —
            a cena cresce até a fala caber (máx. 15 s, limite do H3); falas que já cabem mantêm o ritmo do original */
         const wps = (project.skill?.formatDna?.wpm ?? 156) / 60;
-        const grown: string[] = [];
-        list = list.map((s, i) => {
-          if (s.manualDuration) return s;
-          const need = s.narration?.trim() ? estimateSpeechSec(s.narration, wps) : 0;
-          const dur = Math.min(REMIX_CLIP_MAX, Math.max(shots[i]!, need));
-          if (dur > shots[i]! + 0.05) grown.push(`${s.id ?? i + 1} ${shots[i]!.toFixed(1)}→${dur.toFixed(1)} s`);
-          return { ...s, durationSec: Math.round(dur * 100) / 100, manualDuration: true, keepSpeech: true };
-        });
-        /* MESMA DURAÇÃO do original: o que as falas alongaram sai das cenas com folga (mudas primeiro, nunca abaixo de
-           1,2 s nem da fala) — antes a parte 2 ia de 103 s para 127 s só no plano */
-        const goal = shots.reduce((a, b) => a + b, 0);
-        let extra = list.reduce((a, s) => a + (Number(s.durationSec) || 0), 0) - goal;
-        if (extra > 0.05) {
-          const room = list.map((s) => Math.max(0, (Number(s.durationSec) || 0) - Math.max(1.2, s.narration?.trim() ? estimateSpeechSec(s.narration, wps) : 0)));
-          for (const mute of [true, false]) {
-            const idx = room.map((r, i) => i).filter((i) => room[i]! > 0.01 && list[i]!.keepSpeech === true && (!!list[i]!.narration?.trim()) !== mute);
-            const avail = idx.reduce((a, i) => a + room[i]!, 0);
-            if (!(avail > 0) || extra <= 0.05) continue;
-            const k = Math.min(1, extra / avail);
-            for (const i of idx) { const cut = room[i]! * k; list[i] = { ...list[i]!, durationSec: Math.round(((Number(list[i]!.durationSec) || 0) - cut) * 100) / 100 }; room[i]! -= cut; extra -= cut; }
-          }
-          const sum = list.reduce((a, s) => a + (Number(s.durationSec) || 0), 0);
-          emit({ t: 'log', line: `remix: duração do plano ${sum.toFixed(1)} s (original ${goal.toFixed(1)} s)${sum > goal * 1.05 ? ' — ⚠ as falas não cabem no tempo do original: encurte as falas' : ' ✓'}` });
-        }
-        /* teto de cada cena: a fala pode passar um pouco do plano, mas o som de fundo do clipe não estica a cena até o fim */
-        list = list.map((s) => s.keepSpeech !== true ? s : ({ ...s, speechMax: Math.round(((Number(s.durationSec) || 0) + REMIX_SPEECH_SLACK) * 100) / 100 }));
+        const rd = remixDurations(list, shots, wps);
+        list = rd.list as typeof list;
+        const grown = rd.grown;
+        if (rd.sum > rd.goal + 0.05 || grown.length) emit({ t: 'log', line: `remix: duração do plano ${rd.sum.toFixed(1)} s (original ${rd.goal.toFixed(1)} s)${rd.sum > rd.goal * 1.05 ? ' — ⚠ as falas não cabem no tempo do original: encurte as falas' : ' ✓'}` });
         emit({ t: 'log', line: `remix: durações das ${shots.length} cenas = planos do original (${shots.map((x) => x.toFixed(1)).join(' · ')} s)` });
         if (grown.length) emit({ t: 'log', line: `remix: ${grown.length} cena(s) alongada(s) para a fala caber inteira: ${grown.join(' · ')}` });
       } else if (shots?.length) emit({ t: 'log', line: `⚠ remix: ${list.length} cenas no plano × ${shots.length} planos no original — durações mantidas` });
@@ -1344,8 +1322,39 @@ export async function runRoute(opts: RunOptions): Promise<{ ok: boolean; error?:
   }
 }
 
-/** remix: quanto a cena pode passar do plano para não cortar a última palavra */
-const REMIX_SPEECH_SLACK = 0.8;
+/** remix: folga depois da última palavra (a cena termina aqui: é o teto, o som de fundo do clipe não estica) */
+const REMIX_SPEECH_TAIL = 0.3;
+
+/**
+ * REMIX: durações das cenas = planos do original. Uma fala que não cabe alonga a cena (fala estimada + 0,3 s, máx. 15 s)
+ * e o tempo extra sai das cenas com folga (mudas primeiro, nunca abaixo de 1,2 s nem da fala) para o total continuar o
+ * do original. speechMax = a duração: teto da cena na montagem. Cenas com duração do usuário (manualDuration sem
+ * keepSpeech) ficam como estão. Função pura.
+ */
+export function remixDurations<T extends { id?: string; narration?: string; durationSec?: number; manualDuration?: boolean; keepSpeech?: boolean; speechMax?: number }>(scenes: T[], shots: number[], wps: number):
+  { list: T[]; grown: string[]; goal: number; sum: number } {
+  const needOf = (s: T) => (s.narration?.trim() ? estimateSpeechSec(s.narration, wps) + REMIX_SPEECH_TAIL : 0);
+  const grown: string[] = [];
+  const list = scenes.map((s, i) => {
+    if (s.manualDuration && s.keepSpeech !== true) return s;
+    const dur = Math.min(REMIX_CLIP_MAX, Math.max(shots[i]!, needOf(s)));
+    if (dur > shots[i]! + 0.05) grown.push(`${s.id ?? i + 1} ${shots[i]!.toFixed(1)}→${dur.toFixed(1)} s`);
+    return { ...s, durationSec: Math.round(dur * 100) / 100, manualDuration: true, keepSpeech: true };
+  });
+  const goal = shots.reduce((a, b) => a + b, 0);
+  let extra = list.reduce((a, s) => a + (Number(s.durationSec) || 0), 0) - goal;
+  const room = list.map((s) => (s.keepSpeech === true ? Math.max(0, (Number(s.durationSec) || 0) - Math.max(1.2, needOf(s))) : 0));
+  for (const mute of [true, false]) {
+    if (extra <= 0.05) break;
+    const idx = room.map((_, i) => i).filter((i) => room[i]! > 0.01 && !list[i]!.narration?.trim() === mute);
+    const avail = idx.reduce((a, i) => a + room[i]!, 0);
+    if (!(avail > 0)) continue;
+    const k = Math.min(1, extra / avail);
+    for (const i of idx) { const cut = room[i]! * k; list[i] = { ...list[i]!, durationSec: Math.round(((Number(list[i]!.durationSec) || 0) - cut) * 100) / 100 }; room[i]! -= cut; extra -= cut; }
+  }
+  const out = list.map((s) => (s.keepSpeech === true ? { ...s, speechMax: s.durationSec } : s));
+  return { list: out, grown, goal, sum: out.reduce((a, s) => a + (Number(s.durationSec) || 0), 0) };
+}
 
 /** História: duração de cada cena (não manual) entre 2 s e max (10 s; remix 15 s), no lugar. Devolve "sNN a→b s" das que mudaram. */
 export function clampStoryScenes(scenes: Array<Pick<Scene, 'id' | 'durationSec' | 'manualDuration'>>, max = 10): string[] {

@@ -233,7 +233,7 @@ export interface Scene {
   bodyCloseUps?: boolean;
   manualDuration?: boolean;            // duração definida pelo usuário (ignora a do áudio)
   keepSpeech?: boolean;                // duração travada pelo app (remix): estica até o fim da fala; false = o usuário editou
-  speechMax?: number;                  // remix: teto da cena mesmo esticando pela fala (som de fundo do clipe parecia fala e a cena ia até o fim do clipe de 10 s)
+  speechMax?: number;                  // remix: teto da cena na montagem (som de fundo do clipe parecia fala e a cena ia até o fim do clipe de 10 s)
   subtitle?: string;                   // texto da legenda (vazio = usa a narração)
   effects?: SceneEffects;              // efeitos aplicados na montagem e na prévia
   /** inversão (vídeo de trás para frente) e espelhamento da cena (valem no arquivo final) */

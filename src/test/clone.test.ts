@@ -10,6 +10,7 @@ import { splitImages } from "../main/engine";
 import { motionSafeText } from "../main/guru-motion";
 import { scriptSpeechWords, h3Segments, h3SwapAligned, h3SwapPromptV15, h3SwapLoraFile, h3SwapPrompt, H3_SWAP_LORA_URL, h3SwapAccelLora, H3_SWAP_ACCEL_URL } from "../main/executors";
 import { claudeNeedsShell } from "../main/harness";
+import { remixDurations } from "../main/engine";
 import * as assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import * as fs from 'node:fs';
@@ -249,3 +250,13 @@ main().catch((e) => { console.error(e); process.exit(1); });
   if (claudeNeedsShell({ command: "claude" }, a, false)) throw new Error("sem allowShell não libera");
   if (claudeNeedsShell({ command: "claude" }, [...a, "--allowedTools", "Read"], true)) throw new Error("respeita --allowedTools do usuário");
   if (claudeNeedsShell({ command: "agy" }, a, true)) throw new Error("só o Claude Code"); }
+
+{ /* remix: falas alongam, o total continua o do original e speechMax é o teto */
+  const sc = [{ id: "s01", narration: "uma fala bem comprida que não cabe em dois segundos de jeito nenhum" }, { id: "s02" }, { id: "s03" }, { id: "s04", narration: "oi" }];
+  const r = remixDurations(sc, [2, 4, 4, 2], 2.6);
+  if (!(r.list[0]!.durationSec! > 4)) throw new Error("fala não alongou");
+  if (Math.abs(r.sum - 12) > 0.05) throw new Error("total mudou: " + r.sum);
+  if (r.list.some((s) => s.speechMax !== s.durationSec)) throw new Error("speechMax ≠ duração");
+  if (r.list[1]!.durationSec! < 1.2) throw new Error("cena muda abaixo de 1,2 s");
+  const u = remixDurations([{ id: "s01", durationSec: 9, manualDuration: true }], [2], 2.6);
+  if (u.list[0]!.durationSec !== 9) throw new Error("duração do usuário mudou"); }
