@@ -326,3 +326,9 @@ main().catch((e) => { console.error(e); process.exit(1); });
   if (!hqBibleIssues("## Cenários\n- **Rua com prédios**: x\n## Objetos fixos\n- **Mochila**: branca\n", r).some((x) => /Personagens fixos/.test(x))) throw new Error("bíblia sem personagens");
   const p = JSON.stringify([1, 2, 3, 4].map((i) => ({ id: "s0" + i, shots: [{ line: "Mãe...", speaker: i === 2 ? "" : "MÁRCIO", action: "olha" }] })));
   if (!hqPlanIssues(p, "MÁRCIO: Mãe...", 40).some((x) => /speaker.*s02/.test(x))) throw new Error("fala sem speaker"); }
+
+{ /* HQ: falas na narração com NARRATOR (planos sem fala) e cenários sem personagens no sets.md */
+  const { hqBibleIssues, hqPlanIssues } = require("../main/executors") as typeof import("../main/executors");
+  const p = JSON.stringify([1, 2, 3, 4].map((i) => ({ id: "s0" + i, narration: "Mãe... você tinha razão.", speaker: "NARRATOR", shots: [{ line: "", speaker: "", action: "olha" }] })));
+  if (!hqPlanIssues(p, "MÁRCIO: Mãe... você tinha razão.", 40).some((x) => /sem fala nos planos/.test(x))) throw new Error("narração no lugar dos planos");
+  if (hqBibleIssues("## Cenários\n- **Rua com prédios**: x\n", "PERSONAGENS: Menino. rua com prédios", { people: false }).length) throw new Error("sets.md cobrado por personagens"); }

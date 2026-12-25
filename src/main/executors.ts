@@ -548,7 +548,7 @@ const OLD_ERA = /pr[ée]-hist[óo]ri|idade da pedra|medieval|idade m[ée]dia|ant
 const MODERN_CUES = /uniforme escolar|pr[ée]dios?|carro|celular|telefone|televis|computador|[ôo]nibus|mochila|jornal|not[ií]cia/i;
 const lc = (t: string) => t.toLowerCase();
 /** Bíblia (assets.md) contra a leitura da HQ: cor de cabelo, lugares e época que os quadros não mostram. Função pura. */
-export function hqBibleIssues(bible: string, reading: string): string[] {
+export function hqBibleIssues(bible: string, reading: string, o: { people?: boolean } = {}): string[] {
   const out: string[] = [];
   const rd = lc(reading);
   const readHair = new Set(HAIR.filter((h) => new RegExp(`cabelos?[^.;\\n]{0,30}\\b${h}|\\b${h}[^.;\\n]{0,12}cabel`).test(rd)));
@@ -559,7 +559,7 @@ export function hqBibleIssues(bible: string, reading: string): string[] {
   }
   /* a correção do 4B apagou a seção de personagens inteira (só sobraram cenário e mochila): sem personagem não há retrato */
   const people = [...bible.matchAll(/^\s*-\s*\*\*([^*]+)\*\*\s*:(.+)$/gm)].filter((m) => /\b\d{1,2}\s*anos\b|cabel|olhos|pele|rosto/i.test(m[2]!));
-  if (/personagens?\s*:/i.test(reading) && !people.length) out.push('faltou a seção "## Personagens fixos" com CADA personagem dos quadros (idade, rosto, cabelo, roupa) — não apague nenhuma seção');
+  if (o.people !== false && /personagens?\s*:/i.test(reading) && !people.length) out.push('faltou a seção "## Personagens fixos" com CADA personagem dos quadros (idade, rosto, cabelo, roupa) — não apague nenhuma seção');
   const sets = /##\s*Cen[áa]rios?[^\n]*\n([\s\S]*?)(?=\n##\s|$)/i.exec(bible)?.[1] ?? '';
   for (const m of sets.matchAll(/^\s*-\s*\*\*([^*]+)\*\*/gm)) {
     const name = lc(m[1]!);
@@ -580,6 +580,10 @@ export function hqPlanIssues(plan: string, script: string, targetSec: number): s
   const empty = arr.flatMap((sc) => (sc.shots ?? []).filter((x) => !String(x.line ?? '').trim() && !String(x.action ?? '').trim()).map(() => sc.id));
   const mute = arr.flatMap((sc) => (sc.shots ?? []).filter((x) => String(x.line ?? '').trim() && !String(x.speaker ?? '').trim()).map(() => sc.id));
   if (mute.length) out.push(`fala sem "speaker" em ${[...new Set(mute)].join(', ')} — diga QUEM fala, com o nome da bíblia/roteiro`);
+  /* o 4B pôs todas as falas em "narration" com speaker NARRATOR e deixou os planos sem fala: o H3 não sabe quem fala */
+  const scriptHasCast = /^\s*\**(?!NARRADOR|NARRATOR)[A-ZÀ-Ú][\wÀ-ú .'-]{0,30}\**\s*:/m.test(script);
+  const noShotLines = arr.filter((sc) => !(sc.shots ?? []).some((x) => String(x.line ?? '').trim())).length;
+  if (scriptHasCast && noShotLines > arr.length / 2) out.push(`${noShotLines} de ${arr.length} cenas sem fala nos planos — cada fala do roteiro vai em shots[].line com shots[].speaker = quem fala (não em "narration"/NARRATOR)`);
   if (empty.length) out.push(`plano(s) vazio(s) em ${[...new Set(empty)].join(', ')} — todo plano tem ação (e fala, se alguém fala)`);
   const norm = (t: string) => lc(t).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z ]+/g, ' ').split(/\s+/).filter((w) => w.length > 2);
   const said = norm(arr.map((sc) => [sc.narration ?? '', ...(sc.shots ?? []).map((x) => x.line ?? '')].join(' ')).join(' '));
@@ -814,7 +818,7 @@ const harnessExec = (o: ExecutorOptions): Executor => async (c) => {
     const scriptTxt = (() => { try { return fs.readFileSync(path.join(c.projectDir, 'script.md'), 'utf8'); } catch { return ''; } })();
     for (let fix = 1; fix <= 2; fix++) {
       const cur = fs.readFileSync(file, 'utf8');
-      const issues = c.step.kind === 'asset_design' ? hqBibleIssues(cur, hqText) : hqPlanIssues(cur, scriptTxt, c.project.targetDurationSec || 40);
+      const issues = c.step.kind === 'asset_design' ? hqBibleIssues(cur, hqText, { people: path.basename(file) === 'assets.md' }) : hqPlanIssues(cur, scriptTxt, c.project.targetDurationSec || 40);
       if (!issues.length) break;
       c.log(`⚠ ${c.step.kind === 'asset_design' ? 'bíblia' : 'plano de cenas'} fora da HQ: ${issues.join(' · ')} — pedindo a correção (${fix}/2)`);
       const ask = `O arquivo ${path.basename(file)} abaixo NÃO está fiel à HQ. Problemas que o app encontrou:\n- ${issues.join('\n- ')}\n\nReescreva o arquivo INTEIRO corrigindo TODOS esses pontos, com base SÓ na LEITURA das páginas${c.step.kind === 'scene_plan' ? ' e no ROTEIRO' : ''} abaixo; mantenha o formato.${schema ? ' Responda SOMENTE com o conteúdo do arquivo.' : ` Grave o arquivo ${path.relative(cwd, file).split(path.sep).join('/')}.`}\n\nLEITURA:\n${hqText.replace(/^<!--.*?-->\n/, String()).slice(0, 20000)}${c.step.kind === 'scene_plan' && scriptTxt ? `\n\nROTEIRO:\n${scriptTxt.slice(0, 8000)}` : ''}\n\nARQUIVO ATUAL:\n${cur.slice(0, 30000)}`;
