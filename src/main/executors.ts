@@ -557,6 +557,9 @@ export function hqBibleIssues(bible: string, reading: string): string[] {
     const hm = /cabelos?\s+(?:\w+\s+){0,3}?(preto|castanho|ruivo|loiro|grisalho|branco|azul|rosa|verde|roxo|prateado)/.exec(line);
     if (hm && readHair.size && !readHair.has(hm[1]!)) out.push(`${m[1]!.trim()}: cabelo ${hm[1]} — nos quadros os cabelos são ${[...readHair].join('/')}`);
   }
+  /* a correção do 4B apagou a seção de personagens inteira (só sobraram cenário e mochila): sem personagem não há retrato */
+  const people = [...bible.matchAll(/^\s*-\s*\*\*([^*]+)\*\*\s*:(.+)$/gm)].filter((m) => /\b\d{1,2}\s*anos\b|cabel|olhos|pele|rosto/i.test(m[2]!));
+  if (/personagens?\s*:/i.test(reading) && !people.length) out.push('faltou a seção "## Personagens fixos" com CADA personagem dos quadros (idade, rosto, cabelo, roupa) — não apague nenhuma seção');
   const sets = /##\s*Cen[áa]rios?[^\n]*\n([\s\S]*?)(?=\n##\s|$)/i.exec(bible)?.[1] ?? '';
   for (const m of sets.matchAll(/^\s*-\s*\*\*([^*]+)\*\*/gm)) {
     const name = lc(m[1]!);
@@ -575,6 +578,8 @@ export function hqPlanIssues(plan: string, script: string, targetSec: number): s
   const minScenes = Math.max(2, Math.round(targetSec / 10));
   if (arr.length < minScenes) out.push(`só ${arr.length} cena(s) para ${targetSec} s — faça pelo menos ${minScenes}, uma por quadro/fala importante`);
   const empty = arr.flatMap((sc) => (sc.shots ?? []).filter((x) => !String(x.line ?? '').trim() && !String(x.action ?? '').trim()).map(() => sc.id));
+  const mute = arr.flatMap((sc) => (sc.shots ?? []).filter((x) => String(x.line ?? '').trim() && !String(x.speaker ?? '').trim()).map(() => sc.id));
+  if (mute.length) out.push(`fala sem "speaker" em ${[...new Set(mute)].join(', ')} — diga QUEM fala, com o nome da bíblia/roteiro`);
   if (empty.length) out.push(`plano(s) vazio(s) em ${[...new Set(empty)].join(', ')} — todo plano tem ação (e fala, se alguém fala)`);
   const norm = (t: string) => lc(t).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z ]+/g, ' ').split(/\s+/).filter((w) => w.length > 2);
   const said = norm(arr.map((sc) => [sc.narration ?? '', ...(sc.shots ?? []).map((x) => x.line ?? '')].join(' ')).join(' '));

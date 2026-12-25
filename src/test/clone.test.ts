@@ -318,4 +318,11 @@ main().catch((e) => { console.error(e); process.exit(1); });
   const plan = JSON.stringify([{ id: "s01", narration: "", shots: [{ line: "E o suspeito continua foragido.", action: "olha" }, { line: "", action: "" }] }]);
   const script = "MÁRCIO: E o suspeito continua foragido.\nSOFIA: Por isso você precisa fazer boas ações.";
   const pi = hqPlanIssues(plan, script, 40);
-  if (pi.length !== 3 || !/4/.test(pi[0]!) || !/vazio/.test(pi[1]!) || !/boas/.test(pi[2]!)) throw new Error("hqPlanIssues: " + JSON.stringify(pi)); }
+  if (pi.length !== 4 || !/4/.test(pi[0]!) || !/speaker/.test(pi[1]!) || !/vazio/.test(pi[2]!) || !/boas/.test(pi[3]!)) throw new Error("hqPlanIssues: " + JSON.stringify(pi)); }
+
+{ /* HQ: correção que apaga os personagens e fala sem quem fala */
+  const { hqBibleIssues, hqPlanIssues } = require("../main/executors") as typeof import("../main/executors");
+  const r = "PERSONAGENS: Menino (cabelo preto curto). AÇÃO: rua com prédios.";
+  if (!hqBibleIssues("## Cenários\n- **Rua com prédios**: x\n## Objetos fixos\n- **Mochila**: branca\n", r).some((x) => /Personagens fixos/.test(x))) throw new Error("bíblia sem personagens");
+  const p = JSON.stringify([1, 2, 3, 4].map((i) => ({ id: "s0" + i, shots: [{ line: "Mãe...", speaker: i === 2 ? "" : "MÁRCIO", action: "olha" }] })));
+  if (!hqPlanIssues(p, "MÁRCIO: Mãe...", 40).some((x) => /speaker.*s02/.test(x))) throw new Error("fala sem speaker"); }
