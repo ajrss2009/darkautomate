@@ -194,6 +194,8 @@ export interface NewProjectInput {
   /** trilha sonora por código (vence a da rota) */
   codeMusic?: boolean;
   musicOff?: boolean; nameCards?: boolean; dramaSfx?: boolean;
+  /** folha de personagem em 2 imagens (close do rosto + corpo 3/4 com rosto borrado) — marcada no Novo projeto */
+  faceSheets?: boolean;
   /** criar storyboard depois do plano de cenas; approval = pausar até o usuário aprovar */
   storyboard?: { enabled?: boolean; approval?: boolean; sketches?: { mode?: 'sketch' | 'frame' | 'both'; count?: number } };
   /** itens da biblioteca (personagens, cenários, objetos — ids) */
@@ -388,6 +390,7 @@ export function createProject(s: Settings, input: NewProjectInput): Project {
     musicOff: input.musicOff ? true : undefined,
     nameCards: typeof input.nameCards === 'boolean' ? (input.nameCards || undefined) : (skill?.nameCards || undefined),
     dramaSfx: typeof input.dramaSfx === 'boolean' ? (input.dramaSfx || undefined) : (skill?.dramaSfx || undefined),
+    faceSheets: input.faceSheets || undefined,
     thumbnailTemplate: input.thumbnailTemplate ?? (input.channelId ? (s.channels ?? []).find((c) => c.id === input.channelId?.trim())?.thumbnailTemplate : undefined) ?? skill?.thumbnailTemplate,
     pluginStyles: input.pluginStyles && Object.keys(input.pluginStyles).length ? { ...input.pluginStyles } : undefined,
     agyAccount: input.agyAccount?.trim() || undefined,
