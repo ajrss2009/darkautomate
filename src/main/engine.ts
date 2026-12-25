@@ -24,6 +24,7 @@ import { pluginsRoot } from './plugins';
 import { stepTimeoutSec } from './timeouts';
 import { applyPicks, candidatePlan, needsApproval, readPicks, sketchIntent, writeStoryboard } from './project-storyboard';
 import { sceneFrameFile, frameLabel } from './frames';
+import { freeGpuFromLocalLlm } from './local-llm';
 import { estimateSpeechSec, h3Mode, isH3Video, isH3Voice, normalizeEmotion } from './speech-emotion';
 import { applySkillMix } from './skill-mix';
 import { normalizeShots } from './h3-ref2v';
@@ -1134,6 +1135,8 @@ export async function runRoute(opts: RunOptions): Promise<{ ok: boolean; error?:
 
       const key = cacheKey(project, step, binding, scene);
       emit({ t: 'step.start', stepId: step.id, sceneId, binding: label });
+      /* imagem/vídeo na GPU local: o modelo local do llama.cpp (roteiro/revisão) sai da VRAM antes — uma etapa por vez */
+      if (binding.type === 'wan2gp' || binding.type === 'comfyui') await freeGpuFromLocalLlm((line) => emit({ t: 'log', stepId: step.id, sceneId, line }));
       const exec = deps.executors[binding.type];
       if (!exec) {
         lastReason = `sem executor para "${binding.type}"`;

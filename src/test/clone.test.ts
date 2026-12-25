@@ -252,7 +252,7 @@ main().catch((e) => { console.error(e); process.exit(1); });
   if (claudeNeedsShell({ command: "agy" }, a, true)) throw new Error("só o Claude Code"); }
 
 { /* remix: falas alongam, o total continua o do original e speechMax é o teto */
-  const sc = [{ id: "s01", narration: "uma fala bem comprida que não cabe em dois segundos de jeito nenhum" }, { id: "s02" }, { id: "s03" }, { id: "s04", narration: "oi" }];
+  const sc: Array<{ id: string; narration?: string; durationSec?: number; speechMax?: number }> = [{ id: "s01", narration: "uma fala bem comprida que não cabe em dois segundos de jeito nenhum" }, { id: "s02" }, { id: "s03" }, { id: "s04", narration: "oi" }];
   const r = remixDurations(sc, [2, 4, 4, 2], 2.6);
   if (!(r.list[0]!.durationSec! > 4)) throw new Error("fala não alongou");
   if (Math.abs(r.sum - 12) > 0.05) throw new Error("total mudou: " + r.sum);
@@ -260,3 +260,14 @@ main().catch((e) => { console.error(e); process.exit(1); });
   if (r.list[1]!.durationSec! < 1.2) throw new Error("cena muda abaixo de 1,2 s");
   const u = remixDurations([{ id: "s01", durationSec: 9, manualDuration: true }], [2], 2.6);
   if (u.list[0]!.durationSec !== 9) throw new Error("duração do usuário mudou"); }
+
+{ /* leitura da HQ: faixas cortadas nas calhas e nunca no meio de um balão */
+  const { stripCuts, rowStdDev, castSoFar } = require('../main/comic-read') as typeof import('../main/comic-read');
+  const std = Array.from({ length: 300 }, (_, y) => (y >= 95 && y <= 100) || (y >= 200 && y <= 204) ? 0 : 40);
+  const c = stripCuts(std, 80, 40, 160);
+  if (c[0] !== 0 || !c.slice(1).every((y) => std[y] === 0)) throw new Error('stripCuts fora da calha: ' + c.join(','));
+  const noGutter = Array.from({ length: 300 }, (_, y) => (y === 130 ? 10 : 40));
+  if (!stripCuts(noGutter, 80, 40, 160).includes(130)) throw new Error('sem calha: deveria cortar na linha mais lisa');
+  const g = Buffer.from([0, 0, 0, 0, 0, 255, 0, 255]);
+  const r = rowStdDev(g, 4); if (r[0] !== 0 || !(r[1]! > 100)) throw new Error('rowStdDev');
+  if (!castSoFar('PERSONAGENS: Homem loiro de terno; nenhum\nPERSONAGENS: nenhum').includes('Homem loiro')) throw new Error('castSoFar'); }

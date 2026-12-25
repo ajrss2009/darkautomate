@@ -3,7 +3,7 @@ import { stripMarks, strictSplit } from '../shared/strict';
 /** fetch do Chromium: certificados do Windows + proxy/PAC (ver http.ts) */
 const fetch = httpFetch();
 
-import { spawn, spawnSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
@@ -12,6 +12,7 @@ import * as https from 'node:https';
 import type { HarnessBinding, HarnessConfig, HarnessId, ReasoningEffort, Settings } from '../shared/types';
 import { effortWireValue } from '../shared/effort';
 import { runTool, TOOL_SPECS, toolNames } from './tools';
+import { acquireLocalModel, releaseLocalModel, serveModels, serveReady } from './local-llm';
 
 export const DEFAULT_HARNESSES: Record<HarnessId, HarnessConfig> = {
   claude: {
@@ -345,6 +346,7 @@ export async function httpModels(cfg: HarnessConfig, signal: AbortSignal = Abort
     if (!r.ok) throw new Error(`Ollama HTTP ${r.status}`);
     return (((await r.json()) as any).models ?? []).map((m: any) => String(m.name));
   }
+  if (cfg.serve && serveModels(cfg).length) return serveModels(cfg);
   const r = await fetch(`${baseUrl(cfg)}/v1/models`, { signal, headers: authHeaders(cfg) });
   if (!r.ok) throw new Error(`HTTP ${r.status}${r.status === 401 ? ' — chave de API ausente ou inválida' : ''}`);
   return (((await r.json()) as any).data ?? []).map((m: any) => String(m.id));
@@ -356,6 +358,8 @@ export const ollamaModels = (cfg: HarnessConfig, signal?: AbortSignal) => httpMo
 /** Detecção que também serve para harnesses HTTP (Ollama, llama.cpp, LM Studio). */
 export async function detectHarnessAsync(cfg: HarnessConfig): Promise<{ installed: boolean; version?: string; error?: string }> {
   if (isHttpHarness(cfg)) {
+    /* llama.cpp gerenciado: o servidor só sobe na hora da etapa */
+    if (cfg.serve && serveReady(cfg)) return { installed: true, version: `${serveModels(cfg).length} modelo(s) gerenciados pelo app` };
     try { const m = await httpModels(cfg); return { installed: true, version: `${m.length} modelo(s)` }; }
     catch (e) { return { installed: false, error: (e as Error).message }; }
   }
@@ -442,8 +446,10 @@ export async function resolveHarness(settings: Settings, b: HarnessBinding, rout
       if (!id) throw new Error(`harness "auto": nenhum harness instalado/alcançável — ${reasons.join(' · ')} (Configurações → Harnesses)`);
     }
   }
-  const cfg = settings.harnesses[id];
-  if (!cfg) throw new Error(`harness "${id}" não configurado`);
+  const cfg0 = settings.harnesses[id];
+  if (!cfg0) throw new Error(`harness "${id}" não configurado`);
+  /* runtime: pasta-base dos caminhos relativos do llama.cpp gerenciado e o ffmpeg (imagens webp → png) */
+  const cfg: HarnessConfig = isHttpHarness(cfg0) ? { ...cfg0, ffmpegPath: settings.ffmpeg, ...(cfg0.serve ? { serve: { ...cfg0.serve, base: cfg0.serve.base ?? path.dirname(settings.projectsDir || settings.workspace) } } : {}) } : cfg0;
   let model = !b.model || b.model === 'auto' ? undefined : b.model;
   if (!model && isHttpHarness(cfg) && !cfg.defaultModel) model = (await httpModels(cfg).catch(() => []))[0];
   return { id, cfg, model };
@@ -502,6 +508,8 @@ async function httpChat(
   body.max_tokens = local ? 16384 : 8192;
   if (schema) body.response_format = { type: 'json_schema', json_schema: { name: 'saida', strict: true, schema } };
   if (sampling && local) Object.assign(body, sampling);   // llama-server aceita repeat_penalty/frequency_penalty no corpo
+  /* llama.cpp gerenciado (Qwen3.5/Qwen3-VL): sem "pensar" por padrão — cfg.think liga */
+  if (local && cfg.serve) body.chat_template_kwargs = { enable_thinking: !!cfg.think };
   const fail = (status: number, text: string) => ({ ok: false, error: `HTTP ${status}${status === 401 ? ' (chave de API ausente ou inválida)' : status === 402 ? ' (saldo insuficiente na conta da API)' : ''}: ${text.slice(0, 400)}`, text: '', message: {} });
   const done = (j: any) => {
     const ch = j?.choices?.[0] ?? {};
@@ -657,7 +665,29 @@ function normalizeToolCalls(message: any): Array<{ id: string; name: string; arg
  * O modelo pede a ferramenta, o FilmForge executa dentro do projeto e devolve
  * o resultado; o laço segue até o modelo responder sem pedir mais nada.
  */
-async function runHttp(
+/** Modelos locais (llama.cpp/stb_image) não abrem webp/avif/gif: vira png (até 1600 px) num arquivo temporário. */
+function httpImageFile(cfg: HarnessConfig, f: string): string {
+  if (/\.(png|jpe?g)$/i.test(f) || !cfg.ffmpegPath || !fs.existsSync(f)) return f;
+  try {
+    const st = fs.statSync(f);
+    const out = path.join(os.tmpdir(), `forge-img-${Buffer.from(f).toString('base64url').slice(-40)}-${st.size}-${Math.round(st.mtimeMs)}.png`);
+    if (!fs.existsSync(out)) execFileSync(cfg.ffmpegPath, ['-y', '-loglevel', 'error', '-i', f, '-vf', "scale='min(1600,iw)':-2", '-frames:v', '1', out], { windowsHide: true, timeout: 60_000 });
+    return fs.existsSync(out) ? out : f;
+  } catch { return f; }
+}
+
+async function runHttp(cfg: HarnessConfig, opts: Parameters<typeof runHttpInner>[1]): Promise<HarnessRun> {
+  if (!cfg.serve) return runHttpInner(cfg, opts);
+  const model = opts.model || cfg.defaultModel || serveModels(cfg)[0];
+  if (!model) return { ok: false, stdout: '', stderr: 'llama.cpp: nenhum modelo em serve.models', code: 1 };
+  try { await acquireLocalModel(cfg, model, opts.onLine, opts.signal); }
+  catch (e) { return { ok: false, stdout: '', stderr: (e as Error).message, code: 1 }; }
+  const sampling = opts.sampling ?? cfg.serve.models[model]?.sampling;
+  try { return await runHttpInner(cfg, { ...opts, model, sampling }); }
+  finally { releaseLocalModel(cfg); }
+}
+
+async function runHttpInner(
   cfg: HarnessConfig,
   opts: { cwd: string; prompt: string; model?: string; effort?: ReasoningEffort; signal: AbortSignal; onLine?: (l: string) => void; tools?: { roots: string[]; allowShell?: boolean }; images?: string[]; sampling?: Record<string, number>; schema?: object },
 ): Promise<HarnessRun> {
@@ -668,7 +698,7 @@ async function runHttp(
   const wanted = cfg.tools !== false && !!opts.tools;
   let useTools = wanted;
   /* imagens (quadros, thumbnails) para modelos locais com visão: o CLI abre os arquivos sozinho, o HTTP precisa recebê-las */
-  const imgs = (opts.images ?? []).filter((f) => { try { return fs.statSync(f).size < 4_000_000; } catch { return false; } }).slice(0, 16)
+  const imgs = (opts.images ?? []).map((f) => httpImageFile(cfg, f)).filter((f) => { try { return fs.statSync(f).size < 4_000_000; } catch { return false; } }).slice(0, 16)
     .map((f) => ({ b64: fs.readFileSync(f).toString('base64'), mime: /\.png$/i.test(f) ? 'image/png' : 'image/jpeg' }));
   if (imgs.length) opts.onLine?.(`${imgs.length} imagem(ns) enviada(s) ao modelo local (precisa de um modelo com visão: gemma3, qwen2.5vl, llava…)`);
   /* MODO ESTRITO (padrão nos locais): regras da skill/plugins/API e exemplos no PROMPT DE SISTEMA, em tags XML, com ordens
@@ -938,8 +968,9 @@ export function runHarness(
     const { args, json: agyJson } = agyJsonArgs(cfg, injectEffort(cfg, buildArgs(cfg, cfg.promptVia === 'arg' ? argPrompt : '', opts.model, opts.effort), opts.effort));
     args.unshift(...dshModelArgs(cfg, opts.model).map((a) => shellCommand(a, viaShell)));
     /* Claude Code em acceptEdits só edita arquivos: o revisor pedia aprovação para o ffprobe/ffmpeg e ninguém aprova no
-       headless (revisão do remix sem medir áudio nem ver quadros). Com shell liberado pelo app, libera o Bash. */
-    if (claudeNeedsShell(cfg, args, !!opts.tools?.allowShell)) args.push("--allowedTools", "Bash");
+       headless (revisão do remix sem medir áudio nem ver quadros). Com shell liberado pelo app, libera o shell — no Windows o
+       Claude Code usa a ferramenta PowerShell (só "Bash" não bastava). */
+    if (claudeNeedsShell(cfg, args, !!opts.tools?.allowShell)) args.push("--allowedTools", "Bash", "PowerShell");
     /* OpenCode: as imagens vão ANEXADAS (-f); sem isso o modelo saía procurando o arquivo e descrevia outra imagem qualquer */
     if (/opencode/i.test(cfg.command) && opts.images?.length) for (const img of opts.images) if (fs.existsSync(img)) args.push('-f', shellCommand(img, viaShell));
     const child = spawn(shellCommand(cmd.command, viaShell), args, {

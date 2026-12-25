@@ -82,6 +82,7 @@ import * as libChars from './characters';
 const ADOPTED = new Set<string>();
 import { clipInsertAt, insertClipAt, insertProductClip, productClipInfoFile } from './product-clip';
 import { buildSeries, partPlan } from './series-parts';
+import { readComicPages } from './comic-read';
 import { buildEpisodes, episodeLabels, genderOf, ctaHookPrompt, parseCtaHook, protagonistOf, voiceRefScene, splitLongParts, recapLine, recapLinePrompt, parseRecapLine, EPISODE_MAX_SEC, EPISODE_MIN_SEC } from './episodes';
 import { castNames as storyCast, readRecapInfo, buildRecap, parseRecapPick, prevClips, recapInfoFile, recapPickFile, recapPickPrompt, recapPlan, RECAP_VOICE_MIN, RECAP_VOICE_MAX } from './recap';
 import { IMAGE_EXT, takeMedia, bankCoverage, words as mediaWords } from './media-bank';
@@ -632,7 +633,20 @@ const harnessExec = (o: ExecutorOptions): Executor => async (c) => {
   /* modelos locais em modo estrito: etapas que gravam JSON (plano de cenas, metadados) usam decodificação guiada —
      a resposta só pode ser JSON no esquema da etapa (sem ferramentas: o app grava o arquivo) */
   const schema = isHttpHarness(cfg) && cfg.strict !== false ? stepSchema(c.step.kind) : undefined;
-  try { res = await runHarness(cfg, { cwd, prompt: buildPromptMarked(c) + (schema ? `\nResponda SOMENTE com o JSON de ${path.basename(file)} (o app grava o arquivo).` : ''), model, effort, signal: c.signal, onLine: c.log, timeoutSec: stepTimeoutSec(c.step, c.project.targetDurationSec) + 30, env, schema,
+  /* HQ com modelo LOCAL (HTTP): o modelo não abre as páginas sozinho — o app corta cada página em faixas, o modelo de visão
+     lê uma por vez (reference/leitura-hq.md) e a leitura entra no pedido. params.readModel escolhe outro modelo de leitura
+     (ex.: qwen3-vl-8b quando o 4B erra quem é quem). */
+  let hqReading = '';
+  const hqPages = (c.project.attachments ?? []).filter((a) => a.kind === 'image' && a.use === 'scene').map((a) => attachmentPath(c.projectDir, a)).filter((f) => fs.existsSync(f));
+  if (isHttpHarness(cfg) && hqPages.length && ['script', 'asset_design', 'scene_plan', 'review'].includes(c.step.kind)) {
+    const readModel = String((c.step.params as Record<string, unknown> | undefined)?.['readModel'] ?? '') || model || cfg.defaultModel || '';
+    const text = await readComicPages(c.projectDir, hqPages, readModel, languageName(c.project.language), {
+      ffmpeg: c.settings.ffmpeg, log: c.log, signal: c.signal,
+      ask: async (prompt, image) => { const r = await runHarness(cfg, { cwd: c.projectDir, prompt, model: readModel, signal: c.signal, timeoutSec: 600, images: [image] }); if (!r.ok) throw new Error(`leitura da HQ: ${r.stderr.slice(0, 200)}`); return r.stdout; },
+    });
+    hqReading = `\n\nLEITURA DAS PÁGINAS DA HQ (feita painel a painel pelo modelo de visão; as falas entre aspas são o texto dos balões — use-as como base):\n${text.replace(/^<!--.*?-->\n/, String())}\n`;
+  }
+  try { res = await runHarness(cfg, { cwd, prompt: buildPromptMarked(c) + hqReading + (schema ? `\nResponda SOMENTE com o JSON de ${path.basename(file)} (o app grava o arquivo).` : ''), model, effort, signal: c.signal, onLine: c.log, timeoutSec: stepTimeoutSec(c.step, c.project.targetDurationSec) + 30, env, schema,
     tools: schema ? undefined : { roots: [c.projectDir, ...(c.sceneDir && c.sceneDir !== c.projectDir ? [c.sceneDir] : [])], allowShell: true } }); }
   finally { stopWatch(); }
   if (!res.ok) {

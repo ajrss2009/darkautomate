@@ -737,6 +737,13 @@ export interface HarnessConfig {
   apiKey?: string;
   /** CLIs: variáveis de ambiente do processo (ex.: DSH_PERMISSION_MODE do DeepSeek Harness). */
   env?: Record<string, string>;
+  /**
+   * llama.cpp gerenciado pelo app: sobe o llama-server com o modelo da etapa e fecha quando a etapa acaba (VRAM livre
+   * para imagem/vídeo). Caminhos relativos a partir da pasta-base (a que contém a pasta de projetos).
+   */
+  serve?: { exe: string; models: Record<string, { model: string; mmproj?: string; ctx?: number; args?: string[]; sampling?: Record<string, number> }>; idleSec?: number; base?: string; args?: string[] };
+  /** preenchido pelo app ao resolver o harness (não salvo): ffmpeg para converter imagens (webp → png) para o modelo local */
+  ffmpegPath?: string;
   /** Ferramentas locais (arquivos, internet, busca, REST, shell) nos harnesses HTTP. */
   tools?: boolean;
   /** Ollama: janela de contexto (tokens). Vazio: ajustada ao tamanho do pedido (24k–48k). */
