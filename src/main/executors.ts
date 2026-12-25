@@ -751,6 +751,15 @@ const harnessExec = (o: ExecutorOptions): Executor => async (c) => {
   try { res = await runHarness(cfg, { cwd, prompt: buildPromptMarked(c) + hqReading + (schema ? `\nResponda SOMENTE com o JSON de ${path.basename(file)} (o app grava o arquivo).` : ''), model, effort, signal: c.signal, onLine: c.log, timeoutSec: stepTimeoutSec(c.step, c.project.targetDurationSec) + 30, env, schema,
     tools: schema ? undefined : { roots: [c.projectDir, ...(c.sceneDir && c.sceneDir !== c.projectDir ? [c.sceneDir] : [])], allowShell: true } }); }
   finally { stopWatch(); }
+  /* modelo local (llama.cpp): pedido e resposta de cada etapa ficam em prompts/ — para ver o que o modelo recebeu quando
+     inventa outra história (o 4B escreveu "a mochila perdida" no plano do mangá) */
+  if (isHttpHarness(cfg) && !c.sceneDir) {
+    try {
+      const d = path.join(c.projectDir, 'prompts'); fs.mkdirSync(d, { recursive: true });
+      fs.writeFileSync(path.join(d, `${c.step.id}-pedido.txt`), buildPromptMarked(c) + hqReading);
+      fs.writeFileSync(path.join(d, `${c.step.id}-resposta.txt`), res.stdout ?? '');
+    } catch { /* só registro */ }
+  }
   if (!res.ok) {
     /* O agy pode terminar com status != success DEPOIS de gravar a cena — e o arquivo é a verdade.
        Para cena por código, segue com o arquivo gravado nesta execução; nos outros casos, falha. */
