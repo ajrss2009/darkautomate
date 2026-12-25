@@ -285,3 +285,9 @@ main().catch((e) => { console.error(e); process.exit(1); });
   if (guruQuotaResetAt(now) !== Date.parse("2026-12-26T03:00:00.000Z")) throw new Error("renovação padrão 03:00 UTC");
   noteGuruQuota({ remaining: 5 }, now);
   if (guruQuotaResetAt(now) !== undefined) throw new Error("cota de volta"); }
+
+{ /* HQ: a bíblia copia a aparência lida, sem inventar traços */
+  const { hqFidelityRule } = require("../main/executors") as typeof import("../main/executors");
+  const r = hqFidelityRule("asset_design");
+  if (!/cicatriz/.test(r) || !/AMBIENTES/.test(r) || !/OBJETOS/.test(r)) throw new Error("hqFidelityRule bíblia");
+  if (!hqFidelityRule("scene_plan") || hqFidelityRule("video")) throw new Error("hqFidelityRule etapas"); }

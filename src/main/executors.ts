@@ -507,6 +507,18 @@ async function ensureRemixSpeechAndLength(c: ExecContext, o: ExecutorOptions): P
   }
 }
 
+/**
+ * HQ → bíblia/cenários/objetos/plano FIÉIS à leitura: o Qwen3.5-4B leu certo as falas e a ordem dos quadros de "Love for
+ * Grant", mas na bíblia deixou a Betty ruiva de cabelo curto loira de cabelo longo e deu ao Hal chapéu e cicatriz que não
+ * existem — o H3 copiou tudo. Personagem, ambiente e objeto vêm só do que a leitura viu. Função pura.
+ */
+export function hqFidelityRule(kind: string): string {
+  const base = 'FIDELIDADE À HQ (vence qualquer outra regra): ';
+  if (kind === 'asset_design') return `\n${base}cada personagem, cenário e objeto da bíblia vem SÓ do que a LEITURA acima descreve. PERSONAGENS: cor e comprimento do cabelo, penteado, cor e tipo da roupa, idade aparente e gênero exatamente como lidos (ruiva de cabelo curto continua ruiva de cabelo curto); NÃO acrescente cicatriz, tatuagem, chapéu, óculos, joia, barba ou qualquer traço que a leitura não citou. AMBIENTES: só os lugares que aparecem nos quadros, com a luz, as cores e os elementos lidos (rua à noite com letreiro de cinema, sala de cinema…), nada de cômodos ou locais inventados. OBJETOS: só os que a leitura cita. ÉPOCA: a que a roupa e os cenários lidos indicam. Quando a leitura não disser um detalhe, deixe simples e neutro (ex.: "roupa escura lisa"), nunca invente um marcante.\n`;
+  if (kind === 'scene_plan' || kind === 'script') return `\n${base}personagens, roupas, lugares e objetos de cada cena são os da LEITURA e da bíblia — nada de acessórios, cenários ou objetos que os quadros não mostram.\n`;
+  return '';
+}
+
 const harnessExec = (o: ExecutorOptions): Executor => async (c) => {
   const stepT0 = Date.now();   // orçamento de tempo das rodadas de revisão (não podem estourar o prazo da etapa)
   /* remix sem o vídeo original medido: para aqui (antes o modelo escrevia "medição ausente" e inventava uma história) */
@@ -645,6 +657,7 @@ const harnessExec = (o: ExecutorOptions): Executor => async (c) => {
       ask: async (prompt, image) => { const r = await runHarness(cfg, { cwd: c.projectDir, prompt, model: readModel, signal: c.signal, timeoutSec: 600, images: [image] }); if (!r.ok) throw new Error(`leitura da HQ: ${r.stderr.slice(0, 200)}`); return r.stdout; },
     });
     hqReading = `\n\nLEITURA DAS PÁGINAS DA HQ (feita painel a painel pelo modelo de visão; as falas entre aspas são o texto dos balões — use-as como base):\n${text.replace(/^<!--.*?-->\n/, String())}\n`;
+    hqReading += hqFidelityRule(c.step.kind);
   }
   try { res = await runHarness(cfg, { cwd, prompt: buildPromptMarked(c) + hqReading + (schema ? `\nResponda SOMENTE com o JSON de ${path.basename(file)} (o app grava o arquivo).` : ''), model, effort, signal: c.signal, onLine: c.log, timeoutSec: stepTimeoutSec(c.step, c.project.targetDurationSec) + 30, env, schema,
     tools: schema ? undefined : { roots: [c.projectDir, ...(c.sceneDir && c.sceneDir !== c.projectDir ? [c.sceneDir] : [])], allowShell: true } }); }
