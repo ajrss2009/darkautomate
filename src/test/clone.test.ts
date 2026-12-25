@@ -398,6 +398,16 @@ main().catch((e) => { console.error(e); process.exit(1); });
   const pr = buildPrompt(ctx);
   if (!/Grave o resultado em: [^\n]*sets\.md/.test(pr)) throw new Error("sets grava sets.md: " + (/Grave o resultado em: [^\n]*/.exec(pr)?.[0] ?? pr.slice(0, 200))); }
 
+{ /* recado do modelo não substitui o arquivo */
+  const os = require("node:os") as typeof import("node:os"); const fsx = require("node:fs") as typeof import("node:fs"); const px = require("node:path") as typeof import("node:path");
+  const { stdoutIsContent } = require("../main/executors") as typeof import("../main/executors");
+  const d = fsx.mkdtempSync(px.join(os.tmpdir(), "sic-")); const f = px.join(d, "assets.md"); fsx.writeFileSync(f, "## Personagens fixos"); const old = new Date(Date.now() - 3600000); fsx.utimesSync(f, old, old);
+  if (stdoutIsContent("## Personagens fixos\n- **A**: x", f, Date.now() - 60000) !== true) throw new Error("stdoutIsContent velho");
+  const now = new Date(); fsx.utimesSync(f, now, now);
+  if (stdoutIsContent("## Personagens", f, Date.now() - 1000) !== false) throw new Error("stdoutIsContent gravado agora");
+  if (stdoutIsContent("Arquivo `assets/assets.md` atualizado com sucesso.\n**Correções**", f, Date.now() - 60000) !== false) throw new Error("stdoutIsContent recado");
+  fsx.rmSync(d, { recursive: true, force: true }); }
+
 { /* revisão local: descrição de cada quadro entra como texto */
   const rf = require("../main/review-facts") as typeof import("../main/review-facts");
   const base = { duration: 44.8, width: 1080, height: 1920, fps: 30, videoCodec: "h264", audioCodec: "aac", hasAudio: true, silences: [] as Array<[number, number]> };

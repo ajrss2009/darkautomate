@@ -627,6 +627,15 @@ export function inlineProjectFiles(prompt: string, projectDir: string, max = 40_
   return parts.length ? `\n\nCONTEÚDO DOS ARQUIVOS CITADOS (você não tem ferramentas de leitura — use este texto):\n${parts.join('\n\n')}\n` : '';
 }
 
+/**
+ * Correção com ferramentas: o stdout só vira o arquivo quando o modelo NÃO gravou o arquivo nesta rodada e o texto não é o
+ * recado dele ("Arquivo assets.md atualizado com sucesso. Correções aplicadas: …" apagou a bíblia do mangá).
+ */
+export function stdoutIsContent(stdout: string, file: string, since: number): boolean {
+  try { if (fs.statSync(file).mtimeMs >= since - 500) return false; } catch { /* não existe: vale o stdout */ }
+  return !/^\s*\**\s*(o\s+)?(arquivo|file)\b[^\n]{0,200}(gravad|criad|salv|atualizad|written|saved|created|updated)/i.test(stdout);
+}
+
 export function hqFidelityRule(kind: string): string {
   /* o pedido do usuário no prompt do projeto (ex.: "personagens japoneses" num mangá) vale por cima da leitura: com "vence
      qualquer outra regra" o 4B tratava a origem pedida como traço inventado */
@@ -881,9 +890,10 @@ const harnessExec = (o: ExecutorOptions): Executor => async (c) => {
       c.log(`⚠ ${Math.round(share * 100)}% das falas estão em inglês e o projeto é em ${lang} — pedindo a tradução (${fix}/2)`);
       const cur = fs.readFileSync(file, 'utf8');
       const ask = `O arquivo ${path.basename(file)} abaixo tem falas em INGLÊS, mas o vídeo é em ${lang}. Reescreva o arquivo INTEIRO igual, só com TODAS as falas (${c.step.kind === 'scene_plan' ? '"narration" e "line" dos planos' : 'os diálogos'}) traduzidas para ${lang} natural, curtas, no mesmo sentido; nomes próprios ficam. Campos em inglês para o gerador de imagem/vídeo (visualIntent, action, setting, voice, wardrobe…) continuam em inglês.${schema ? ` Responda SOMENTE com o conteúdo do arquivo.` : ` Grave o arquivo ${path.relative(cwd, file).split(path.sep).join('/')}.`}\n\n${cur.slice(0, 60000)}`;
+      const t2 = Date.now();
       const r2 = await runHarness(cfg, { cwd, prompt: ask, model, effort, signal: c.signal, onLine: c.log, timeoutSec: stepTimeoutSec(c.step, c.project.targetDurationSec) + 30, env, schema,
         tools: schema ? undefined : { roots: [c.projectDir], allowShell: false } });
-      if (schema || isHttpHarness(cfg)) {
+      if (schema || (isHttpHarness(cfg) && stdoutIsContent(r2.stdout, file, t2))) {
         const raw = prov.stripFences(r2.stdout).trim();
         if (raw && (c.step.kind !== 'scene_plan' || (() => { try { JSON.parse(raw); return true; } catch { return false; } })())) fs.writeFileSync(file, raw);
       }
@@ -901,9 +911,10 @@ const harnessExec = (o: ExecutorOptions): Executor => async (c) => {
       if (!issues.length) break;
       c.log(`⚠ ${c.step.kind === 'asset_design' ? 'bíblia' : 'plano de cenas'} fora da HQ: ${issues.join(' · ')} — pedindo a correção (${fix}/2)`);
       const ask = `O arquivo ${path.basename(file)} abaixo NÃO está fiel à HQ. Problemas que o app encontrou:\n- ${issues.join('\n- ')}\n\nReescreva o arquivo INTEIRO corrigindo TODOS esses pontos, com base SÓ na LEITURA das páginas${c.step.kind === 'scene_plan' ? ' e no ROTEIRO' : ''} abaixo; mantenha o formato.${schema ? ' Responda SOMENTE com o conteúdo do arquivo.' : ` Grave o arquivo ${path.relative(cwd, file).split(path.sep).join('/')}.`}\n\nLEITURA:\n${hqText.replace(/^<!--.*?-->\n/, String()).slice(0, 20000)}${c.step.kind === 'scene_plan' && scriptTxt ? `\n\nROTEIRO:\n${scriptTxt.slice(0, 8000)}` : ''}\n\nARQUIVO ATUAL:\n${cur.slice(0, 30000)}`;
+      const t2 = Date.now();
       const r2 = await runHarness(cfg, { cwd, prompt: ask, model, effort, signal: c.signal, onLine: c.log, timeoutSec: stepTimeoutSec(c.step, c.project.targetDurationSec) + 30, env, schema,
         tools: schema ? undefined : { roots: [c.projectDir], allowShell: false } });
-      if (schema || isHttpHarness(cfg)) {
+      if (schema || (isHttpHarness(cfg) && stdoutIsContent(r2.stdout, file, t2))) {
         const raw = prov.stripFences(r2.stdout).trim();
         const okJson = c.step.kind !== 'scene_plan' || (() => { try { JSON.parse(raw); return true; } catch { return false; } })();
         if (raw && okJson) fs.writeFileSync(file, raw);
