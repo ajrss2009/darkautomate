@@ -37,7 +37,7 @@ export interface McpDeps {
   running: () => string[];
   progressOf: (id: string) => unknown;
   /** vídeo de referência (remix): copia, mede duração, quadros, cortes e paleta (o mesmo da tela Novo projeto) */
-  prepareReferenceVideo?: (projectId: string, videoFile: string) => Promise<void>;
+  prepareReferenceVideo?: (projectId: string, videoFile: string, explicitDuration?: boolean) => Promise<void>;
   /** lote persistente (o mesmo do app): imagens de todos os projetos primeiro, depois os vídeos */
   runBatch?: (ids: string[], concurrency?: number) => Promise<{ ok: boolean; error?: string }>;
   log?: (line: string) => void;
@@ -317,7 +317,7 @@ export function createMcpServer(deps: McpDeps) {
         if (typeof args.referenceVideo === 'string' && args.referenceVideo.trim()) {
           if (!fs.existsSync(args.referenceVideo)) notes.push(`vídeo de referência não encontrado: ${args.referenceVideo}`);
           else if (!deps.prepareReferenceVideo) notes.push('vídeo de referência: indisponível nesta versão');
-          else { try { await deps.prepareReferenceVideo(p.id, args.referenceVideo); notes.push('vídeo de referência medido'); } catch (e) { notes.push(`vídeo de referência falhou (${(e as Error).message.slice(0, 120)})`); } }
+          else { try { await deps.prepareReferenceVideo(p.id, args.referenceVideo, typeof args.durationSec === 'number'); notes.push('vídeo de referência medido'); } catch (e) { notes.push(`vídeo de referência falhou (${(e as Error).message.slice(0, 120)})`); } }
         }
         return text(`projeto criado: ${p.id}${notes.length ? ` (${notes.join('; ')})` : ''}\n${JSON.stringify({ id: p.id, name: p.name, routeId: p.routeId, skillId: p.skillId, aspect: p.aspect, durationSec: p.targetDurationSec }, null, 1)}`);
       }
