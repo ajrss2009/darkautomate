@@ -594,6 +594,30 @@ export function hqPlanIssues(plan: string, script: string, targetSec: number): s
   return out;
 }
 
+/** Arquivos de texto do projeto citados no pedido (caminho absoluto dentro do projeto ou relativo), por extenso. Função pura (lê disco). */
+export function inlineProjectFiles(prompt: string, projectDir: string, max = 40_000): string {
+  const seen = new Set<string>(); const parts: string[] = []; let total = 0;
+  const root = path.resolve(projectDir).toLowerCase();
+  for (const m of prompt.matchAll(/(?:[A-Za-z]:[\\/])?[\w\\/ .()~-]*?[\w-]+\.(?:md|txt|json)\b/g)) {
+    const raw = m[0].trim();
+    /* caminho com espaços ("CLAUDE FILMFORGE") vem inteiro; ". Use assets/assets.md" vale pelo último pedaço */
+    const tail = raw.split(/\s+/).pop() ?? raw;
+    for (const cand of [raw, path.join(projectDir, raw), path.join(projectDir, tail)]) {
+      const abs = path.resolve(cand);
+      if (!abs.toLowerCase().startsWith(root) || seen.has(abs.toLowerCase())) continue;
+      try {
+        if (!fs.statSync(abs).isFile()) continue;
+        const body = fs.readFileSync(abs, 'utf8');
+        if (total + body.length > max) continue;
+        seen.add(abs.toLowerCase()); total += body.length;
+        parts.push(`===== ${path.relative(projectDir, abs).split(path.sep).join('/')} =====\n${body.trim()}`);
+        break;
+      } catch { /* não existe */ }
+    }
+  }
+  return parts.length ? `\n\nCONTEÚDO DOS ARQUIVOS CITADOS (você não tem ferramentas de leitura — use este texto):\n${parts.join('\n\n')}\n` : '';
+}
+
 export function hqFidelityRule(kind: string): string {
   const base = 'FIDELIDADE À HQ (vence qualquer outra regra): ';
   if (kind === 'asset_design') return `\n${base}cada personagem, cenário e objeto da bíblia vem SÓ do que a LEITURA acima descreve. PERSONAGENS: cor e comprimento do cabelo, penteado, cor e tipo da roupa, idade aparente e gênero exatamente como lidos (ruiva de cabelo curto continua ruiva de cabelo curto); NÃO acrescente cicatriz, tatuagem, chapéu, óculos, joia, barba ou qualquer traço que a leitura não citou. AMBIENTES: só os lugares que aparecem nos quadros, com a luz, as cores e os elementos lidos (rua à noite com letreiro de cinema, sala de cinema…), nada de cômodos ou locais inventados. OBJETOS: só os que a leitura cita. ÉPOCA: a que a roupa e os cenários lidos indicam. Quando a leitura não disser um detalhe, deixe simples e neutro (ex.: "roupa escura lisa"), nunca invente um marcante.\n`;
@@ -748,7 +772,11 @@ const harnessExec = (o: ExecutorOptions): Executor => async (c) => {
     hqReading = `\n\nLEITURA DAS PÁGINAS DA HQ (feita painel a painel pelo modelo de visão; as falas entre aspas são o texto dos balões — use-as como base):\n${text.replace(/^<!--.*?-->\n/, String())}\n`;
     hqReading += hqFidelityRule(c.step.kind);
   }
-  try { res = await runHarness(cfg, { cwd, prompt: buildPromptMarked(c) + hqReading + (schema ? `\nResponda SOMENTE com o JSON de ${path.basename(file)} (o app grava o arquivo).` : ''), model, effort, signal: c.signal, onLine: c.log, timeoutSec: stepTimeoutSec(c.step, c.project.targetDurationSec) + 30, env, schema,
+  /* decodificação guiada tira as ferramentas do modelo local: "Leia script.md" ficava sem efeito e o plano de cenas do mangá
+     saiu sem o roteiro ("a mochila perdida"). Os arquivos do projeto citados no pedido vão junto, por extenso. */
+  const inlined = schema && isHttpHarness(cfg) ? inlineProjectFiles(buildPromptMarked(c), c.projectDir) : '';
+  if (inlined) c.log('modelo local sem ferramentas (JSON guiado): os arquivos citados no pedido vão junto, por extenso');
+  try { res = await runHarness(cfg, { cwd, prompt: buildPromptMarked(c) + hqReading + inlined + (schema ? `\nResponda SOMENTE com o JSON de ${path.basename(file)} (o app grava o arquivo).` : ''), model, effort, signal: c.signal, onLine: c.log, timeoutSec: stepTimeoutSec(c.step, c.project.targetDurationSec) + 30, env, schema,
     tools: schema ? undefined : { roots: [c.projectDir, ...(c.sceneDir && c.sceneDir !== c.projectDir ? [c.sceneDir] : [])], allowShell: true } }); }
   finally { stopWatch(); }
   /* modelo local (llama.cpp): pedido e resposta de cada etapa ficam em prompts/ — para ver o que o modelo recebeu quando
@@ -756,7 +784,7 @@ const harnessExec = (o: ExecutorOptions): Executor => async (c) => {
   if (isHttpHarness(cfg) && !c.sceneDir) {
     try {
       const d = path.join(c.projectDir, 'prompts'); fs.mkdirSync(d, { recursive: true });
-      fs.writeFileSync(path.join(d, `${c.step.id}-pedido.txt`), buildPromptMarked(c) + hqReading);
+      fs.writeFileSync(path.join(d, `${c.step.id}-pedido.txt`), buildPromptMarked(c) + hqReading + inlined);
       fs.writeFileSync(path.join(d, `${c.step.id}-resposta.txt`), res.stdout ?? '');
     } catch { /* só registro */ }
   }

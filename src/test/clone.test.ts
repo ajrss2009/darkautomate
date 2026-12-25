@@ -347,3 +347,11 @@ main().catch((e) => { console.error(e); process.exit(1); });
 
 { const { ctxOverflow } = require("../main/harness") as typeof import("../main/harness");
   if (!ctxOverflow(15000, 16384) || ctxOverflow(9000, 16384) || ctxOverflow(15000, 0)) throw new Error("ctxOverflow"); }
+
+{ /* modelo local sem ferramentas: arquivos citados vão por extenso */
+  const os = require("node:os") as typeof import("node:os"); const fsx = require("node:fs") as typeof import("node:fs"); const px = require("node:path") as typeof import("node:path");
+  const { inlineProjectFiles } = require("../main/executors") as typeof import("../main/executors");
+  const d = fsx.mkdtempSync(px.join(os.tmpdir(), "inl-")); fsx.writeFileSync(px.join(d, "script.md"), "MÁRCIO: Mãe..."); fsx.mkdirSync(px.join(d, "assets")); fsx.writeFileSync(px.join(d, "assets", "assets.md"), "## Personagens");
+  const out = inlineProjectFiles(`Leia ${px.join(d, "script.md")}. Use assets/assets.md e /etc/passwd.md`, d);
+  if (!/MÁRCIO: Mãe/.test(out) || !/## Personagens/.test(out) || /passwd/.test(out)) throw new Error("inlineProjectFiles: " + out);
+  fsx.rmSync(d, { recursive: true, force: true }); }
