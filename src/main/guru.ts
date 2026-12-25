@@ -232,6 +232,19 @@ async function guruAutoLoginOnce(cdp: Cdp, session: string, log: (l: string) => 
 }
 
 /** um pedido "gerando" há mais que isso está preso no Guru (visto: PixVerse parado ~1 h até dar erro) */
+/** COTA: quando o limite diário de vídeos acaba, guarda a hora da renovação (nextResetAt do Guru) — o lote espera até lá
+ *  e continua sozinho os projetos que pararam por isso, em vez de terminar com falha */
+let quotaResetAt = 0;
+export function guruQuotaResetAt(now = Date.now()): number | undefined { return quotaResetAt > now ? quotaResetAt : undefined; }
+export function noteGuruQuota(q: { remaining?: number; nextResetAt?: string } | undefined, now = Date.now()): void {
+  if (!q || typeof q.remaining !== 'number') return;
+  if (q.remaining > 0) { quotaResetAt = 0; return; }
+  const t = Date.parse(q.nextResetAt ?? '');
+  /* sem a hora no retorno: a renovação é à 00:00 de Brasília (03:00 UTC) */
+  const fallback = (() => { const d = new Date(now); d.setUTCHours(3, 0, 0, 0); if (d.getTime() <= now) d.setUTCDate(d.getUTCDate() + 1); return d.getTime(); })();
+  quotaResetAt = Number.isFinite(t) && t > now ? t : fallback;
+}
+
 export const GURU_STUCK_MIN = 40;
 /** pedidos simultâneos que a conta aceita (um gerando + um na fila) */
 export const GURU_SLOTS = 2;
@@ -455,7 +468,7 @@ export async function guruGenerate(job: GuruJob): Promise<string> {
       if (st?.ready === 'complete' && /hubguru/.test(st.href)) { onLogin = /\/login/.test(st.href); break; }
       await sleep(500, job.signal);
     }
-    type Limits = { success?: boolean; guru_studio_video?: { remaining?: number; limit?: number } };
+    type Limits = { success?: boolean; guru_studio_video?: { remaining?: number; limit?: number; nextResetAt?: string } };
     const limits = () => evalIn<Limits>(cdp, session, `fetch('/api/solicitacoes/daily-limits', { cache: 'no-store' }).then((r) => r.ok ? r.json() : { success: false })`);
     let lim = onLogin ? undefined : await limits().catch(() => undefined);
     /* deslogado: entra de novo sozinho com a senha que o navegador guardou; só desiste se não der */
@@ -470,7 +483,8 @@ export async function guruGenerate(job: GuruJob): Promise<string> {
       lim = await limits().catch(() => undefined);
       if (!lim?.success) throw new Error(NOT_LOGGED);
     }
-    const q = (lim as Record<string, { remaining?: number; limit?: number } | undefined>)[image ? 'guru_studio_image' : 'guru_studio_video'];
+    const q = (lim as Record<string, { remaining?: number; limit?: number; nextResetAt?: string } | undefined>)[image ? 'guru_studio_image' : 'guru_studio_video'];
+    if (!image) noteGuruQuota(q);
     if (q && typeof q.remaining === 'number' && q.remaining <= 0) throw new Error(`Guru Studio: limite diário de ${image ? 'imagens' : 'vídeos'} atingido (${q.limit}) — renova às 00:00 de Brasília`);
 
     /* RECUPERAÇÃO: um pedido desta cena já foi enviado (e gasto) numa tentativa anterior que estourou o tempo ou foi

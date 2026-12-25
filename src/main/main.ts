@@ -133,6 +133,7 @@ import { createHash } from 'node:crypto';
 import { titleStructure } from './youtube-rules';
 import { DATA_DIR_NAME, copyProfile, expand, openPortable, relocate, resolveDataRoot, sealPortable, tokenize } from './portable';
 import * as memory from './memory-integration';
+import { guruQuotaResetAt } from './guru';
 
 /** Barra superior sem menu e sem ícone: só os botões da janela, na cor do tema. */
 const overlayFor = (t?: string) => (t === 'light' ? { color: '#f4f5f7', symbolColor: '#111111', height: 34 } : { color: '#000000', symbolColor: '#ffffff', height: 34 });
@@ -1133,7 +1134,7 @@ async function runBatchPersisted(ids: string[], concurrency = 1, only?: Only, re
       writeBatchState(batchStateFile(), st);
       send({ t: 'log', line: `▶ lote: 1ª passada — quadros de ${withFrames.length} projeto(s); os vídeos vêm depois` } as EngineEvent);
       const r1 = new BatchRunner((id) => startRun(id, { stepIds: frameSteps(id) }), (e) => send(e), (id) => running.get(id)?.abort(),
-        (job) => { st.done[job.id] = !!job.ok; writeBatchState(batchStateFile(), st); });
+        (job) => { st.done[job.id] = !!job.ok; writeBatchState(batchStateFile(), st); }, () => guruQuotaResetAt());
       batch = r1;
       try { await r1.run(withFrames.filter((id) => st.done[id] !== true), concurrency, st.retries); } finally { batch = null; }
       if (r1.isCancelled) { writeBatchState(batchStateFile(), undefined); return []; }
@@ -1144,7 +1145,7 @@ async function runBatchPersisted(ids: string[], concurrency = 1, only?: Only, re
   }
   writeBatchState(batchStateFile(), st);
   const runner = new BatchRunner((id) => startRun(id, only), (e) => send(e), (id) => running.get(id)?.abort(),
-    (job) => { st.done[job.id] = !!job.ok; writeBatchState(batchStateFile(), st); });
+    (job) => { st.done[job.id] = !!job.ok; writeBatchState(batchStateFile(), st); }, () => guruQuotaResetAt());
   batch = runner;
   try {
     const jobs = await runner.run(resumed ? batchPending(st) : ids, concurrency, st.retries);

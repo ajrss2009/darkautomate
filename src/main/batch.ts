@@ -17,6 +17,12 @@ export function framePhaseSteps(route: { steps: Array<{ id: string; enabled?: bo
   return (route?.steps ?? []).filter((st) => st.enabled !== false && st.params?.['batchPhase'] === 'frames').map((st) => st.id);
 }
 
+/** Espera até a cota renovar (+2 min de folga): só se a renovação for nas próximas 20 h. Função pura. */
+export function quotaWaitMs(resetAt: number | undefined, now = Date.now(), maxHours = 20): number | undefined {
+  if (!resetAt || !(resetAt > now) || resetAt - now > maxHours * 3600_000) return undefined;
+  return resetAt - now + 120_000;
+}
+
 /** Projetos do lote que ainda faltam (não concluídos com sucesso), na ordem original. Função pura. */
 export function batchPending(st: Pick<BatchState, 'ids' | 'done'>): string[] {
   return st.ids.filter((id) => st.done[id] !== true);
@@ -53,6 +59,8 @@ export class BatchRunner {
     cancelOne?: (id: string) => void,
     /** chamado ao fim de cada projeto (para gravar o andamento do lote) */
     private onJob?: (job: BatchJob) => void,
+    /** hora (ms) em que uma cota diária esgotada renova (Guru Studio): o lote espera e refaz os que falharam */
+    private quotaResetAt?: () => number | undefined,
   ) { this.cancelOne = cancelOne; }
   get isCancelled() { return this.cancelled; }
 
@@ -91,6 +99,17 @@ export class BatchRunner {
       const again = jobs.filter((j) => !j.ok);
       if (!again.length) break;
       this.emit({ t: 'log', line: `lote: refazendo ${again.length} projeto(s) que falharam (rodada ${r}/${retries}, continua de onde parou): ${again.map((j) => j.id).join(', ')}` });
+      await pass(again);
+    }
+    /* COTA ESGOTADA (Guru Studio): espera a renovação e continua os que falharam (até 3 dias seguidos) */
+    for (let day = 1; day <= 3 && !this.cancelled; day++) {
+      const again = jobs.filter((j) => !j.ok);
+      const wait = quotaWaitMs(this.quotaResetAt?.());
+      if (!again.length || wait === undefined) break;
+      this.emit({ t: 'log', line: `lote: cota diária do Guru Studio esgotada — continua sozinho às ${new Date(Date.now() + wait).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })} com ${again.length} projeto(s): ${again.map((j) => j.id).join(', ')}` });
+      const until = Date.now() + wait;
+      while (!this.cancelled && Date.now() < until) await new Promise((r) => setTimeout(r, Math.min(5000, until - Date.now())));
+      if (this.cancelled) break;
       await pass(again);
     }
     update(true);

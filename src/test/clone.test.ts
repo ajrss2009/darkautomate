@@ -271,3 +271,17 @@ main().catch((e) => { console.error(e); process.exit(1); });
   const g = Buffer.from([0, 0, 0, 0, 0, 255, 0, 255]);
   const r = rowStdDev(g, 4); if (r[0] !== 0 || !(r[1]! > 100)) throw new Error('rowStdDev');
   if (!castSoFar('PERSONAGENS: Homem loiro de terno; nenhum\nPERSONAGENS: nenhum').includes('Homem loiro')) throw new Error('castSoFar'); }
+
+{ /* cota do Guru: o lote espera a renovação e continua */
+  const { quotaWaitMs } = require("../main/batch") as typeof import("../main/batch");
+  const { noteGuruQuota, guruQuotaResetAt } = require("../main/guru") as typeof import("../main/guru");
+  const now = Date.parse("2026-12-25T15:00:00Z");
+  if (quotaWaitMs(now + 3600_000, now) !== 3600_000 + 120_000) throw new Error("quotaWaitMs 1 h");
+  if (quotaWaitMs(now + 30 * 3600_000, now) !== undefined) throw new Error("quotaWaitMs longe demais");
+  if (quotaWaitMs(undefined, now) !== undefined) throw new Error("quotaWaitMs sem cota");
+  noteGuruQuota({ remaining: 0, nextResetAt: "2026-12-26T03:00:00.000Z" }, now);
+  if (guruQuotaResetAt(now) !== Date.parse("2026-12-26T03:00:00.000Z")) throw new Error("noteGuruQuota");
+  noteGuruQuota({ remaining: 0 }, now);
+  if (guruQuotaResetAt(now) !== Date.parse("2026-12-26T03:00:00.000Z")) throw new Error("renovação padrão 03:00 UTC");
+  noteGuruQuota({ remaining: 5 }, now);
+  if (guruQuotaResetAt(now) !== undefined) throw new Error("cota de volta"); }
