@@ -344,3 +344,6 @@ main().catch((e) => { console.error(e); process.exit(1); });
   const n = ch.dropBibleItems(st, p);
   if (n !== 2 || p.attachments!.length !== 2 || p.attachments!.some((a) => a.file.includes(praia.id))) throw new Error("dropBibleItems: " + n + " " + JSON.stringify(p.attachments));
   fsx.rmSync(root, { recursive: true, force: true }); }
+
+{ const { ctxOverflow } = require("../main/harness") as typeof import("../main/harness");
+  if (!ctxOverflow(15000, 16384) || ctxOverflow(9000, 16384) || ctxOverflow(15000, 0)) throw new Error("ctxOverflow"); }

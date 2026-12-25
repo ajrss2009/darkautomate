@@ -767,6 +767,11 @@ const harnessExec = (o: ExecutorOptions): Executor => async (c) => {
     try { JSON.parse(raw); ensureDir(file); fs.writeFileSync(file, raw); c.log(`JSON guiado gravado em ${path.basename(file)}`); }
     catch { /* não veio JSON (servidor sem suporte ao esquema): segue o caminho normal abaixo */ }
   }
+  /* ARQUIVO VELHO: harness HTTP (llama.cpp) não grava arquivo — a resposta vem no stdout. Com o arquivo da rodada anterior no
+     disco, a resposta nova era descartada e a bíblia da 1ª tentativa (com a praia inventada) voltava em todas as rodadas,
+     até trocando para o 8B. Arquivo mais antigo que o início da etapa = da rodada anterior: vale o stdout. */
+  const staleFile = isHttpHarness(cfg) && fs.existsSync(file) && fs.statSync(file).mtimeMs < stepT0 - 1000;
+  if (staleFile && res.stdout.trim() && TEXT_KINDS.includes(c.step.kind)) { fs.writeFileSync(file, prov.stripFences(res.stdout)); c.log(`${path.basename(file)} da rodada anterior substituído pela resposta nova`); }
   if (!fs.existsSync(file) && res.stdout.trim()) {
     if (TEXT_KINDS.includes(c.step.kind)) fs.writeFileSync(file, prov.stripFences(res.stdout)); // fallback: usa stdout
     else if ((c.step.kind === 'code_scene' || c.step.kind === 'motion_graphics') && res.stdout.includes('__forge')) {

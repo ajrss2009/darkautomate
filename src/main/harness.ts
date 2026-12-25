@@ -515,7 +515,8 @@ async function httpChat(
     const ch = j?.choices?.[0] ?? {};
     const msg = ch.message ?? {};
     return { ok: true, text: String(msg.content ?? ''), message: msg,
-      warning: ch.finish_reason === 'length' ? `resposta cortada no limite de tokens (max_tokens ${body.max_tokens}) — o arquivo pode estar incompleto` : undefined };
+      warning: ch.finish_reason === 'length' ? `resposta cortada no limite de tokens (max_tokens ${body.max_tokens}) — o arquivo pode estar incompleto`
+        : ctxOverflow(Number(j?.usage?.prompt_tokens) || 0, Number((cfg.serve as { models?: Record<string, { ctx?: number }> } | undefined)?.models?.[model]?.ctx) || 0) };
   };
   if (local) {
     const r = await postJsonLocal(url, body, { ...authHeaders(cfg) }, signal);
@@ -530,6 +531,15 @@ async function httpChat(
   } catch (e) {
     return { ok: false, error: netError(e), text: '', message: {} };
   }
+}
+
+/**
+ * Pedido perto do fim da janela do llama.cpp: o servidor corta o meio do pedido sem erro e o modelo responde sem a leitura e
+ * o roteiro (o Qwen3-VL-8B com 16k escreveu "Elena na praia" no plano do mangá). Função pura.
+ */
+export function ctxOverflow(promptTokens: number, ctx: number): string | undefined {
+  if (!promptTokens || !ctx || promptTokens < ctx * 0.85) return undefined;
+  return `o pedido usou ${promptTokens} de ${ctx} tokens da janela do modelo — o servidor pode ter cortado parte dele; aumente o "ctx" deste modelo no harness`;
 }
 
 /** POST JSON por node:http, sem limite de tempo próprio (o fim fica com o timeout da etapa, pelo signal). */
