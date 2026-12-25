@@ -584,11 +584,17 @@ export function hqPlanIssues(plan: string, script: string, targetSec: number): s
   const scriptHasCast = /^\s*\**(?!NARRADOR|NARRATOR)[A-ZÀ-Ú][\wÀ-ú .'-]{0,30}\**\s*:/m.test(script);
   const noShotLines = arr.filter((sc) => !(sc.shots ?? []).some((x) => String(x.line ?? '').trim())).length;
   if (scriptHasCast && noShotLines > arr.length / 2) out.push(`${noShotLines} de ${arr.length} cenas sem fala nos planos — cada fala do roteiro vai em shots[].line com shots[].speaker = quem fala (não em "narration"/NARRATOR)`);
+  /* o 4B repetiu a mesma cena (s03 = s04, mesmas falas) */
+  const sig = arr.map((sc) => (sc.shots ?? []).map((x) => String(x.line ?? '').trim().toLowerCase()).filter(Boolean).join('|'));
+  const dup = sig.map((g, i) => (g && sig.indexOf(g) < i ? arr[i]!.id : undefined)).filter(Boolean);
+  if (dup.length) out.push(`cena(s) repetida(s) com as mesmas falas: ${dup.join(', ')} — cada fala do roteiro aparece UMA vez`);
   if (empty.length) out.push(`plano(s) vazio(s) em ${[...new Set(empty)].join(', ')} — todo plano tem ação (e fala, se alguém fala)`);
   const norm = (t: string) => lc(t).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z ]+/g, ' ').split(/\s+/).filter((w) => w.length > 2);
   const said = norm(arr.map((sc) => [sc.narration ?? '', ...(sc.shots ?? []).map((x) => x.line ?? '')].join(' ')).join(' '));
   const saidSet = new Set(said);
-  const lines = script.split(/\r?\n/).map((l) => /^\s*\**([A-ZÀ-Ú][\wÀ-ú .'-]{0,30})\**\s*:\s*(.+)$/.exec(l)).filter(Boolean).map((m) => ({ who: m![1]!.trim(), text: m![2]!.trim() }));
+  /* "MÉDIO: menino triste…" e "CLOSE: …" no roteiro são indicação de plano, não fala */
+  const FRAMING = /^(m[ée]dio|close|close-up|plano|geral|detalhe|aberto|americano|pov|insert|corte|transi[çc][ãa]o|cena|p\d+|painel|quadro|nota|obs)\b/i;
+  const lines = script.split(/\r?\n/).map((l) => /^\s*\**([A-ZÀ-Ú][\wÀ-ú .'-]{0,30})\**\s*:\s*(.+)$/.exec(l)).filter(Boolean).map((m) => ({ who: m![1]!.trim(), text: m![2]!.trim() })).filter((l) => !FRAMING.test(l.who));
   const missing = lines.filter((l) => { const w = norm(l.text); return w.length >= 2 && w.filter((x) => saidSet.has(x)).length / w.length < 0.5; });
   if (missing.length) out.push(`falas do roteiro que não estão no plano: ${missing.slice(0, 4).map((l) => `${l.who}: "${l.text.slice(0, 50)}"`).join('; ')}`);
   return out;

@@ -355,3 +355,10 @@ main().catch((e) => { console.error(e); process.exit(1); });
   const out = inlineProjectFiles(`Leia ${px.join(d, "script.md")}. Use assets/assets.md e /etc/passwd.md`, d);
   if (!/MÁRCIO: Mãe/.test(out) || !/## Personagens/.test(out) || /passwd/.test(out)) throw new Error("inlineProjectFiles: " + out);
   fsx.rmSync(d, { recursive: true, force: true }); }
+
+{ /* indicação de plano no roteiro não é fala; cena repetida volta */
+  const { hqPlanIssues } = require("../main/executors") as typeof import("../main/executors");
+  const sc = (id: string, l: string) => ({ id, shots: [{ speaker: "MENINO", line: l, action: "x" }] });
+  const p = JSON.stringify([sc("s01", "Mãe..."), sc("s02", "Isso mesmo."), sc("s03", "Eu serei aquele."), sc("s04", "Eu serei aquele.")]);
+  const r = hqPlanIssues(p, "MÉDIO: MENINO triste, olhando para baixo\nMENINO: Mãe...\nMENINO: Isso mesmo.\nMENINO: Eu serei aquele.", 40);
+  if (r.length !== 1 || !/s04/.test(r[0]!)) throw new Error("hqPlanIssues plano/repetida: " + JSON.stringify(r)); }
