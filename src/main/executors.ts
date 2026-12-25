@@ -115,10 +115,11 @@ const ensureDir = (f: string) => fs.mkdirSync(path.dirname(f), { recursive: true
 
 /** Palavras faladas na seção FALAS do script.md do remix (sem o nome do falante nem o tempo). Função pura. */
 export function scriptSpeechWords(script: string): number {
-  const m = /^FALAS:\s*\n([\s\S]*?)(?=^[A-ZÇÃÉ ]{3,}:\s*$|$(?![\s\S]))/m.exec(script);
+  /* "FALAS:", "## FALAS" ou "**FALAS:**" (o Claude Code escreve como título markdown); termina no próximo título ou seção */
+  const m = /^(?:#{1,4}\s*)?\**FALAS\**:?\**\s*\n([\s\S]*?)(?=^#{1,4}\s|^[A-ZÇÃÉ ]{3,}:\s*$|$(?![\s\S]))/m.exec(script);
   if (!m) return 0;
-  return m[1]!.split('\n').map((l) => l.trim()).filter((l) => /^[^:]{1,40}:\s/.test(l))
-    .map((l) => l.replace(/^[^:]{1,40}:\s*/, '').replace(/\(\s*[\d.,]+\s*s\s*\)\s*$/, '').trim())
+  return m[1]!.split('\n').map((l) => l.trim().replace(/^[-*]\s+/, '').replace(/\*\*/g, '')).filter((l) => /^[^:]{1,40}:\s/.test(l))
+    .map((l) => l.replace(/^[^:]{1,40}:\s*/, '').replace(/\(\s*[\d.,]+\s*(?:[–-]\s*[\d.,]+\s*)?s\s*\)\s*$/, '').trim())
     .reduce((n, l) => n + (l ? l.split(/\s+/).length : 0), 0);
 }
 function validateText(kind: string, file: string) {

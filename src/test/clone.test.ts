@@ -8,7 +8,7 @@ import { NS_ROUTES as NSR_GURU } from "../main/ns-builtin";
 import { framePhaseSteps } from "../main/batch";
 import { splitImages } from "../main/engine";
 import { motionSafeText } from "../main/guru-motion";
-import { h3Segments, h3SwapAligned, h3SwapPromptV15, h3SwapLoraFile, h3SwapPrompt, H3_SWAP_LORA_URL, h3SwapAccelLora, H3_SWAP_ACCEL_URL } from "../main/executors";
+import { scriptSpeechWords, h3Segments, h3SwapAligned, h3SwapPromptV15, h3SwapLoraFile, h3SwapPrompt, H3_SWAP_LORA_URL, h3SwapAccelLora, H3_SWAP_ACCEL_URL } from "../main/executors";
 import * as assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import * as fs from 'node:fs';
@@ -235,3 +235,8 @@ main().catch((e) => { console.error(e); process.exit(1); });
   if (b.some((x) => x.s < 9.4 && x.s + x.d > 9.41)) throw new Error('janela atravessa o corte 9.4');
   if (Math.abs(b.reduce((t, x) => t + x.d, 0) - 22) > 1e-6) throw new Error('h3Segments não cobre o vídeo');
   if (b.some((x) => x.d > 8.0001)) throw new Error('trecho maior que a janela'); }
+
+{ /* FALAS em título markdown (Claude Code) e com intervalo de tempo */
+  const md = '# T\n\n## FALAS\n- **ANA:** Oi, tudo bem? (2,2–4,0 s)\n- BIA: Tudo. (4,0 s)\n\n## SOM\nx';
+  if (scriptSpeechWords(md) !== 4) throw new Error('scriptSpeechWords markdown: ' + scriptSpeechWords(md));
+  if (scriptSpeechWords('FALAS:\n  ANA: Oi, tudo bem? (2,2–4,0 s)\n') !== 3) throw new Error('scriptSpeechWords simples'); }
