@@ -642,7 +642,8 @@ const harnessExec = (o: ExecutorOptions): Executor => async (c) => {
     if (fresh) c.log(`aviso: ${id} terminou com status "${res.status ?? 'não-success'}", mas ${path.basename(file)} foi gravado nesta execução — seguindo com o arquivo`);
     else if (res.code === null) throw new Error(`${id}: ${res.stderr.slice(-400)}`);
     else if (res.code === 0) throw new Error(`${id} não concluiu${res.status ? ` (status ${res.status})` : ''}: ${res.stderr.slice(-400)}`);
-    else throw new Error(`${id} saiu com código ${res.code}: ${res.stderr.slice(-400)}`);
+    /* sem stderr (ex.: Claude Code "Not logged in · Please run /login" sai no stdout): mostra o fim do stdout */
+    else throw new Error(`${id} saiu com código ${res.code}: ${(res.stderr.trim() || String((res as { stdout?: string }).stdout ?? '').trim()).slice(-400)}`);
   }
   if (schema && res.stdout.trim()) {
     const raw = prov.stripFences(res.stdout).trim();
