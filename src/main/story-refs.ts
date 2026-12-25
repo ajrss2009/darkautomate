@@ -920,7 +920,8 @@ export async function blurSheetFaces(s: Pick<Settings, 'ffmpeg'>, file: string):
 async function faceSheetRefs(c: ExecContext, executors: Partial<Record<Binding['type'], Executor>>, chain: Binding[], style: string): Promise<string[]> {
   const files: string[] = []; let made = 0;
   const outfits = projectOutfits(c.project);
-  const order = chain.filter((b) => b.type !== 'flow');
+  /* o Flow também faz as folhas (o rosto é borrado depois, aqui no app): projetos sem GPU local (remix no Guru Studio) */
+  const order = chain;
   const gen = async (dst: string, prompt: string, name: string, what: string, aspect: string): Promise<boolean> => {
     if (fs.existsSync(dst)) { files.push(dst); return true; }
     for (const b of order) {
