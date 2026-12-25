@@ -4989,12 +4989,17 @@ async function h3SwapRefine(c: ExecContext, o: ExecutorOptions): Promise<ExecRes
       const part = path.join(pdir, `refeito-${nn}.mp4`), sig = part + '.origem';
       /* janelas 2+ (v1.5) dependem do visual da 1ª: assinatura própria (a 1ª continua reaproveitável) */
       const wantSig = (i > 0 && !aligned ? `${baseSig}:visual` : baseSig) + tSig + segSig;
-      try { if (fs.statSync(part).size > 10_000 && fs.readFileSync(sig, 'utf8') === wantSig) { c.log(`${tag}janela ${i + 1}/${n}: reaproveitada`); parts.push(part); if (firstSwapped < 0 && !fs.existsSync(part + '.copia')) firstSwapped = parts.length - 1; continue; } } catch { /* refazer */ }
+      /* trecho COPIADO do original só é reaproveitado se o revisor ainda diz que o personagem não aparece (sem a decisão
+         guardada, volta a perguntar — roupão listrado: a cópia feita com o revisor cego foi reaproveitada) */
+      const copyKey = `${sg.s.toFixed(2)}+${sg.d.toFixed(2)}|${sw.target}`;
+      const staleCopy = fs.existsSync(part + '.copia') && pres[copyKey] !== false;
+      const okSig = (() => { try { const v = fs.readFileSync(sig, 'utf8'); return v === wantSig || (v === wantSig + ':copia' && pres[copyKey] === false); } catch { return false; } })();
+      try { if (!staleCopy && okSig && fs.statSync(part).size > 10_000) { c.log(`${tag}janela ${i + 1}/${n}: reaproveitada`); parts.push(part); if (firstSwapped < 0 && !fs.existsSync(part + '.copia')) firstSwapped = parts.length - 1; continue; } } catch { /* refazer */ }
       const seg = path.join(pdir, `janela-${nn}.mp4`);
       if (!(await visible(sg))) {
         c.log(`${tag}janela ${i + 1}/${n} (${sg.s.toFixed(1)}–${(sg.s + sg.d).toFixed(1)} s): o personagem não aparece neste plano — trecho copiado do vídeo, sem H3`);
         await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-ss', sg.s.toFixed(3), '-i', src, '-t', sg.d.toFixed(3), '-an', '-vf', `scale=${W}:${H}:force_original_aspect_ratio=decrease,pad=${W}:${H}:(ow-iw)/2:(oh-ih)/2,fps=24,setsar=1,format=yuv420p`, '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18', part], c.signal);
-        fs.writeFileSync(sig, wantSig); fs.writeFileSync(part + '.copia', '1'); parts.push(part); continue;
+        fs.writeFileSync(sig, wantSig + ':copia'); fs.writeFileSync(part + '.copia', '1'); parts.push(part); continue;
       }
       try { fs.unlinkSync(part + '.copia'); } catch { /* não era cópia */ }
       await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-ss', sg.s.toFixed(3), '-i', src, '-t', sg.d.toFixed(3), '-vf', 'fps=24,format=yuv420p', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18', '-c:a', 'aac', '-b:a', '160k', seg], c.signal);
