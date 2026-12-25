@@ -9,6 +9,7 @@ import { framePhaseSteps } from "../main/batch";
 import { splitImages } from "../main/engine";
 import { motionSafeText } from "../main/guru-motion";
 import { scriptSpeechWords, h3Segments, h3SwapAligned, h3SwapPromptV15, h3SwapLoraFile, h3SwapPrompt, H3_SWAP_LORA_URL, h3SwapAccelLora, H3_SWAP_ACCEL_URL } from "../main/executors";
+import { claudeNeedsShell } from "../main/harness";
 import * as assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import * as fs from 'node:fs';
@@ -240,3 +241,11 @@ main().catch((e) => { console.error(e); process.exit(1); });
   const md = '# T\n\n## FALAS\n- **ANA:** Oi, tudo bem? (2,2–4,0 s)\n- BIA: Tudo. (4,0 s)\n\n## SOM\nx';
   if (scriptSpeechWords(md) !== 4) throw new Error('scriptSpeechWords markdown: ' + scriptSpeechWords(md));
   if (scriptSpeechWords('FALAS:\n  ANA: Oi, tudo bem? (2,2–4,0 s)\n') !== 3) throw new Error('scriptSpeechWords simples'); }
+
+{ /* Claude Code headless: com shell liberado pelo app, libera o Bash (revisor medindo com ffprobe/ffmpeg) */
+  const a = ["-p", "--permission-mode", "acceptEdits"];
+  if (!claudeNeedsShell({ command: "C:\\Users\\x\\.local\\bin\\claude.exe" }, a, true)) throw new Error("claude.exe sem Bash");
+  if (!claudeNeedsShell({ command: "claude" }, a, true)) throw new Error("claude sem Bash");
+  if (claudeNeedsShell({ command: "claude" }, a, false)) throw new Error("sem allowShell não libera");
+  if (claudeNeedsShell({ command: "claude" }, [...a, "--allowedTools", "Read"], true)) throw new Error("respeita --allowedTools do usuário");
+  if (claudeNeedsShell({ command: "agy" }, a, true)) throw new Error("só o Claude Code"); }

@@ -4326,7 +4326,10 @@ const builtinExec = (o: ExecutorOptions): Executor => async (c) => {
     /* ➕ PARTE N: abre com 10–20 s da parte anterior ("Anteriormente…") — clipes reais, mesmos rostos, vozes e nomes */
     try { fs.rmSync(recapInfoFile(c.outDir), { force: true }); } catch { /* nada */ }
     const cont = c.project.continuationOf;
-    if (cont?.id && c.project.recap !== false && params.recap !== false) {
+    /* REMIX: segue a estrutura do original, que não abre com "Anteriormente" — o recap de 15 s tirava a força do gancho (parte 2 da véspera de Natal) */
+    const remixNoRecap = /remix/i.test(c.project.skillId ?? "") && c.project.recap !== true && params.recap !== true;
+    if (cont?.id && remixNoRecap) c.log("remix: sem resumo da parte anterior (o original não tem) — ligue \"recap\" no projeto para forçar");
+    if (cont?.id && !remixNoRecap && c.project.recap !== false && params.recap !== false) {
       try {
         const prevDir = path.join(path.dirname(c.projectDir), cont.id);
         const prev = JSON.parse(fs.readFileSync(path.join(prevDir, 'project.json'), 'utf8')) as typeof c.project;

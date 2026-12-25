@@ -126,6 +126,11 @@ export function harnessModelAlias(cfg: HarnessConfig, model?: string): string | 
   return fam.find((x) => x.toLowerCase().endsWith(`-${lvl}`)) ?? fam.find((x) => /-low$/i.test(x)) ?? fam[0] ?? model;
 }
 
+/** Claude Code ("claude"/"claude.exe") sem --allowedTools/--dangerously-skip-permissions e com o shell liberado pelo app. Função pura. */
+export function claudeNeedsShell(cfg: Pick<HarnessConfig, "command">, args: string[], allowShell: boolean): boolean {
+  return allowShell && /(^|[\\/])claude(\.exe)?"?$/i.test(cfg.command.trim().split(/\s+-/)[0]!.trim()) && !args.some((a) => /^--(allowedTools|allowed-tools|dangerously-skip-permissions)$/.test(a) || /^bypassPermissions$/.test(a));
+}
+
 /** Monta argv: remove o par "--flag {model}" quando não há modelo. */
 export function buildArgs(cfg: HarnessConfig, prompt: string, model?: string, effort?: ReasoningEffort): string[] {
   const out: string[] = [];
@@ -932,6 +937,9 @@ export function runHarness(
   const run = new Promise<HarnessRun>((resolve, reject) => {
     const { args, json: agyJson } = agyJsonArgs(cfg, injectEffort(cfg, buildArgs(cfg, cfg.promptVia === 'arg' ? argPrompt : '', opts.model, opts.effort), opts.effort));
     args.unshift(...dshModelArgs(cfg, opts.model).map((a) => shellCommand(a, viaShell)));
+    /* Claude Code em acceptEdits só edita arquivos: o revisor pedia aprovação para o ffprobe/ffmpeg e ninguém aprova no
+       headless (revisão do remix sem medir áudio nem ver quadros). Com shell liberado pelo app, libera o Bash. */
+    if (claudeNeedsShell(cfg, args, !!opts.tools?.allowShell)) args.push("--allowedTools", "Bash");
     /* OpenCode: as imagens vão ANEXADAS (-f); sem isso o modelo saía procurando o arquivo e descrevia outra imagem qualquer */
     if (/opencode/i.test(cfg.command) && opts.images?.length) for (const img of opts.images) if (fs.existsSync(img)) args.push('-f', shellCommand(img, viaShell));
     const child = spawn(shellCommand(cmd.command, viaShell), args, {
