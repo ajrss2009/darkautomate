@@ -628,7 +628,9 @@ export function inlineProjectFiles(prompt: string, projectDir: string, max = 40_
 }
 
 export function hqFidelityRule(kind: string): string {
-  const base = 'FIDELIDADE À HQ (vence qualquer outra regra): ';
+  /* o pedido do usuário no prompt do projeto (ex.: "personagens japoneses" num mangá) vale por cima da leitura: com "vence
+     qualquer outra regra" o 4B tratava a origem pedida como traço inventado */
+  const base = 'FIDELIDADE À HQ (vence qualquer outra regra, MENOS os pedidos explícitos da "Ideia" do projeto — origem/etnia dos personagens, estilo, época, troca de elenco —, que valem por cima da leitura; o que a Ideia não pede vem da leitura): ';
   if (kind === 'asset_design') return `\n${base}cada personagem, cenário e objeto da bíblia vem SÓ do que a LEITURA acima descreve. PERSONAGENS: cor e comprimento do cabelo, penteado, cor e tipo da roupa, idade aparente e gênero exatamente como lidos (ruiva de cabelo curto continua ruiva de cabelo curto); NÃO acrescente cicatriz, tatuagem, chapéu, óculos, joia, barba ou qualquer traço que a leitura não citou. AMBIENTES: só os lugares que aparecem nos quadros, com a luz, as cores e os elementos lidos (rua à noite com letreiro de cinema, sala de cinema…), nada de cômodos ou locais inventados. OBJETOS: só os que a leitura cita. ÉPOCA: a que a roupa e os cenários lidos indicam. Quando a leitura não disser um detalhe, deixe simples e neutro (ex.: "roupa escura lisa"), nunca invente um marcante.\n`;
   if (kind === 'scene_plan' || kind === 'script') return `\n${base}personagens, roupas, lugares e objetos de cada cena são os da LEITURA e da bíblia — nada de acessórios, cenários ou objetos que os quadros não mostram. As FALAS vão no idioma do projeto: o texto dos balões é TRADUZIDO (nunca copiado em outra língua).\n`;
   return '';

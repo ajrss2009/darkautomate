@@ -382,6 +382,10 @@ main().catch((e) => { console.error(e); process.exit(1); });
   const t2 = rf.factsText({ ...pr, ...ld, frames: [{ t: 2.5, file: "a" }, { t: 4, file: "b", scene: "s01" }] }, { scenes: [] } as never, { target: 45, res: "1080x1920" });
   if (!/1\) 2,5 s gancho; 2\) 4,0 s meio da cena s01/.test(t2)) throw new Error("factsText quadros: " + t2); }
 
+{ /* regra de fidelidade à HQ respeita o prompt do projeto */
+  const { hqFidelityRule } = require("../main/executors") as typeof import("../main/executors");
+  for (const k of ["asset_design", "scene_plan"]) if (!/MENOS os pedidos explícitos da "Ideia"/.test(hqFidelityRule(k))) throw new Error("hqFidelityRule ideia: " + k); }
+
 { /* revisão local: descrição de cada quadro entra como texto */
   const rf = require("../main/review-facts") as typeof import("../main/review-facts");
   const base = { duration: 44.8, width: 1080, height: 1920, fps: 30, videoCodec: "h264", audioCodec: "aac", hasAudio: true, silences: [] as Array<[number, number]> };
