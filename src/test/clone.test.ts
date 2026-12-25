@@ -307,3 +307,15 @@ main().catch((e) => { console.error(e); process.exit(1); });
   if (!h3.items.required.includes("shots") || !h3.items.properties.shots.items.required.includes("line")) throw new Error("esquema H3 sem planos");
   const route = { steps: [{ id: "video", kind: "video", enabled: true, bindings: [{ type: "wan2gp", template: "wan2gp-h3-ultraframe-ref2va.json" }] }] } as never;
   if (!usesRef2vShots({ route })) throw new Error("Wan2GP H3 ref2va não pede planos"); }
+
+{ /* HQ: bíblia e plano conferidos contra a leitura (mangá de 25/12) */
+  const { hqBibleIssues, hqPlanIssues } = require("../main/executors") as typeof import("../main/executors");
+  const reading = "PERSONAGENS: Menino (cabelo preto curto, uniforme escolar). AÇÃO: parado em uma rua com prédios ao fundo. PERSONAGENS: Menina (cabelo preto curto).";
+  const bible = "## Época\nPré-história/Idade da Pedra\n\n## Personagens fixos\n- **MÁRCIO**: 15 anos, cabelo preto curto\n- **MARTINHO**: 20 anos, cabelo ruivo curto\n\n## Cenários\n- **Praia ao pôr do sol**: x\n- **Rua com prédios**: y\n";
+  const iss = hqBibleIssues(bible, reading);
+  if (iss.length !== 3 || !/MARTINHO/.test(iss[0]!) || !/Praia/.test(iss[1]!) || !/época/.test(iss[2]!)) throw new Error("hqBibleIssues: " + JSON.stringify(iss));
+  if (hqBibleIssues("## Época\nAtual\n## Personagens fixos\n- **A**: cabelo preto\n## Cenários\n- **Rua**: x\n", reading).length) throw new Error("hqBibleIssues falso positivo");
+  const plan = JSON.stringify([{ id: "s01", narration: "", shots: [{ line: "E o suspeito continua foragido.", action: "olha" }, { line: "", action: "" }] }]);
+  const script = "MÁRCIO: E o suspeito continua foragido.\nSOFIA: Por isso você precisa fazer boas ações.";
+  const pi = hqPlanIssues(plan, script, 40);
+  if (pi.length !== 3 || !/4/.test(pi[0]!) || !/vazio/.test(pi[1]!) || !/boas/.test(pi[2]!)) throw new Error("hqPlanIssues: " + JSON.stringify(pi)); }
