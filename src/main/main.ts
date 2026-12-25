@@ -833,6 +833,15 @@ function mcpDeps() {
       void runBatchPersisted(ids, concurrency).catch((e) => console.error('[lote] ' + (e as Error).message));
       return { ok: true };
     },
+    continuePart: (prevId: string, id: string) => {
+      const prev = ops.readProject(settings, prevId), p = ops.readProject(settings, id);
+      const dur = p.targetDurationSec, refDur = p.refVideo?.durationSec;
+      const copied = applyNextPart(prev, p, false);
+      /* remix: a duração é a do vídeo original DESTA parte */
+      if (/remix/i.test(p.skillId ?? '') && refDur) p.targetDurationSec = Math.round(refDur); else if (dur) p.targetDurationSec = dur;
+      ops.saveProjectFile(settings, p);
+      return { characters: (p.characters ?? []).length, copied, part: p.continuationOf?.part ?? 2 };
+    },
     prepareReferenceVideo: async (id: string, videoFile: string, explicitDuration = false) => {
       const p = ops.readProject(settings, id);
       await prepareReferences(settings, p, projectDirOf(settings, id), { videoFile }, toolsDir(), AbortSignal.timeout(20 * 60_000));

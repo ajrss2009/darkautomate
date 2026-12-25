@@ -38,6 +38,8 @@ export interface McpDeps {
   progressOf: (id: string) => unknown;
   /** vídeo de referência (remix): copia, mede duração, quadros, cortes e paleta (o mesmo da tela Novo projeto) */
   prepareReferenceVideo?: (projectId: string, videoFile: string, explicitDuration?: boolean) => Promise<void>;
+  /** ➕ Parte N: a parte nova herda do projeto anterior elenco, retratos, rota, estilo e configurações (o mesmo botão do app) */
+  continuePart?: (prevId: string, projectId: string) => { characters: number; copied: number; part: number };
   /** lote persistente (o mesmo do app): imagens de todos os projetos primeiro, depois os vídeos */
   runBatch?: (ids: string[], concurrency?: number) => Promise<{ ok: boolean; error?: string }>;
   log?: (line: string) => void;
@@ -84,6 +86,8 @@ export const MCP_TOOLS: McpTool[] = [
       referenceVideo: str('vídeo de referência (remix/clone): caminho do arquivo; o app mede duração, quadros-chave, cortes e paleta'),
       remixMode: str('remix: same (mesma história e falas) | new-lines (mesma história, falas novas) | new-story (nova história, mesma forma)'),
       remixSimilarity: num('remix: semelhança com o original, 0–100 (100 = o mais próximo; 0 = o mais criativo; padrão 85)'),
+      faceSheets: bool('folha de personagem em 2 imagens para o H3: close do rosto + corpo 3/4 frente e costas com o rosto borrado'),
+      continueFrom: str('➕ Parte N: id do projeto anterior — a parte nova herda elenco (retratos e vozes), rota, estilo e configurações dele e continua a história'),
       cloneEngine: str('clonar vídeo: h3swap (MiniMax H3 Character Swap, PADRÃO) | viggle (Viggle 2, quadro a quadro, lento) | h3 (MiniMax H3 vídeo-para-vídeo) | guru (Guru Motion Control) | h3wan (só a troca no H3 do Wan2GP direto no vídeo original, sem Guru) | guruh3 (Guru Motion e depois a troca no H3 do Wan2GP) — escolhe a skill e a rota do clone'),
       attachments: arr('arquivos anexados ao projeto: {path, use: scene|reference|character|music, character?, note?} — páginas de HQ e quadros de storyboard usam "scene"', { type: 'object' }),
       libraryItems: arr('itens da biblioteca a criar/atualizar antes de rodar: {name, entity: character|location|prop, look, kind?, sheet? (folha de personagem do usuário), voiceRef? (áudio de voz de referência, opcional), voice? (descrição da voz)}', { type: 'object' }),
@@ -318,6 +322,11 @@ export function createMcpServer(deps: McpDeps) {
           if (!fs.existsSync(args.referenceVideo)) notes.push(`vídeo de referência não encontrado: ${args.referenceVideo}`);
           else if (!deps.prepareReferenceVideo) notes.push('vídeo de referência: indisponível nesta versão');
           else { try { await deps.prepareReferenceVideo(p.id, args.referenceVideo, typeof args.durationSec === 'number'); notes.push('vídeo de referência medido'); } catch (e) { notes.push(`vídeo de referência falhou (${(e as Error).message.slice(0, 120)})`); } }
+        }
+        if (args.faceSheets === true) { const q = ops.readProject(s, p.id); q.faceSheets = true; ops.saveProjectFile(s, q); notes.push('rosto em close + corpo 3/4'); }
+        if (typeof args.continueFrom === 'string' && args.continueFrom.trim()) {
+          if (!deps.continuePart) notes.push('continuação: indisponível nesta versão');
+          else { try { const c = deps.continuePart(args.continueFrom.trim(), p.id); notes.push(`parte ${c.part} de ${args.continueFrom.trim()}: ${c.characters} personagem(ns), ${c.copied} retrato(s)/cenário(s) copiados`); } catch (e) { notes.push(`continuação falhou (${(e as Error).message.slice(0, 120)})`); } }
         }
         return text(`projeto criado: ${p.id}${notes.length ? ` (${notes.join('; ')})` : ''}\n${JSON.stringify({ id: p.id, name: p.name, routeId: p.routeId, skillId: p.skillId, aspect: p.aspect, durationSec: p.targetDurationSec }, null, 1)}`);
       }
