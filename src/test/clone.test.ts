@@ -332,3 +332,15 @@ main().catch((e) => { console.error(e); process.exit(1); });
   const p = JSON.stringify([1, 2, 3, 4].map((i) => ({ id: "s0" + i, narration: "Mãe... você tinha razão.", speaker: "NARRATOR", shots: [{ line: "", speaker: "", action: "olha" }] })));
   if (!hqPlanIssues(p, "MÁRCIO: Mãe... você tinha razão.", 40).some((x) => /sem fala nos planos/.test(x))) throw new Error("narração no lugar dos planos");
   if (hqBibleIssues("## Cenários\n- **Rua com prédios**: x\n", "PERSONAGENS: Menino. rua com prédios", { people: false }).length) throw new Error("sets.md cobrado por personagens"); }
+
+{ /* bíblia refeita: itens da bíblia anterior deste projeto saem das referências */
+  const os = require("node:os") as typeof import("node:os"); const fsx = require("node:fs") as typeof import("node:fs"); const px = require("node:path") as typeof import("node:path");
+  const ch = require("../main/characters") as typeof import("../main/characters");
+  const root = fsx.mkdtempSync(px.join(os.tmpdir(), "bib-"));
+  const st = { workspace: root, projectsDir: px.join(root, "projects") } as never;
+  const mk = (name: string, tags: string[]) => ch.saveCharacter(st, { name, look: "x", entity: "location", kind: "outro", tags } as never);
+  const praia = mk("Praia ao por do sol", ["bíblia", "p1"]); const minha = mk("Minha rua", ["usuario"]);
+  const p = { id: "p1", attachments: [{ file: "locations/" + praia.id + ".png", kind: "image", use: "reference" }, { file: "locations/" + minha.id + ".png", kind: "image", use: "reference" }, { file: "pagina-01.webp", kind: "image", use: "scene" }], characters: [{ id: praia.id, name: "Praia" }] } as never as import("../shared/types").Project;
+  const n = ch.dropBibleItems(st, p);
+  if (n !== 2 || p.attachments!.length !== 2 || p.attachments!.some((a) => a.file.includes(praia.id))) throw new Error("dropBibleItems: " + n + " " + JSON.stringify(p.attachments));
+  fsx.rmSync(root, { recursive: true, force: true }); }

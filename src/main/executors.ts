@@ -605,6 +605,11 @@ const harnessExec = (o: ExecutorOptions): Executor => async (c) => {
   const stepT0 = Date.now();   // orçamento de tempo das rodadas de revisão (não podem estourar o prazo da etapa)
   /* remix sem o vídeo original medido: para aqui (antes o modelo escrevia "medição ausente" e inventava uma história) */
   if (c.step.kind === 'script' || c.step.kind === 'scene_plan') { const miss = remixReferenceMissing(c.project); if (miss) throw new Error(miss); }
+  /* bíblia nova: os itens que a bíblia anterior deste projeto criou não entram como referência (senão o erro se repete) */
+  if (c.step.kind === 'asset_design' && /bible|biblia|bíblia/i.test(c.step.id)) {
+    const n = libChars.dropBibleItems(c.settings, c.project);
+    if (n) c.log(`bíblia refeita: ${n} referência(s) da bíblia anterior saíram do projeto (continuam na biblioteca)`);
+  }
   const b = c.binding as HarnessBinding;
   // obreiro com harness/modelo próprios assume o executor principal da etapa
   const w = workersFor(c.project, c.step).find((x) => x.harness && x.harness !== 'auto');

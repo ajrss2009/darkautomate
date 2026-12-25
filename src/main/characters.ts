@@ -557,6 +557,22 @@ export function mergeBible(md: string, chars: Array<Pick<ProjectCharacter, 'name
  * copia folhas como referência, completa elenco e bíblia e congela a lista.
  * `variants`: nome ou id do personagem → id/rótulo da variação usada neste projeto (episódio).
  */
+/**
+ * Bíblia refeita do zero: tira do projeto os itens que a bíblia ANTERIOR deste projeto criou na biblioteca (tag 'bíblia' +
+ * id do projeto) — a folha da "praia ao pôr do sol" que o 4B inventou no 1º teste do mangá ficava como anexo de referência e
+ * todo modelo, a cada nova tentativa, copiava a praia de volta. Os itens continuam na biblioteca; só deixam o projeto.
+ * Itens escolhidos pelo usuário (sem essas tags) ficam. Devolve quantos saíram.
+ */
+export function dropBibleItems(s: Settings, p: Project): number {
+  const mine = new Set(listCharacters(s).filter((c) => (c.tags ?? []).includes('bíblia') && (c.tags ?? []).includes(p.id)).map((c) => c.id));
+  if (!mine.size) return 0;
+  const before = (p.attachments?.length ?? 0) + (p.characters?.length ?? 0);
+  const ownFile = (file: string) => { const m = /^(?:characters|locations|props)\/([^/.]+)\.[a-z0-9]+$/i.exec(file); return !!m && mine.has(m[1]!); };
+  if (p.attachments) p.attachments = p.attachments.filter((a) => !ownFile(a.file));
+  if (p.characters) p.characters = p.characters.filter((x) => !mine.has(x.id));
+  return before - ((p.attachments?.length ?? 0) + (p.characters?.length ?? 0));
+}
+
 export function applyCharacters(s: Settings, p: Project, projectDir: string, ids: string[], variants: Record<string, string> = {}): { warnings: string[] } {
   const warnings: string[] = [];
   const chars: LibraryCharacter[] = [];
