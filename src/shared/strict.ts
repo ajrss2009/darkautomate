@@ -102,7 +102,20 @@ export const SCENE_PLAN_H3_SCHEMA = {
   },
 } as const;
 
+/** Revisão do vídeo final (review.json) — modelo local escreve o parecer a partir dos fatos medidos pelo app */
+export const REVIEW_SCHEMA = {
+  type: 'object', required: ['score', 'criteria', 'issues', 'fixes', 'scenes'],
+  properties: {
+    score: { type: 'number', minimum: 0, maximum: 10 },
+    criteria: { type: 'object', required: ['duracao', 'imagem', 'audio', 'narrativa', 'edicao', 'aderencia_skill'],
+      properties: Object.fromEntries(['duracao', 'imagem', 'audio', 'narrativa', 'edicao', 'aderencia_skill'].map((k) => [k, { type: 'number', minimum: 0, maximum: 10 }])) },
+    issues: { type: 'array', maxItems: 8, items: { type: 'string', maxLength: 400 } }, fixes: { type: 'array', maxItems: 8, items: { type: 'string', maxLength: 400 } },
+    scenes: { type: 'array', maxItems: 3, items: { type: 'object', required: ['id', 'issue', 'fix'], properties: { id: { type: 'string', maxLength: 12 }, issue: { type: 'string', maxLength: 400 }, fix: { type: 'string', maxLength: 500 } } } },
+  },
+} as const;
+
 /** Esquema JSON da saída de uma etapa (undefined = saída livre, ex.: HTML da cena). h3: plano de cenas com os planos do H3. */
-export function stepSchema(kind: string, o: { h3?: boolean } = {}): object | undefined {
+export function stepSchema(kind: string, o: { h3?: boolean; projectReview?: boolean } = {}): object | undefined {
+  if (kind === 'review') return o.projectReview ? REVIEW_SCHEMA : undefined;
   return kind === 'scene_plan' ? (o.h3 ? SCENE_PLAN_H3_SCHEMA : SCENE_PLAN_SCHEMA) : kind === 'metadata' ? METADATA_SCHEMA : undefined;
 }

@@ -68,6 +68,7 @@ import { styleNegative } from './style-ref';
 import * as pyFilm from './python-film';
 import { longToShorts } from './long-shorts-run';
 import * as sceneReview from './scene-review';
+import * as reviewFacts from './review-facts';
 import { thumbStyleImage } from './thumb-ref';
 import { editParamsFromRef, ensureCutTimes } from './references';
 import { REMIX_SINGLE_PASS_MAX, linesIn, remixBlocks, remixPace, remixTargets, remixWords, targetFrames, targetsText } from './remix-long';
@@ -87,7 +88,7 @@ import { buildEpisodes, episodeLabels, genderOf, ctaHookPrompt, parseCtaHook, pr
 import { castNames as storyCast, readRecapInfo, buildRecap, parseRecapPick, prevClips, recapInfoFile, recapPickFile, recapPickPrompt, recapPlan, RECAP_VOICE_MIN, RECAP_VOICE_MAX } from './recap';
 import { IMAGE_EXT, takeMedia, bankCoverage, words as mediaWords } from './media-bank';
 import { llmJson } from './editor';
-import { languageName, remixReferenceMissing, usesRef2vShots } from './prompts';
+import { languageName, remixReferenceMissing, usesRef2vShots, REVIEW_TOOLS_SENTENCE } from './prompts';
 import { inScene } from './characters';
 import { isPerson, projectThumbDesign, renderThumb, type SnapHtml , thumbText as thumbTextOf, THUMB_ASPECT, thumbSize } from './thumb-render';
 import { THUMB_DESIGN_TEMPLATES } from '../shared/thumbdesign';
@@ -601,8 +602,10 @@ export function hqPlanIssues(plan: string, script: string, targetSec: number): s
 }
 
 /** Arquivos de texto do projeto citados no pedido (caminho absoluto dentro do projeto ou relativo), por extenso. Função pura (lê disco). */
-export function inlineProjectFiles(prompt: string, projectDir: string, max = 40_000): string {
-  const seen = new Set<string>(); const parts: string[] = []; let total = 0;
+/* exclude: o arquivo de SAÍDA da etapa (o review.json da rodada anterior ia junto e o 4B copiava a revisão velha, ignorando
+   os quadros e os avisos novos) e o que já vai no pedido por outro caminho (a leitura da HQ) */
+export function inlineProjectFiles(prompt: string, projectDir: string, max = 40_000, exclude: string[] = []): string {
+  const seen = new Set<string>(exclude.map((f) => path.resolve(f).toLowerCase())); const parts: string[] = []; let total = 0;
   const root = path.resolve(projectDir).toLowerCase();
   for (const m of prompt.matchAll(/(?:[A-Za-z]:[\\/])?[\w\\/ .()~-]*?[\w-]+\.(?:md|txt|json)\b/g)) {
     const raw = m[0].trim();
@@ -761,7 +764,7 @@ const harnessExec = (o: ExecutorOptions): Executor => async (c) => {
   if (env?.['USERPROFILE']) c.log(`Antigravity com a conta "${c.project.agyAccount || c.settings.automations?.agyAccount}"${c.project.agyAccount ? ' (escolhida no projeto)' : ' (padrão de Automações)'}`);
   /* modelos locais em modo estrito: etapas que gravam JSON (plano de cenas, metadados) usam decodificação guiada —
      a resposta só pode ser JSON no esquema da etapa (sem ferramentas: o app grava o arquivo) */
-  const schema = isHttpHarness(cfg) && cfg.strict !== false ? stepSchema(c.step.kind, { h3: usesRef2vShots(c.project) }) : undefined;
+  const schema = isHttpHarness(cfg) && cfg.strict !== false ? stepSchema(c.step.kind, { h3: usesRef2vShots(c.project), projectReview: c.step.scope === 'project' }) : undefined;
   /* HQ com modelo LOCAL (HTTP): o modelo não abre as páginas sozinho — o app corta cada página em faixas, o modelo de visão
      lê uma por vez (reference/leitura-hq.md) e a leitura entra no pedido. params.readModel escolhe outro modelo de leitura
      (ex.: qwen3-vl-8b quando o 4B erra quem é quem). */
@@ -780,9 +783,29 @@ const harnessExec = (o: ExecutorOptions): Executor => async (c) => {
   }
   /* decodificação guiada tira as ferramentas do modelo local: "Leia script.md" ficava sem efeito e o plano de cenas do mangá
      saiu sem o roteiro ("a mochila perdida"). Os arquivos do projeto citados no pedido vão junto, por extenso. */
-  const inlined = schema && isHttpHarness(cfg) ? inlineProjectFiles(buildPromptMarked(c), c.projectDir) : '';
+  /* revisão do vídeo final por modelo LOCAL: o Qwen 4B/8B não revisa com ferramentas (laço de ffprobe/read_file até
+     estourar a janela). O app mede o vídeo e manda os fatos + quadros; o modelo só escreve o parecer. */
+  let basePrompt = buildPromptMarked(c);
+  let reviewImages: string[] | undefined;
+  if (schema && c.step.kind === 'review' && c.step.scope === 'project') {
+    const video = path.join(c.projectDir, 'out', 'final.mp4');
+    if (fs.existsSync(video)) {
+      const facts = await reviewFacts.measureFinal(c.settings.ffmpeg, c.settings.ffprobe, video, path.join(c.projectDir, 'out', 'revisao-quadros'), c.signal, c.project.scenes);
+      const res0 = c.project.aspect === '9:16' ? '1080x1920' : c.project.aspect === '1:1' ? '1080x1080' : c.project.aspect === '4:5' ? '1080x1350' : '1920x1080';
+      basePrompt = basePrompt.replace(REVIEW_TOOLS_SENTENCE, 'Os fatos medidos e os quadros do vídeo vêm abaixo (você não tem ferramentas). ');
+      /* um quadro por pedido: com 6 imagens num pedido longo o 4B escrevia pelo roteiro e não pelo que via (s01 "começa com a menina" quando era o homem de costas) */
+      for (const fr of facts.frames) {
+        const r = await runHarness(cfg, { cwd: c.projectDir, prompt: reviewFacts.FRAME_DESC_PROMPT(languageName(c.project.language)), model, signal: c.signal, timeoutSec: 240, images: [fr.file] }).catch((e) => { if (c.signal.aborted) throw e; return undefined; });
+        if (r?.ok && r.stdout.trim()) fr.desc = prov.stripFences(r.stdout).replace(/<think>[\s\S]*?<\/think>/g, '').trim().slice(0, 600);
+      }
+      basePrompt += '\n\n' + reviewFacts.factsText(facts, c.project, { target: c.project.targetDurationSec || 60, res: res0 });
+      if (!facts.frames.some((x) => x.desc)) reviewImages = facts.frames.map((x) => x.file);
+      c.log(`revisão local: o app mediu o vídeo (${facts.duration.toFixed(1)} s, ${facts.width}x${facts.height}${facts.lufs !== undefined ? `, ${facts.lufs.toFixed(1)} LUFS` : ''}) — ${facts.frames.filter((x) => x.desc).length}/${facts.frames.length} quadro(s) descritos um a um pelo modelo de visão; sem ferramentas`);
+    }
+  }
+  const inlined = schema && isHttpHarness(cfg) ? inlineProjectFiles(basePrompt, c.projectDir, 40_000, [file, ...(hqText ? [path.join(c.projectDir, 'reference', 'leitura-hq.md')] : [])]) : '';
   if (inlined) c.log('modelo local sem ferramentas (JSON guiado): os arquivos citados no pedido vão junto, por extenso');
-  try { res = await runHarness(cfg, { cwd, prompt: buildPromptMarked(c) + hqReading + inlined + (schema ? `\nResponda SOMENTE com o JSON de ${path.basename(file)} (o app grava o arquivo).` : ''), model, effort, signal: c.signal, onLine: c.log, timeoutSec: stepTimeoutSec(c.step, c.project.targetDurationSec) + 30, env, schema,
+  try { res = await runHarness(cfg, { cwd, prompt: basePrompt + hqReading + inlined + (schema ? `\nResponda SOMENTE com o JSON de ${path.basename(file)} (o app grava o arquivo).` : ''), model, effort, signal: c.signal, onLine: c.log, timeoutSec: stepTimeoutSec(c.step, c.project.targetDurationSec) + 30, env, schema, images: reviewImages,
     tools: schema ? undefined : { roots: [c.projectDir, ...(c.sceneDir && c.sceneDir !== c.projectDir ? [c.sceneDir] : [])], allowShell: true } }); }
   finally { stopWatch(); }
   /* modelo local (llama.cpp): pedido e resposta de cada etapa ficam em prompts/ — para ver o que o modelo recebeu quando
@@ -790,7 +813,7 @@ const harnessExec = (o: ExecutorOptions): Executor => async (c) => {
   if (isHttpHarness(cfg) && !c.sceneDir) {
     try {
       const d = path.join(c.projectDir, 'prompts'); fs.mkdirSync(d, { recursive: true });
-      fs.writeFileSync(path.join(d, `${c.step.id}-pedido.txt`), buildPromptMarked(c) + hqReading + inlined);
+      fs.writeFileSync(path.join(d, `${c.step.id}-pedido.txt`), basePrompt + hqReading + inlined);
       fs.writeFileSync(path.join(d, `${c.step.id}-resposta.txt`), res.stdout ?? '');
     } catch { /* só registro */ }
   }

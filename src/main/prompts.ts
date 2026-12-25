@@ -1475,7 +1475,7 @@ export function buildPromptMarked(c: ExecContext): string {
         const scenes = p.scenes.map((x) => `${x.id} (${x.kind}, ${x.durationSec ?? '?'}s): ${x.title}`).join(' | ');
         return head + `\nAvalie o VÍDEO FINAL em ${path.join(c.projectDir, 'out', 'final.mp4')} e escreva ${file} como JSON válido: ` +
           `{"score":0-10,"criteria":{"duracao":0-10,"imagem":0-10,"audio":0-10,"narrativa":0-10,"edicao":0-10,"aderencia_skill":0-10},"issues":[...],"fixes":[...],"scenes":[{"id":"s03","issue":"...","fix":"instrução objetiva para refazer esta cena"}]}. ` +
-          `Use ffprobe e ffmpeg para conferir duração, resolução, streams e extrair 3 quadros (início, meio, fim). Critérios: duração perto de ${target} s (±20%); resolução ${res}; ` +
+          REVIEW_TOOLS_SENTENCE + `Critérios: duração perto de ${target} s (±20%); resolução ${res}; ` +
           `${p.route?.steps.some((st) => st.kind === 'narration' && st.enabled) ? 'narração clara e sincronizada; música abaixo da voz; ' : 'áudio sem cortes; '}${p.subtitles === 'off' || p.subtitles === 'srt' ? 'sem legendas gravadas (escolha do projeto — não penalize a ausência); ' : 'legendas legíveis; '}variedade visual coerente com ${variety}; áudio sem clipping; gancho nos primeiros 5 s; aderência à skill "${p.skill?.name ?? p.videoType}".` +
           (criteria ? ` CRITÉRIOS DA SKILL/ROTA (obrigatórios): ${criteria}` : '') +
           `\nCenas: ${scenes}\nEm "scenes" liste SÓ as cenas que precisam ser refeitas (no máximo 3), com o id exato. Seja rigoroso e proponha correções objetivas. Não altere o vídeo.`;
@@ -1491,6 +1491,9 @@ export function buildPromptMarked(c: ExecContext): string {
       return head + sceneInfo + `\nExecute a etapa "${c.step.kind}".`;
   }
 }
+
+/** frase da revisão que manda o modelo medir o vídeo sozinho — trocada pelos fatos medidos quando o modelo é local */
+export const REVIEW_TOOLS_SENTENCE = 'Use ffprobe e ffmpeg para conferir duração, resolução, streams e extrair 3 quadros (início, meio, fim). ';
 
 /** Palavras faladas que cabem na duração alvo (≈2,6/s em português, 2,8/s em inglês). Função pura. */
 export function wordBudget(p: Pick<Project, 'targetDurationSec' | 'language'> & { skill?: Pick<Skill, 'formatDna'> }): number {

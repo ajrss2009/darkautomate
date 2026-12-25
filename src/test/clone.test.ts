@@ -354,6 +354,9 @@ main().catch((e) => { console.error(e); process.exit(1); });
   const d = fsx.mkdtempSync(px.join(os.tmpdir(), "inl-")); fsx.writeFileSync(px.join(d, "script.md"), "MÁRCIO: Mãe..."); fsx.mkdirSync(px.join(d, "assets")); fsx.writeFileSync(px.join(d, "assets", "assets.md"), "## Personagens");
   const out = inlineProjectFiles(`Leia ${px.join(d, "script.md")}. Use assets/assets.md e /etc/passwd.md`, d);
   if (!/MÁRCIO: Mãe/.test(out) || !/## Personagens/.test(out) || /passwd/.test(out)) throw new Error("inlineProjectFiles: " + out);
+  fsx.writeFileSync(px.join(d, "review.json"), "{\"score\":4}");
+  const out2 = inlineProjectFiles(`Leia script.md e escreva ${px.join(d, "review.json")}`, d, 40000, [px.join(d, "review.json")]);
+  if (/score/.test(out2) || !/MÁRCIO/.test(out2)) throw new Error("inlineProjectFiles exclude: " + out2);
   fsx.rmSync(d, { recursive: true, force: true }); }
 
 { /* indicação de plano no roteiro não é fala; cena repetida volta */
@@ -362,3 +365,29 @@ main().catch((e) => { console.error(e); process.exit(1); });
   const p = JSON.stringify([sc("s01", "Mãe..."), sc("s02", "Isso mesmo."), sc("s03", "Eu serei aquele."), sc("s04", "Eu serei aquele.")]);
   const r = hqPlanIssues(p, "MÉDIO: MENINO triste, olhando para baixo\nMENINO: Mãe...\nMENINO: Isso mesmo.\nMENINO: Eu serei aquele.", 40);
   if (r.length !== 1 || !/s04/.test(r[0]!)) throw new Error("hqPlanIssues plano/repetida: " + JSON.stringify(r)); }
+
+{ /* revisão local: fatos medidos pelo app em vez de ferramentas */
+  const rf = require("../main/review-facts") as typeof import("../main/review-facts");
+  const pr = rf.parseProbe(JSON.stringify({ format: { duration: "44.77" }, streams: [{ codec_type: "video", codec_name: "h264", width: 1080, height: 1920, avg_frame_rate: "30/1" }, { codec_type: "audio", codec_name: "aac" }] }));
+  if (pr.width !== 1080 || pr.fps !== 30 || !pr.hasAudio || Math.abs(pr.duration - 44.77) > 0.01) throw new Error("parseProbe: " + JSON.stringify(pr));
+  const ld = rf.parseLoudness("[silencedetect] silence_start: 3.2\n[silencedetect] silence_end: 4.5 | silence_duration: 1.3\nmean_volume: -20.1 dB\nmax_volume: -1.2 dB\n  Summary:\n  Integrated loudness:\n    I:         -15.8 LUFS\n  True peak:\n    Peak:       -1.1 dBFS");
+  if (ld.lufs !== -15.8 || ld.truePeak !== -1.1 || ld.meanDb !== -20.1 || ld.silences.length !== 1 || ld.silences[0]![1] !== 4.5) throw new Error("parseLoudness: " + JSON.stringify(ld));
+  const txt = rf.factsText({ ...pr, ...ld, frames: [{ t: 2.5, file: "x.jpg" }] }, { scenes: [{ id: "s01", title: "Rua", durationSec: 8, narration: "", shots: [{ speaker: "MENINO", line: "Mãe..." }] }, { id: "s02", title: "Sala", durationSec: 6, narration: "Era noite." }] } as never, { target: 45, res: "1080x1920" });
+  if (!/44,8 s/.test(txt) || !/dentro de ±20%/.test(txt) || !/s02 @8,0 s/.test(txt) || !/MENINO: "Mãe\.\.\."/.test(txt) || !/narração: "Era noite\."/.test(txt) || !/3,2–4,5 s/.test(txt)) throw new Error("factsText: " + txt);
+  const { stepSchema } = require("../shared/strict") as typeof import("../shared/strict");
+  if (!stepSchema("review", { projectReview: true }) || stepSchema("review")) throw new Error("stepSchema review");
+  const fp = rf.framePlan(44.8, [{ id: "s01", durationSec: 8 }, { id: "s02", durationSec: 6 }, { id: "s03", durationSec: 10 }]);
+  if (fp.length !== 4 || fp[0]!.scene || fp[1]!.t !== 4 || fp[2]!.scene !== "s02" || fp[2]!.t !== 11 || fp[3]!.t !== 19) throw new Error("framePlan: " + JSON.stringify(fp));
+  if (rf.framePlan(30, Array.from({ length: 20 }, (_, i) => ({ id: "s" + i, durationSec: 1.5 }))).length > 10) throw new Error("framePlan máx");
+  const t2 = rf.factsText({ ...pr, ...ld, frames: [{ t: 2.5, file: "a" }, { t: 4, file: "b", scene: "s01" }] }, { scenes: [] } as never, { target: 45, res: "1080x1920" });
+  if (!/1\) 2,5 s gancho; 2\) 4,0 s meio da cena s01/.test(t2)) throw new Error("factsText quadros: " + t2); }
+
+{ /* revisão local: descrição de cada quadro entra como texto */
+  const rf = require("../main/review-facts") as typeof import("../main/review-facts");
+  const base = { duration: 44.8, width: 1080, height: 1920, fps: 30, videoCodec: "h264", audioCodec: "aac", hasAudio: true, silences: [] as Array<[number, number]> };
+  const t = rf.factsText({ ...base, frames: [{ t: 4, file: "a", scene: "s01", desc: "Homem adulto de costas\n numa sala." }] }, { scenes: [] } as never, { target: 45, res: "1080x1920" });
+  if (/quadros anexados/.test(t)) throw new Error("factsText desc: " + t);
+  const g = (v: number) => Array(256).fill(v) as number[];
+  const fr = [{ t: 2.5, file: "g", desc: "Homem de costas." , thumb: g(50) }, { t: 4, file: "a", scene: "s01", desc: "Homem adulto de costas\n numa sala.", thumb: g(50) }, { t: 13, file: "b", scene: "s02", desc: "Homem de costas.", thumb: g(55) }, { t: 20, file: "c", scene: "s03", desc: "Duas crianças.", thumb: g(140) }];
+  const t3 = rf.factsText({ ...base, frames: fr }, { scenes: [{ id: "s01", title: "A", durationSec: 8, narration: "" }, { id: "s02", title: "B", durationSec: 10, narration: "" }, { id: "s03", title: "C", durationSec: 4, narration: "" }] } as never, { target: 45, res: "1080x1920" });
+  if (!/s01 @0,0 s .*\|\| TELA: Homem adulto de costas numa sala\./.test(t3) || !/TELA NO GANCHO \(2,5 s\)/.test(t3) || !/s01 e s02 mostram a MESMA imagem/.test(t3) || /s03 mostram/.test(t3)) throw new Error("factsText tela/repetida: " + t3); }
