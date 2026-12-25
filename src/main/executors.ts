@@ -4972,8 +4972,11 @@ async function h3SwapRefine(c: ExecContext, o: ExecutorOptions): Promise<ExecRes
       const fr = path.join(pdir, `plano-${sg.s.toFixed(2)}.jpg`);
       try {
         await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-ss', (sg.s + sg.d / 2).toFixed(3), '-i', base, '-frames:v', '1', '-vf', 'scale=-2:540', fr], c.signal);
-        const out = await askProjectHarnessJson(c, `Is this character visible in the image (even partially): ${sw.target}?\nAnswer ONLY with JSON: {"visible": true} or {"visible": false}`, [fr], pdir);
-        const v = out ? (JSON.parse(out) as { visible?: boolean }).visible : undefined;
+        /* "seen" obrigatório: sem descrever o quadro (não abriu a imagem), a resposta não vale e o plano vai ao H3 */
+        const out = await askProjectHarnessJson(c, `Look at Image 1. Is this character visible in it (even partially): ${sw.target}?\nAnswer ONLY with JSON: {"seen":"one short sentence describing what Image 1 shows","visible": true or false}`, [fr], pdir);
+        const j = out ? JSON.parse(out) as { visible?: boolean; seen?: string } : {};
+        const v = typeof j.visible === 'boolean' && (j.seen ?? '').trim().length > 12 && !/no image|not provided|cannot see|can't see|unable to (?:see|view)/i.test(j.seen ?? '') ? j.visible : undefined;
+        c.log(`revisor, plano ${sg.s.toFixed(1)} s: ${(j.seen ?? '(sem descrição)').slice(0, 120)} → ${v === undefined ? 'sem certeza, vai ao H3' : v ? 'aparece' : 'não aparece'}`);
         if (typeof v !== 'boolean') return true;
         pres[key] = v; fs.writeFileSync(presFile, JSON.stringify(pres, null, 2));
         return v;

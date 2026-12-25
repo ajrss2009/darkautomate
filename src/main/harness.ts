@@ -900,6 +900,18 @@ export function runHarness(
   if (isHttpHarness(cfg)) return runHttp(cfg, opts);
   /* CLIs (Claude, Antigravity, Codex…): o pedido normal, sem as marcas do modo estrito */
   opts = { ...opts, prompt: stripMarks(opts.prompt) };
+  /* CLIs agênticos (agy, codex…) só VEEM a imagem abrindo o arquivo: copia para a pasta de trabalho (o acesso fica preso a ela)
+     e diz no pedido qual arquivo é cada imagem. Sem isso o agy respondia "No image was provided" e o revisor da troca no H3
+     chutou "não aparece" (roupão listrado, 25/12). O OpenCode anexa com -f (abaixo). */
+  if (opts.images?.length && !/opencode/i.test(cfg.command)) {
+    const names = opts.images.filter((img) => fs.existsSync(img)).map((img, i) => {
+      const inside = path.resolve(path.dirname(img)) === path.resolve(opts.cwd);
+      const name = inside ? path.basename(img) : `.forge-img-${i + 1}${path.extname(img) || '.png'}`;
+      if (!inside) { try { fs.copyFileSync(img, path.join(opts.cwd, name)); } catch { /* sem cópia: o caminho absoluto vai no pedido */ return `Image ${i + 1} = ${img}`; } }
+      return `Image ${i + 1} = ${name}`;
+    });
+    if (names.length) opts = { ...opts, prompt: `${opts.prompt}\n\nThe images mentioned above are these files in the current folder — open and look at EACH one before answering: ${names.join('; ')}.` };
+  }
   const cmd = resolveHarnessCommand(cfg);
   if (!cmd.found) {
     const hint = /opencode/i.test(cfg.command)
