@@ -1239,7 +1239,8 @@ export function buildPromptMarked(c: ExecContext): string {
     return `${p.idea.trim()}\n\n${plugins ? plugins + '\n\n' : ''}---\n${own}\n${tools}${batch}\nEntrega: grave o vídeo final em ${out} (crie a pasta, se precisar).`;
   }
   const vt = getVideoType(p.videoType);
-  const file = primaryFile(c.step.kind, c);
+  /* a etapa "sets" grava assets/sets.md: o pedido dizia assets.md e o modelo sobrescrevia a bíblia (sumiam os personagens) */
+  const file = primaryFileFor(c);
   const mem = p.memories.length ? `\nREGRAS (memórias, nunca violar):\n${p.memories.map((m) => `- ${m}`).join('\n')}\n` : '';
   const mixed = p.presentation === 'mixed';
   /* tipos de cena que a rota realmente consegue produzir (evita cena preta) */

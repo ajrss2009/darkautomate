@@ -74,6 +74,8 @@ export function stripPrompt(page: number, strip: number, total: number, language
     (prev ? `Personagens já identificados nas faixas anteriores (use os MESMOS rótulos quando forem as mesmas pessoas): ${prev}\n` : '') +
     `Liste SÓ os painéis que aparecem nesta faixa, na ordem. Para cada painel escreva exatamente:\n` +
     `PAINEL: <número na faixa>\nENQUADRAMENTO: <plano: geral, médio, close…>\nPERSONAGENS: <cada um com rótulo curto e aparência: cabelo, roupa, cor; ou "nenhum">\n` +
+    /* sem CENÁRIO a leitura voltava sem lugar nenhum e a bíblia inventava (escola à noite, cinema) */
+    `CENÁRIO: <onde se passa, só o que se vê: rua, prédios, céu, sala, escola…, dia/noite, luz; ou "fundo liso/efeito">\n` +
     `AÇÃO: <quem faz o quê; diga QUEM segura cada objeto>\nFALAS: <cada balão: quem fala (rótulo ou "fora do quadro") — "texto exato do balão"; ou "nenhuma">\n\n` +
     `Regras: não invente painéis nem falas; balão cortado na borda da faixa: transcreva só se der para ler inteiro; ignore marcas d'água, logos e retratos de crédito; ` +
     `responda em ${language}; nada além da lista.`;
@@ -100,7 +102,7 @@ export function castSoFar(text: string): string {
  */
 export async function readComicPages(projectDir: string, pages: string[], model: string, language: string, d: ComicReadDeps): Promise<string> {
   const out = path.join(projectDir, 'reference', 'leitura-hq.md');
-  const sig = `<!-- leitura: ${model} · ${pages.map((p) => { try { const st = fs.statSync(p); return `${path.basename(p)}:${st.size}`; } catch { return path.basename(p); } }).join(',')} -->`;
+  const sig = `<!-- leitura v2: ${model} · ${pages.map((p) => { try { const st = fs.statSync(p); return `${path.basename(p)}:${st.size}`; } catch { return path.basename(p); } }).join(',')} -->`;
   try { const old = fs.readFileSync(out, 'utf8'); if (old.startsWith(sig)) { d.log(`leitura da HQ: já feita (${path.relative(projectDir, out)})`); return old; } } catch { /* primeira vez */ }
   const dir = path.join(projectDir, 'reference', 'hq-faixas');
   fs.rmSync(dir, { recursive: true, force: true }); fs.mkdirSync(dir, { recursive: true });

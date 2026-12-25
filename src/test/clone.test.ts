@@ -386,6 +386,18 @@ main().catch((e) => { console.error(e); process.exit(1); });
   const { hqFidelityRule } = require("../main/executors") as typeof import("../main/executors");
   for (const k of ["asset_design", "scene_plan"]) if (!/MENOS os pedidos explícitos da "Ideia"/.test(hqFidelityRule(k))) throw new Error("hqFidelityRule ideia: " + k); }
 
+{ /* leitura da HQ pede o cenário; regra da bíblia sem exemplo de cinema */
+  const { stripPrompt } = require("../main/comic-read") as typeof import("../main/comic-read");
+  const { hqFidelityRule } = require("../main/executors") as typeof import("../main/executors");
+  if (!/CENÁRIO:/.test(stripPrompt(1, 1, 2, "português"))) throw new Error("stripPrompt cenário");
+  if (/cinema/.test(hqFidelityRule("asset_design"))) throw new Error("hqFidelityRule exemplo de cinema"); }
+
+{ /* etapa sets grava sets.md (não a bíblia) */
+  const { buildPrompt } = require("../main/prompts") as typeof import("../main/prompts");
+  const ctx = { step: { id: "sets", kind: "asset_design", scope: "project", bindings: [], dependsOn: [] }, projectDir: "/p", outDir: "/p/out", project: { id: "x", name: "x", idea: "i", videoType: "custom", aspect: "9:16", targetDurationSec: 40, language: "pt-BR", scenes: [], memories: [], route: { steps: [] } }, settings: {} } as never;
+  const pr = buildPrompt(ctx);
+  if (!/Grave o resultado em: [^\n]*sets\.md/.test(pr)) throw new Error("sets grava sets.md: " + (/Grave o resultado em: [^\n]*/.exec(pr)?.[0] ?? pr.slice(0, 200))); }
+
 { /* revisão local: descrição de cada quadro entra como texto */
   const rf = require("../main/review-facts") as typeof import("../main/review-facts");
   const base = { duration: 44.8, width: 1080, height: 1920, fps: 30, videoCodec: "h264", audioCodec: "aac", hasAudio: true, silences: [] as Array<[number, number]> };
