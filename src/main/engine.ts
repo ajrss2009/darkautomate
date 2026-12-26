@@ -829,7 +829,7 @@ export async function runRoute(opts: RunOptions): Promise<{ ok: boolean; error?:
            a cena cresce até a fala caber (máx. 15 s, limite do H3); falas que já cabem mantêm o ritmo do original */
         const wps = (project.skill?.formatDna?.wpm ?? 156) / 60;
         const rd = remixDurations(list, shots, wps);
-        list = rd.list as typeof list;
+        list = rescaleShotTimes(rd.list as typeof list, shots) as typeof list;
         const grown = rd.grown;
         if (rd.sum > rd.goal + 0.05 || grown.length) emit({ t: 'log', line: `remix: duração do plano ${rd.sum.toFixed(1)} s (original ${rd.goal.toFixed(1)} s)${rd.sum > rd.goal * 1.05 ? ' — ⚠ as falas não cabem no tempo do original: encurte as falas' : ' ✓'}` });
         emit({ t: 'log', line: `remix: durações das ${shots.length} cenas = planos do original (${shots.map((x) => x.toFixed(1)).join(' · ')} s)` });
@@ -1366,6 +1366,17 @@ export function remixDurations<T extends { id?: string; narration?: string; dura
   }
   const out = list.map((s) => (s.keepSpeech === true ? { ...s, speechMax: s.durationSec } : s));
   return { list: out, grown, goal, sum: out.reduce((a, s) => a + (Number(s.durationSec) || 0), 0) };
+}
+
+/** Cena alongada/encurtada para a fala caber: os planos de dentro (mapa de planos) acompanham na mesma proporção —
+ *  senão um plano começava depois do fim da cena (s04 de 1,2 s com plano em 1,93 s). Função pura. */
+export function rescaleShotTimes<T extends { durationSec?: number; shots?: Array<{ t?: number }> }>(scenes: T[], shots: number[]): T[] {
+  return scenes.map((s, i) => {
+    const was = shots[i], now = Number(s.durationSec);
+    if (!s.shots?.length || !(was! > 0) || !(now > 0) || Math.abs(now - was!) < 0.05) return s;
+    const k = now / was!;
+    return { ...s, shots: s.shots.map((x) => (typeof x.t === 'number' ? { ...x, t: Math.round(x.t * k * 100) / 100 } : x)) };
+  });
 }
 
 /** História: duração de cada cena (não manual) entre 2 s e max (10 s; remix 15 s), no lugar. Devolve "sNN a→b s" das que mudaram. */

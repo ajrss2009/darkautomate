@@ -2,6 +2,7 @@ import { wordsEnd } from "../main/timeline";
 import { speechGainDb } from "../main/ffmpeg";
 import { byEntityPriority } from "../main/characters";
 import { innerShots, snapToShotMap, remixTargets } from "../main/remix-long";
+import { rescaleShotTimes } from "../main/engine";
 import { openingShotNote, hqMissingLines, hqPlanIssues } from "../main/executors";
 import { parseDirectorRoute, stepCatalog, directorPrompt, defaultScope } from "../main/canvas-director";
 import { refTrimPoint, NS_SKILLS as NSK_SERIE, NS_ROUTES as NSR_SERIE } from "../main/ns-builtin";
@@ -197,7 +198,9 @@ async function main() {
       assert.deepEqual(tg.map((x) => [x.start, x.dur]), [[0, 2], [2, 4], [6, 3.5], [9.5, 2.5]]);
       assert.deepEqual(innerShots(edit, tg[0]!), [{ t: 0, dur: 1.2 }, { t: 1.2, dur: 0.8 }]);
       assert.deepEqual(innerShots(edit, tg[1]!), [{ t: 0, dur: 1.1 }, { t: 1.1, dur: 2.9 }]);
-      assert.equal(innerShots({ times: [0.5, 1, 1.5, 2, 2.5, 3] } as any, { start: 0, dur: 4 }).length, 5);
+      assert.equal(innerShots({ times: [0.7, 1.4, 2.1, 2.8, 3.5, 4.2] } as any, { start: 0, dur: 5 }).length, 5);
+      assert.deepEqual(innerShots({ times: [1, 1.33, 1.66] } as any, { start: 0, dur: 3 }), [{ t: 0, dur: 1.66 }, { t: 1.66, dur: 1.34 }], 'cortes de 0,33 s são falsos');
+      assert.deepEqual(rescaleShotTimes([{ durationSec: 4, shots: [{ t: 0 }, { t: 1 }] }, { durationSec: 1, shots: [{ t: 0.5 }] }], [2, 2]).map((x: any) => x.shots.map((y: any) => y.t)), [[0, 2], [0.25]]);
       const scenes = [
         { id: 's01', durationSec: 3, shots: [{ t: 0, framing: 'close-up' }, { t: 0.5, framing: 'insert' }] },
         { id: 's02', durationSec: 4, shots: [{ t: 0, framing: 'wide shot' }] },

@@ -112,11 +112,16 @@ export function remixBlocks(targets: RemixTarget[], blockSec = 150): RemixTarget
  * início da cena. Acima de maxShots, junta o par vizinho mais curto. Função pura.
  */
 export interface InnerShot { t: number; dur: number }
-export function innerShots(edit: RefEditRhythm | undefined, target: Pick<RemixTarget, 'start' | 'dur'>, maxShots = 5): InnerShot[] {
+export function innerShots(edit: RefEditRhythm | undefined, target: Pick<RemixTarget, 'start' | 'dur'>, maxShots = 5, minShot = 0.6): InnerShot[] {
   const end = target.start + target.dur;
   const cuts = (edit?.times ?? []).filter((x) => x > target.start + 0.15 && x < end - 0.15).sort((p, q) => p - q);
   const edges = [target.start, ...cuts, end];
   const segs = edges.slice(1).map((x, i) => ({ t: edges[i]! - target.start, dur: x - edges[i]! }));
+  /* "cortes" de 0,3 s são flash, movimento rápido ou fusão que o detector contou como corte: juntam com o vizinho */
+  for (let i = 0; i < segs.length && segs.length > 1;) {
+    if (segs[i]!.dur >= minShot) { i++; continue; }
+    if (i > 0) { segs[i - 1]!.dur += segs[i]!.dur; segs.splice(i, 1); } else { segs[1]!.t = segs[0]!.t; segs[1]!.dur += segs[0]!.dur; segs.splice(0, 1); }
+  }
   while (segs.length > Math.max(1, maxShots)) {
     let k = 0; let best = Infinity;
     for (let i = 0; i < segs.length - 1; i++) { const d = segs[i]!.dur + segs[i + 1]!.dur; if (d < best) { best = d; k = i; } }
