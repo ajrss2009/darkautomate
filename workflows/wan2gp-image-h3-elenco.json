@@ -1,0 +1,20 @@
+{
+  "_doc": "Wan2GP imagem com o ELENCO como referência (MiniMax P-H3-Image 20B, 8 passos, até 8 imagens): os retratos dos personagens da cena entram em image_refs e o rosto/roupa se mantêm — quadro inicial para LTX/i2v. Sem retrato do elenco na cena, a etapa passa para o próximo provedor da rota.",
+  "model_type": "minimax_p_h3_image",
+  "needsRefs": true,
+  "megapixels": 1.0,
+  "multiple": 32,
+  "settings": {
+    "prompt": "{{ref_prompt}}",
+    "resolution": "{{resolution}}",
+    "seed": "{{seed}}",
+    "video_prompt_type": "I",
+    "image_refs": "{{ref_images}}",
+    "image_mode": 1,
+    "num_inference_steps": 8,
+    "guidance_scale": 1,
+    "batch_size": 1
+  },
+  "label": "Wan2GP · imagem com o elenco (MiniMax H3 Image) — completa downloads no 1º uso",
+  "capability": "image"
+}

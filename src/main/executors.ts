@@ -565,7 +565,7 @@ export function voiceGenderIssues(bible: string): string[] {
     const name = m[1]!.trim().replace(/:$/, ''), voice = m[2]!.toLowerCase();
     const vg = /\bfeminin|\bfemale/.test(voice) ? 'f' : /\bmasculin|\bmale/.test(voice) ? 'm' : '?';
     if (vg === '?') continue;
-    const esc = name.replace(/[.*+?^${}()|[\]\\]/g, '\\export function hqBibleIssues(');
+    const esc = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     /* o que a bíblia diz da pessoa: "NOME é (o/um) …", "NOME, a/o …", "NOME (…)" — fora da seção de vozes */
     const about = [...bible.matchAll(new RegExp(`(?<!\\p{L})${esc}(?!\\p{L})\\**\\s*(?:é|era|,|\\()\\s*(?:o|a|um|uma|sua|seu)?\\s*([^.;\\n]{0,40})`, 'giu'))].map((x) => x[1]!).join(' | ');
     const g = MALE.test(about) && !FEMALE.test(about) ? 'm' : FEMALE.test(about) && !MALE.test(about) ? 'f' : '?';

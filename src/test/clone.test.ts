@@ -416,6 +416,8 @@ main().catch((e) => { console.error(e); process.exit(1); });
     const vi = voiceGenderIssues(b);
     if (vi.length !== 1 || !/Sakura/.test(vi[0]!) || !/garoto/.test(vi[0]!)) throw new Error("voiceGenderIssues: " + JSON.stringify(vi));
     if (voiceGenderIssues(b.replace("Sakura**: feminina", "Sakura**: masculina")).length) throw new Error("voiceGenderIssues: voz certa acusada");
+    /* nome com ponto ("MR. OSGOOD"): o escape quebrado gerava regex inválida e derrubava a bíblia da HQ */
+    if (voiceGenderIssues("## Vozes\n- **MR. OSGOOD**: masculina, 55 anos.\n\n## Relações e arcos\nMR. OSGOOD é o chefe, um homem de 55 anos.").length) throw new Error("voiceGenderIssues: MR. OSGOOD");
   }
   const reading = "PERSONAGENS: Menino (cabelo preto curto, uniforme escolar). AÇÃO: parado em uma rua com prédios ao fundo. PERSONAGENS: Menina (cabelo preto curto).";
   const bible = "## Época\nPré-história/Idade da Pedra\n\n## Personagens fixos\n- **MÁRCIO**: 15 anos, cabelo preto curto\n- **MARTINHO**: 20 anos, cabelo ruivo curto\n\n## Cenários\n- **Praia ao pôr do sol**: x\n- **Rua com prédios**: y\n";

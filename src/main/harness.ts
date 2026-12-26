@@ -509,7 +509,9 @@ async function httpChat(
   if (schema) body.response_format = { type: 'json_schema', json_schema: { name: 'saida', strict: true, schema } };
   if (sampling && local) Object.assign(body, sampling);   // llama-server aceita repeat_penalty/frequency_penalty no corpo
   /* llama.cpp gerenciado (Qwen3.5/Qwen3-VL): sem "pensar" por padrão — cfg.think liga */
-  if (local && cfg.serve) body.chat_template_kwargs = { enable_thinking: !!cfg.think };
+  /* Muse Glimmer ignora enable_thinking e pensa em "high" por padrão (estourou 30 min no roteiro da HQ): o modelo lê
+     reasoning_strength no template — none/low responde direto. Outros templates ignoram a chave a mais. */
+  if (local && cfg.serve) body.chat_template_kwargs = { enable_thinking: !!cfg.think, reasoning_strength: cfg.think ? 'high' : 'none' };
   const fail = (status: number, text: string) => ({ ok: false, error: `HTTP ${status}${status === 401 ? ' (chave de API ausente ou inválida)' : status === 402 ? ' (saldo insuficiente na conta da API)' : ''}: ${text.slice(0, 400)}`, text: '', message: {} });
   const done = (j: any) => {
     const ch = j?.choices?.[0] ?? {};
