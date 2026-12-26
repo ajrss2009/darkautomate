@@ -587,8 +587,12 @@ export function applyCharacters(s: Settings, p: Project, projectDir: string, ids
      (13 personagens + 3 cenários + 8 objetos da parte 1) cortava os personagens NOVOS (Marcão, Sérgio, Otávio) — sem retrato, o Guru inventava outro rosto */
   const all: LibraryCharacter[] = [];
   for (const id of [...new Set(ids)]) { try { all.push(getCharacter(s, id)); } catch { warnings.push(`item da biblioteca não encontrado: ${id}`); } }
-  chars.push(...byEntityPriority(all).slice(0, MAX_PROJECT_ITEMS));
-  if (all.length > MAX_PROJECT_ITEMS) warnings.push(`${all.length - MAX_PROJECT_ITEMS} item(ns) da biblioteca ficaram de fora (máximo ${MAX_PROJECT_ITEMS})`);
+  /* mesmo nome duas vezes (a parte 2 criou HELENA-6 ao lado da HELENA da parte 1, cada uma com um retrato): vale a PRIMEIRA —
+     o retrato do projeto é por nome e a última sobrescrevia o rosto da parte 1 */
+  const seen = new Set<string>();
+  const uniq = byEntityPriority(all).filter((c) => { const k = `${entityOf(c)}:${normName(c.name)}`; if (seen.has(k)) { warnings.push(`${c.name} repetido na biblioteca (${c.id}) — usando o primeiro`); return false; } seen.add(k); return true; });
+  chars.push(...uniq.slice(0, MAX_PROJECT_ITEMS));
+  if (uniq.length > MAX_PROJECT_ITEMS) warnings.push(`${uniq.length - MAX_PROJECT_ITEMS} item(ns) da biblioteca ficaram de fora (máximo ${MAX_PROJECT_ITEMS})`);
   if (!chars.length) return { warnings };
   const atts: Attachment[] = [...(p.attachments ?? [])];
   const cast: CastMember[] = [...(p.cast ?? [])];
