@@ -1,6 +1,6 @@
 import { wordsEnd } from "../main/timeline";
 import { speechGainDb } from "../main/ffmpeg";
-import { cleanShots, saveGuides, sceneGuide3d, removeGuide } from '../main/storyboard-guides';
+import { cleanShots, saveGuides, sceneGuide3d, removeGuide, guideLayout, guide3dClause } from '../main/storyboard-guides';
 import { byEntityPriority } from "../main/characters";
 import { innerShots, snapToShotMap, remixTargets, onScreenIssues, offscreenSpeakers } from "../main/remix-long";
 import { rescaleShotTimes } from "../main/engine";
@@ -553,6 +553,10 @@ main().catch((e) => { console.error(e); process.exit(1); });
   const png = 'data:image/png;base64,' + Buffer.from('89504e470d0a1a0a', 'hex').toString('base64');
   assert.equal(saveGuides(tmp, [{ sceneId: 's01', shot: 1, dataUrl: png }, { sceneId: '../x', dataUrl: 'nada' }]).length, 1);
   assert.ok(sceneGuide3d(tmp, 's01')?.endsWith('guia-3d-1.png'));
+  saveGuides(tmp, [{ sceneId: 's03', dataUrl: png, layout: 'HELENA: left of frame,\n facing the camera, talking' }]);
+  assert.equal(guideLayout(tmp, 's03'), 'HELENA: left of frame, facing the camera, talking');
+  assert.match(guide3dClause(guideLayout(tmp, 's03')), /stands in for the named character.*HELENA: left of frame/);
+  assert.doesNotMatch(guide3dClause(''), /named character/);
   assert.equal(sceneGuide3d(tmp, 's02'), undefined);
   assert.equal(removeGuide(tmp, 's01', 1), true); assert.equal(sceneGuide3d(tmp, 's01'), undefined);
   console.log('storyboard editor: OK');

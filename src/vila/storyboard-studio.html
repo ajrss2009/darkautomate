@@ -1977,8 +1977,223 @@ function importStudioData(data){
     }
     window.__importStudioData=importStudioData;
     window.__sbProject=function(){return project;};
+/* BONECOS (ideia do diretor 3D do DramaClaw; manequim Quaternius UAL, CC0 — QUATERNIUS-LICENSE.txt).
+   Vários atores por plano: nome do elenco, cor, pose fixa tirada de uma animação, arrastar no chão
+   (setas movem, Q/E giram). Ficam salvos por board (b.scene3d) e viram a descrição de posições do guia. */
+(function(){
+  if(typeof THREE==='undefined'||!THREE.GLTFLoader)return;
+  var POSES=[
+    ['standing','em pé',['Idle_Loop','Idle_No_Loop'],.25],
+    ['talking','falando',['Idle_Talking_Loop','Yes'],.3],
+    ['arms_crossed','braços cruzados',['Idle_FoldArms_Loop'],.25],
+    ['phone','ao telefone',['Idle_TalkingPhone_Loop'],.4],
+    ['sitting','sentado',['Sitting_Idle_Loop','Sitting_Talking_Loop'],.45],
+    ['sitting_talking','sentado falando',['Sitting_Talking_Loop'],.6],
+    ['driving','dirigindo',['Driving_Loop'],.3],
+    ['eating','comendo/bebendo',['Consume'],.75],
+    ['crouching','agachado',['Crouch_Idle_Loop'],.25],
+    ['kneeling','ajoelhado',['Fixing_Kneeling','Farm_PlantSeed'],.35],
+    ['lying','deitado',['LayToIdle','Death01'],.02],
+    ['walking','andando',['Walk_Loop','Walk_Formal_Loop'],.35],
+    ['running','correndo',['Sprint_Loop','Jog_Fwd_Loop'],.25],
+    ['pointing','apontando',['Pistol_Aim_Neutral','Spell_Simple_Shoot'],.35],
+    ['holding','carregando algo',['Walk_Carry_Loop','PickUp_Table'],.18],
+    ['lantern','segurando lanterna',['Idle_Lantern_Loop','Idle_Torch_Loop'],.3],
+    ['interacting','mexendo em algo',['Interact','Chest_Open'],.55],
+    ['leaning','apoiado no parapeito',['Idle_Rail_Loop','Idle_Rail_Call'],.3],
+    ['fighting','brigando',['Punch_Cross','Punch_Jab','Melee_Hook'],.28],
+    ['sword','com espada',['Sword_Idle','Sword_Block'],.25],
+    ['dancing','dançando',['Dance_Loop'],.4],
+    ['hurt','atingido',['Hit_Chest','Hit_Head'],.2]
+  ];
+  var POSE_EN={standing:'standing',talking:'talking',arms_crossed:'arms crossed',phone:'on the phone',sitting:'sitting',sitting_talking:'sitting and talking',driving:'driving',eating:'eating or drinking',crouching:'crouching',kneeling:'kneeling',lying:'lying down',walking:'walking',running:'running',pointing:'pointing',holding:'carrying something',lantern:'holding a lantern',interacting:'handling something',leaning:'leaning on a rail',fighting:'fighting',sword:'holding a sword',dancing:'dancing',hurt:'recoiling from a hit'};
+  var COLORS=[0xe4572e,0x2e86de,0x27ae60,0xf1c40f,0x9b59b6,0x16a085,0xe67e22,0xd35400];
+  var dolls=[];window.__sbDolls=dolls;
+  var bufs={},clips=null,loading=null;
+  function b64buf(s){var bin=atob(s),u=new Uint8Array(bin.length);for(var i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);return u.buffer;}
+  async function getBuf(name){
+    if(bufs[name])return bufs[name];
+    if(window.forge&&forge.storyboard3dAsset){bufs[name]=b64buf(await forge.storyboard3dAsset(name));}
+    else{bufs[name]=await (await fetch(name)).arrayBuffer();}
+    return bufs[name];
+  }
+  function parse(buf){return new Promise(function(ok,bad){new THREE.GLTFLoader().parse(buf,'',ok,bad);});}
+  function ensure(){
+    if(loading)return loading;
+    loading=(async function(){
+      toast('carregando os bonecos 3D…');
+      var a=await parse(await getBuf('UAL2_Standard.glb')),b=await parse(await getBuf('UAL1_Standard.glb'));
+      clips={};(a.animations||[]).concat(b.animations||[]).forEach(function(c){if(!clips[c.name])clips[c.name]=c;});
+    })();
+    loading.catch(function(e){loading=null;toast('Falha ao carregar bonecos: '+e.message);});
+    return loading;
+  }
+  function poseDef(id){return POSES.find(function(p){return p[0]===id;})||POSES[0];}
+  function applyDollPose(root,id){
+    var d=poseDef(id),m=root.userData.mixer,clip=null;
+    for(var i=0;i<d[2].length&&!clip;i++)clip=clips[d[2][i]];
+    root.userData.doll.pose=d[0];
+    if(!clip||!m)return;
+    m.stopAllAction();var act=m.clipAction(clip);act.play();m.setTime(Math.min(d[3],clip.duration||d[3]));
+  }
+  function label(text,color){
+    var c=document.createElement('canvas');c.width=256;c.height=64;var g=c.getContext('2d');
+    g.fillStyle='rgba(17,24,39,.85)';g.fillRect(0,8,256,48);g.fillStyle='#'+color.toString(16).padStart(6,'0');g.fillRect(0,8,10,48);
+    g.fillStyle='#fff';g.font='bold 28px Segoe UI,Arial';g.textBaseline='middle';g.fillText(text.slice(0,16),20,32);
+    var sp=new THREE.Sprite(new THREE.SpriteMaterial({map:new THREE.CanvasTexture(c),depthTest:false}));
+    sp.scale.set(.8,.2,1);sp.renderOrder=999;sp.userData.dollLabel=true;return sp;
+  }
+  async function addDoll(o){
+    if(!threeReady)return null;
+    await ensure();
+    o=o||{};
+    var g=await parse(await getBuf('UAL2_Standard.glb'));
+    var model=g.scene;
+    var box=new THREE.Box3().setFromObject(model),h=box.max.y-box.min.y||1.8;
+    model.scale.setScalar(1.75/h);
+    var color=o.color!=null?o.color:COLORS[dolls.length%COLORS.length];
+    var mat=new THREE.MeshStandardMaterial({color:color,roughness:.6,metalness:.02});
+    model.traverse(function(n){if(n.isMesh){n.material=mat;n.castShadow=true;n.receiveShadow=true;n.frustumCulled=false;}});
+    var root=new THREE.Group();root.add(model);
+    var name=String(o.name||('PESSOA '+(dolls.length+1))).toUpperCase();
+    var lb=label(name,color);lb.position.set(0,2.0,0);root.add(lb);
+    root.userData={kind:'ator',name:name,doll:{name:name,color:color,pose:'standing'},mixer:new THREE.AnimationMixer(model),label:lb};
+    root.position.set(o.x!=null?o.x:(dolls.length%2?1:-1)*(.6+.4*Math.floor(dolls.length/2)),0,o.z!=null?o.z:0);
+    root.rotation.y=o.ry||0;
+    scene.add(root);objects3d.push(root);dolls.push(root);
+    applyDollPose(root,o.pose||'standing');
+    if(!o.silent){selectObject(root);syncUi();}
+    updateObjList();genRender();
+    return root;
+  }
+  function removeDoll(r){var i=dolls.indexOf(r);if(i>=0)dolls.splice(i,1);}
+  var oldDelete=deleteObject;
+  deleteObject=function(o){removeDoll(o);oldDelete(o);};
+  function clearScene3d(){objects3d.slice().forEach(function(o){removeDoll(o);scene.remove(o);});objects3d.length=0;dolls.length=0;selectObject(null);}
+  /* boneco antigo (juntas roxas) some quando há bonecos — e não pega clique */
+  function syncLegacy(){
+    if(!mannequin)return;var show=!dolls.length;
+    if(mannequin.visible!==show){mannequin.visible=show;mannequin.traverse(function(n){if(show)n.layers.set(0);else n.layers.disableAll();});}
+  }
+  var oldRender=genRender;
+  genRender=function(){syncLegacy();oldRender();};
+  /* captura sem rótulos nem caixa de seleção (o guia não pode ter texto) */
+  var oldCapture=genCapture;
+  genCapture=function(w,h){
+    var hid=[];dolls.forEach(function(d){if(d.userData.label.visible){d.userData.label.visible=false;hid.push(d.userData.label);}});
+    var sel=selectionHelper;if(sel)sel.visible=false;
+    try{return oldCapture(w,h);}finally{hid.forEach(function(l){l.visible=true;});if(sel)sel.visible=true;}
+  };
+  function serialize(){
+    return objects3d.map(function(o){
+      var base={kind:o.userData.kind||'box',x:+o.position.x.toFixed(3),z:+o.position.z.toFixed(3),ry:+o.rotation.y.toFixed(3)};
+      if(o.userData.doll){base.kind='ator';base.name=o.userData.doll.name;base.color=o.userData.doll.color;base.pose=o.userData.doll.pose;}
+      else{base.y=+o.position.y.toFixed(3);}
+      return base;
+    });
+  }
+  /* posições como texto (inglês, vai ao gerador): esquerda/centro/direita, frente/fundo, para onde olha, pose */
+  function layoutText(){
+    if(!dolls.length)return '';
+    updateCam();
+    var camPos=camera.position;
+    return dolls.map(function(d){
+      var p=new THREE.Vector3();d.getWorldPosition(p);var head=p.clone();head.y+=1.5;var ndc=head.clone().project(camera);
+      var side=ndc.x<-.33?'left of frame':ndc.x>.33?'right of frame':'center of frame';
+      if(Math.abs(ndc.x)>1.05||Math.abs(ndc.y)>1.1)side='out of frame';
+      var dist=p.distanceTo(camPos),depth=dist<2.6?'close to camera':dist>7?'far in the background':'';
+      var fwd=new THREE.Vector3(0,0,1).applyAxisAngle(new THREE.Vector3(0,1,0),d.rotation.y);
+      var toCam=camPos.clone().sub(p);toCam.y=0;toCam.normalize();
+      var dot=fwd.dot(toCam),cr=fwd.x*toCam.z-fwd.z*toCam.x;
+      var face=dot>.7?'facing the camera':dot<-.7?'back to the camera':dot>0?'three-quarter view':(cr>0?'in profile facing left':'in profile facing right');
+      if(dot<=.7&&dot>=-.7&&Math.abs(dot)<.35)face=cr>0?'in profile facing left':'in profile facing right';
+      return d.userData.doll.name+': '+[side,depth,face,POSE_EN[d.userData.doll.pose]||'standing'].filter(Boolean).join(', ');
+    }).join('; ');
+  }
+  window.__sbLayout=layoutText;
+  async function restore(b){
+    clearScene3d();
+    var list=(b&&b.scene3d)||[];
+    for(var i=0;i<list.length;i++){
+      var it=list[i];
+      if(it.kind==='ator')await addDoll(Object.assign({silent:true},it));
+      else{addPrimitive(it.kind);var o=objects3d[objects3d.length-1];if(o){o.position.set(it.x,it.y!=null?it.y:o.position.y,it.z);o.rotation.y=it.ry||0;}}
+    }
+    selectObject(null);syncUi();genRender();
+  }
+  var oldPrep=prepareGeneratorForBoard;
+  prepareGeneratorForBoard=function(b){oldPrep(b);if(threeReady)restore(b);};
+  function wrapSave(id){
+    var el=$(id);if(!el||!el.onclick)return;var orig=el.onclick;
+    el.onclick=function(){
+      if(!threeReady){orig();return;}
+      var s3=serialize(),lay=layoutText();orig();
+      var b=board();if(b){b.scene3d=s3;b.layout3d=lay;persist();}
+    };
+  }
+  wrapSave('genSave');wrapSave('genNew');
+  /* arrastar objeto/boneco no chão */
+  var floor=new THREE.Plane(new THREE.Vector3(0,1,0),0),ray=new THREE.Raycaster(),ptr=new THREE.Vector2(),dragObj=null,off=new THREE.Vector3();
+  function floorHit(e){var r=renderer.domElement.getBoundingClientRect();ptr.set(((e.clientX-r.left)/r.width)*2-1,-((e.clientY-r.top)/r.height)*2+1);ray.setFromCamera(ptr,camera);var v=new THREE.Vector3();return ray.ray.intersectPlane(floor,v)?v:null;}
+  genStage.addEventListener('pointerdown',function(e){
+    if(!threeReady||e.button!==0)return;
+    var o=pickObject(e);if(!o)return;
+    selectObject(o);syncUi();var h=floorHit(e);if(!h){genRender();return;}
+    dragObj=o;off.copy(o.position).sub(h);off.y=0;
+    e.preventDefault();e.stopImmediatePropagation();
+    try{genStage.setPointerCapture(e.pointerId);}catch(err){}
+    genRender();
+  },true);
+  genStage.addEventListener('pointermove',function(e){
+    if(!dragObj)return;var h=floorHit(e);if(!h)return;
+    dragObj.position.x=h.x+off.x;dragObj.position.z=h.z+off.z;
+    if(selectionHelper)selectionHelper.update();genRender();
+  });
+  window.addEventListener('pointerup',function(){dragObj=null;});
+  document.addEventListener('keydown',function(e){
+    if(!$('genPanel').classList.contains('open')||!selectedObj)return;
+    var tag=(e.target&&e.target.tagName||'').toLowerCase();if(tag==='input'||tag==='textarea'||tag==='select')return;
+    var o=selectedObj,st=e.shiftKey?.5:.1,used=true;
+    if(e.key==='ArrowLeft')o.position.x-=st;else if(e.key==='ArrowRight')o.position.x+=st;
+    else if(e.key==='ArrowUp')o.position.z-=st;else if(e.key==='ArrowDown')o.position.z+=st;
+    else if(e.key==='q'||e.key==='Q')o.rotation.y+=Math.PI/12;else if(e.key==='e'||e.key==='E')o.rotation.y-=Math.PI/12;
+    else if(e.key==='Delete'){deleteObject(o);}
+    else used=false;
+    if(used){e.preventDefault();e.stopImmediatePropagation();if(selectionHelper)selectionHelper.update();syncUi();genRender();}
+  },true);
+  /* controles */
+  var row=document.createElement('div');row.className='grow';row.id='dollRow';
+  row.innerHTML='<button id="dollAdd" class="pri" title="boneco Quaternius (CC0)">+ Boneco</button>'+
+    '<select id="dollName" title="quem é"></select>'+
+    '<select id="dollPose" title="pose do boneco selecionado">'+POSES.map(function(p){return '<option value="'+p[0]+'">'+p[1]+'</option>';}).join('')+'</select>'+
+    '<label>girar <input id="dollTurn" type="range" min="-180" max="180" value="0"></label>'+
+    '<span style="font-size:10px;color:#7b8a9d">arraste no chão · setas movem (Shift = rápido) · Q/E giram · Del remove</span>';
+  var big=document.querySelector('#genPanel .big');big.parentNode.insertBefore(row,big);
+  function fillNames(){
+    var sel=$('dollName'),cast=(window.__sbCast||[]);
+    sel.innerHTML=cast.map(function(n){return '<option>'+esc(n)+'</option>';}).join('')+'<option value="">pessoa genérica</option>';
+  }
+  fillNames();window.__sbFillCast=fillNames;
+  function syncUi(){
+    var d=selectedObj&&selectedObj.userData.doll?selectedObj:null;
+    $('dollPose').disabled=!d;$('dollTurn').disabled=!selectedObj;
+    if(d)$('dollPose').value=d.userData.doll.pose;
+    if(selectedObj)$('dollTurn').value=Math.round(((selectedObj.rotation.y*180/Math.PI+540)%360)-180);
+  }
+  $('dollAdd').onclick=function(){
+    var used=dolls.map(function(d){return d.userData.doll.name;}),sel=$('dollName');
+    var n=sel.value;if(n&&used.indexOf(n.toUpperCase())>=0){var next=(window.__sbCast||[]).find(function(c){return used.indexOf(c.toUpperCase())<0;});if(next){n=next;}}
+    var p=new THREE.Vector3();if(camera){p.copy(orbit.target);}
+    addDoll({name:n||undefined,pose:$('dollPose').value||'standing'}).then(function(r){if(r){toast('Boneco: '+r.userData.doll.name);var i=(window.__sbCast||[]).indexOf(n);if(i>=0&&sel.options[i+1])sel.selectedIndex=i+1;}});
+  };
+  $('dollPose').onchange=function(){var d=selectedObj;if(d&&d.userData.doll){applyDollPose(d,$('dollPose').value);genRender();}};
+  $('dollTurn').oninput=function(){if(selectedObj){selectedObj.rotation.y=Number($('dollTurn').value)*Math.PI/180;if(selectionHelper)selectionHelper.update();genRender();}};
+  var oldSelect=selectObject;selectObject=function(o){oldSelect(o);try{syncUi();}catch(err){}};
+  syncUi();
+})();
 })();
 </script>
+
 
 <script>
 /* __studioProjectLoad: carrega o projeto do app no storyboard — UM BOARD POR PLANO (shots) de cada cena, id "sNN#k".
@@ -1996,6 +2211,8 @@ function importStudioData(data){
       var pj=data&&data.project?data.project:data;
       var scenes=(data&&data.scenes)||(pj&&pj.scenes)||[];
       if(!scenes.length){badge('Projeto '+id+': sem cenas');return;}
+      window.__sbCast=((pj&&pj.characters)||[]).filter(function(c){return c&&c.name&&(!c.entity||c.entity==='character');}).map(function(c){return String(c.name).toUpperCase();});
+      if(window.__sbFillCast)window.__sbFillCast();
       if(pj&&pj.aspect==='9:16'){window.__sbCapW=720;window.__sbCapH=1280;}
       else if(pj&&pj.aspect==='1:1'){window.__sbCapW=1024;window.__sbCapH=1024;}
       var boards=[],first=-1;
@@ -2023,7 +2240,7 @@ function importStudioData(data){
             var pjs=window.__sbProject?window.__sbProject():null;
             var list=(pjs&&pjs.boards)||[];
             var items=list.filter(function(b){return b.ref3d&&/^[^#]+#\d+$/.test(b.id||'');}).map(function(b){
-              var m=/^([^#]+)#(\d+)$/.exec(b.id);return {sceneId:m[1],shot:Number(m[2]),dataUrl:b.ref3d,cam:b.cam||null,notes:[b.action,b.notes].filter(Boolean).join(' | ')};});
+              var m=/^([^#]+)#(\d+)$/.exec(b.id);return {sceneId:m[1],shot:Number(m[2]),dataUrl:b.ref3d,cam:b.cam||null,layout:b.layout3d||'',scene3d:b.scene3d||null,notes:[b.action,b.notes].filter(Boolean).join(' | ')};});
             if(!items.length){badge('Nenhum plano com 3D ainda: abra o Gerador 3D, monte a cena e use "Salvar no board".');return;}
             var r=await forge.storyboard3dSaveGuides({projectId:id,items:items});
             badge(r.saved+' guia(s) 3D enviados ao projeto — a próxima geração destas cenas usa a câmera e as posições do 3D');

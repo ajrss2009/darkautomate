@@ -78,7 +78,7 @@ import { buildRef2vPrompt, distantShot, closeShotsForBody, shotAddressees, type 
 import { originalShotFrame, cleanFrameClause } from './story-refs';
 import { remixByDescription } from './story-refs';
 import { libPortrait, libImage } from './story-refs';
-import { sceneGuide3d, GUIDE3D_CLAUSE } from './storyboard-guides';
+import { sceneGuide3d, guide3dClause, guideLayout } from './storyboard-guides';
 import { castInShots, cloneCharacterRef, libraryRefsTool, nameTheBody, projectSeed, ref2vPictures, sceneSettingText, speechScore, storyStyle, voiceRefFile } from './story-refs';
 import { singleViewOf } from './sheet-crop';
 import * as libChars from './characters';
@@ -2301,7 +2301,7 @@ const wan2gpExec = (o: ExecutorOptions): Executor => async (c) => {
       const imgs = (vars as Record<string, unknown>)['ref_images'] as string[];
       imgs.push(g3d);
       vars['ref_prompt'] = `${vars['ref_prompt']}
-<Picture ${imgs.length}> ${GUIDE3D_CLAUSE}.`;
+<Picture ${imgs.length}> ${guide3dClause(guideLayout(c.projectDir, c.scene.id))}.`;
       c.log('Wan2GP: guia 3D do storyboard como referência de composição');
     }
   }

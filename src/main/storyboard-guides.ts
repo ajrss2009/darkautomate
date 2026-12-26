@@ -7,7 +7,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 
-export interface GuideItem { sceneId: string; shot?: number; dataUrl: string; cam?: unknown; notes?: string }
+export interface GuideItem { sceneId: string; shot?: number; dataUrl: string; cam?: unknown; notes?: string; layout?: string; scene3d?: unknown }
 export interface StoryShot { t?: number; framing?: string; camera?: string; action?: string; speaker?: string; line?: string; offscreen?: boolean }
 
 const safeId = (x: string) => String(x ?? '').replace(/[^\w-]+/g, '').slice(0, 40);
@@ -33,10 +33,26 @@ export function saveGuides(projectDir: string, items: GuideItem[]): string[] {
     const f = guide3dFile(projectDir, it.sceneId, it.shot ?? 1);
     fs.mkdirSync(path.dirname(f), { recursive: true });
     fs.writeFileSync(f, Buffer.from(m[2]!, 'base64'));
-    fs.writeFileSync(f.replace(/\.png$/, '.json'), JSON.stringify({ cam: it.cam ?? null, notes: it.notes ?? '', savedAt: new Date().toISOString() }, null, 2));
+    fs.writeFileSync(f.replace(/\.png$/, '.json'), JSON.stringify({ cam: it.cam ?? null, notes: it.notes ?? '', layout: guideLayoutText(it.layout), scene3d: it.scene3d ?? null, savedAt: new Date().toISOString() }, null, 2));
     out.push(f);
   }
   return out;
+}
+
+/** Posições dos bonecos (inglês, do estúdio): "HELENA: left of frame, facing the camera, talking; …" — curto e sem quebras. */
+export function guideLayoutText(x: unknown): string {
+  return typeof x === 'string' ? x.replace(/\s+/g, ' ').trim().slice(0, 600) : '';
+}
+
+/** Posições dos bonecos gravadas junto do guia do plano (texto vazio se não houver). */
+export function guideLayout(projectDir: string, sceneId: string, shot = 1): string {
+  try { return guideLayoutText((JSON.parse(fs.readFileSync(guide3dFile(projectDir, sceneId, shot).replace(/\.png$/, '.json'), 'utf8')) as { layout?: string }).layout); } catch { return ''; }
+}
+
+/** Cláusula do guia 3D com as posições de cada boneco (cada um é o personagem de mesmo nome). */
+export function guide3dClause(layout?: string): string {
+  const l = guideLayoutText(layout);
+  return l ? `${GUIDE3D_CLAUSE}; each mannequin stands in for the named character — place them exactly like this: ${l}` : GUIDE3D_CLAUSE;
 }
 
 /** Apaga o guia 3D de um plano. */
