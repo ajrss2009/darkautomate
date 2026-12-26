@@ -182,3 +182,24 @@ export class Wan2gpClient {
 export const gpuContextBroken = (msg: string) => /CUDNN_STATUS_INTERNAL_ERROR|cuDNN error|CUDA error|CUBLAS_STATUS|illegal memory access|device-side assert/i.test(msg);
 
 export const bridgePath = (toolsDir: string) => path.join(toolsDir, 'wan2gp_bridge.py');
+
+/** LTX 2.x gera o som junto com a imagem a partir do prompt: sem as falas, o clipe saía mudo ou com fala inventada
+ *  (HQ Love for Granted, 26/12 — o app mandava só a descrição visual). Monta a fala de cada plano, literal, no idioma
+ *  do projeto, com a voz de cada personagem. Função pura; '' quando a cena não tem fala. */
+export function ltxDialogue(
+  shots: Array<{ speaker?: string; line?: string; offscreen?: boolean; voice?: string }> | undefined,
+  fallback: { speaker?: string; narration?: string },
+  lang: string,
+  voiceOf: (name: string) => string | undefined = () => undefined,
+): string {
+  const lines = (shots ?? []).filter((s) => s.line?.trim() && s.speaker?.trim());
+  const items = lines.length ? lines.map((s) => ({ who: s.speaker!.trim(), text: s.line!.trim(), off: !!s.offscreen, voice: s.voice }))
+    : fallback.narration?.trim() && fallback.speaker?.trim() ? [{ who: fallback.speaker.trim(), text: fallback.narration.trim().replace(/^[A-ZÀ-Ý .]+:\s*/, ''), off: false, voice: undefined }] : [];
+  if (!items.length) return '';
+  const said = items.map((x) => {
+    const narr = /^narra/i.test(x.who);
+    const v = x.voice ?? (narr ? undefined : voiceOf(x.who));
+    return narr ? `A narrator's voice-over says: "${x.text}"` : `${x.who}${x.off ? ' (off-screen)' : ''}${v ? ` (voice: ${v})` : ''} says: "${x.text}"`;
+  });
+  return `Spoken dialogue, in ${lang} only, with natural lip-sync and clear voices, in this order: ${said.join(' Then ')} No other speech, no English.`;
+}

@@ -1,7 +1,7 @@
 import * as assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { gpuContextBroken, refPrompt, speechSeconds, wan2gpCliArgs, wan2gpKind, wan2gpLanguage, wan2gpSafeSettings } from '../main/wan2gp';
+import { gpuContextBroken, refPrompt, speechSeconds, wan2gpCliArgs, wan2gpKind, wan2gpLanguage, wan2gpSafeSettings, ltxDialogue } from '../main/wan2gp';
 import { applyH3Choice, classifyH3Lora, h3Distilled, h3Family, h3Options, ultraFrameSettings } from '../main/h3accel';
 import { classifySpecial } from '../main/wan2gp-special';
 import { frameEditPrompt, VIGGLE_SECTIONS, viggleInputs, viggleMode, viggleprompt } from '../main/viggle';
@@ -177,6 +177,10 @@ function main() {
   assert.ok(gpuContextBroken("The generation has encountered an error (RuntimeError in vae_ops.py:68 conv3d): 'cuDNN error: CUDNN_STATUS_INTERNAL_ERROR'."));
   assert.ok(gpuContextBroken('CUDA error: an illegal memory access was encountered'));
   assert.ok(!gpuContextBroken('variável(is) sem valor: ref_images'));
+  { const d = ltxDialogue([{ speaker: 'HAL', line: 'Por que você não marca a data?' }, { speaker: 'LENORE', line: 'É isso, Hal.', offscreen: true }], {}, 'Brazilian Portuguese (pt-BR)', (n) => n === 'HAL' ? 'masculina, 26 anos' : undefined);
+    assert.match(d, /in Brazilian Portuguese \(pt-BR\) only/); assert.match(d, /HAL \(voice: masculina, 26 anos\) says: "Por que você não marca a data\?"/); assert.match(d, /LENORE \(off-screen\) says/);
+    assert.equal(ltxDialogue([], {}, 'x'), '');
+    assert.match(ltxDialogue(undefined, { speaker: 'NARRAÇÃO', narration: 'NARRAÇÃO: Na noite seguinte.' }, 'pt'), /narrator's voice-over says: "Na noite seguinte."/); }
   console.log('wan2gp models tests: OK');
 }
 main();

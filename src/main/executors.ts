@@ -14,7 +14,7 @@ import type { ExecContext, ExecResult, Executor } from './engine';
 import { isHttpHarness, resolveHarness, runHarness } from './harness';
 import { ComfyClient, applyVariables, collectOutputs, isUiFormat, placeholders } from './comfyui';
 import { sceneFrameFile, frameLabel } from './frames';
-import { refPrompt, speechSeconds, Wan2gpClient, wan2gpLanguage } from './wan2gp';
+import { refPrompt, speechSeconds, Wan2gpClient, wan2gpLanguage, ltxDialogue } from './wan2gp';
 import { alignPodcastScenes, blocksMarkdown, fullscreenScenes, fullscreenWindow, podcastBlocks, podcastOffsets, podcastPipScene } from './podcast-pip-scene';
 import { downloadSection, sceneCuts, sectionFromIdea } from './youtube';
 import { publishEverywhere } from './channel-publish';
@@ -2294,6 +2294,13 @@ const wan2gpExec = (o: ExecutorOptions): Executor => async (c) => {
       ? ['subject_definitions:', ...refs.map((r, i) => `<Subject ${i + 1}> is ${r.name}, the person in <Picture ${i + 1}>, preserving their face, hair and outfit.`), ...productSubjectLines(prods.map((p) => p.label), refs.length + 1), '', body].join('\n')
       : refPrompt(refs.map((r) => r.name), body);
     c.log(`Wan2GP: referências — ${[...refs.map((r) => r.name), ...prods.map((p) => `produto "${p.label}"`)].join(', ')}`);
+  }
+  /* LTX gera o áudio do prompt: as falas do plano entram literais, no idioma do projeto (antes: clipe mudo/inglês) */
+  if (c.scene && c.step.kind === 'video' && /^ltx/i.test(tpl.model_type) && typeof vars['prompt'] === 'string') {
+    const isPt = /^pt(-br)?$/i.test(c.project.language ?? 'pt-BR');
+    const d = ltxDialogue(c.scene.shots, { speaker: c.scene.speaker, narration: c.scene.narration }, isPt ? 'Brazilian Portuguese (pt-BR)' : h3Language(c.project.language),
+      (n: string) => (c.project.characters ?? []).find((x) => x.name?.trim().toUpperCase() === n.toUpperCase())?.voice?.description);
+    if (d) { vars['prompt'] = `${vars['prompt']} ${d}`; c.log(`LTX: ${(c.scene.shots ?? []).filter((x) => x.line).length || 1} fala(s) no prompt, em ${isPt ? 'pt-BR' : c.project.language}`); }
   }
   /* música com lipsync: o trecho da canção que cai nesta cena (início/fim da cena na linha do tempo) */
   if (tpl.songSlice && c.scene) {
