@@ -77,6 +77,8 @@ export function stripPrompt(page: number, strip: number, total: number, language
     /* sem CENÁRIO a leitura voltava sem lugar nenhum e a bíblia inventava (escola à noite, cinema) */
     `CENÁRIO: <onde se passa, só o que se vê: rua, prédios, céu, sala, escola…, dia/noite, luz; ou "fundo liso/efeito">\n` +
     `AÇÃO: <quem faz o quê; diga QUEM segura cada objeto>\nFALAS: <cada balão: quem fala (rótulo ou "fora do quadro") — "texto exato do balão"; ou "nenhuma">\n\n` +
+    /* sentido de leitura explícito também por faixa: o 35B lia o mangá da esquerda para a direita ("Mãe… Você tinha razão… Isso mesmo") */
+    `ORDEM: mangá lê da DIREITA para a esquerda (balões e painéis), mesmo traduzido — as edições brasileiras mantêm o sentido japonês; HQ ocidental, webtoon e manhwa leem da esquerda para a direita. Liste as falas na ordem de leitura.\n` +
     /* o 8B dava "Mãe… você tinha razão" à garota do painel anterior e lia as caixas de narração como fala de outra pessoa */
     `QUEM FALA: o rabicho do balão aponta para quem fala (mesmo que só apareça um ombro); caixa RETANGULAR sem rabicho é narração/pensamento — diga de quem (ex.: "garoto (pensamento)"); ` +
     `balão de borda serrilhada/espinhos é voz de aparelho (TV, rádio, telefone); rosto com outro traço/retícula no meio do presente pode ser LEMBRANÇA — diga "(lembrança)" e quem parece ser (mãe, pai…) pelo que as falas seguintes indicam.\n` +
@@ -99,8 +101,6 @@ export function pagePrompt(page: number, language: string, prev?: string): strin
   return stripPrompt(page, 1, 1, language, prev)
     .replace(/Esta imagem é a faixa 1 de 1 da PÁGINA (\d+)[^\n]*/, 'Esta imagem é a PÁGINA $1 inteira (leia na ordem do quadrinho).')
     .replace('Liste SÓ os painéis que aparecem nesta faixa', 'Liste TODOS os painéis da página')
-    /* sentido de leitura explícito: mangá traduzido continua da direita para a esquerda ("Isso mesmo… Você tinha razão… Mãe…") */
-    .replace('QUEM FALA:', 'ORDEM: mangá lê da DIREITA para a esquerda (balões e painéis), mesmo traduzido — as edições brasileiras mantêm o sentido japonês; HQ ocidental, webtoon e manhwa leem da esquerda para a direita. Liste as falas na ordem de leitura.\nQUEM FALA:')
     .replace('balão cortado na borda da faixa: transcreva só se der para ler inteiro; ', '');
 }
 
