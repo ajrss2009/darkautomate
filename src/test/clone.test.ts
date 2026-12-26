@@ -1,7 +1,7 @@
 import { wordsEnd } from "../main/timeline";
 import { speechGainDb } from "../main/ffmpeg";
 import { byEntityPriority } from "../main/characters";
-import { openingShotNote } from "../main/executors";
+import { openingShotNote, hqMissingLines } from "../main/executors";
 import { parseDirectorRoute, stepCatalog, directorPrompt, defaultScope } from "../main/canvas-director";
 import { refTrimPoint, NS_SKILLS as NSK_SERIE, NS_ROUTES as NSR_SERIE } from "../main/ns-builtin";
 import { scriptCards, scriptCardPlan, plannedStarts } from "../main/executors";
@@ -185,6 +185,10 @@ async function main() {
       const n = openingShotNote('High-angle insert of broken jar on the floor, cutting to wide shot of the dining table.', undefined);
       assert.match(n, /ONLY the opening shot: High-angle insert of broken jar on the floor\./); assert.doesNotMatch(n, /dining table/); assert.match(n, /Not a split screen/);
       assert.match(openingShotNote('a', [{ framing: 'MCU', action: 'Rafael glares' }, { action: 'suitcase falls' }]), /opening shot: MCU: Rafael glares\./); }
+    { /* HQ: falas da leitura que o roteiro cortou */
+      const rd = 'FALAS:\n- Fora do quadro — "POR ISSO VOCÊ PRECISA FAZER BOAS AÇÕES."\n- Garoto — "MÃE..."\n- Garoto — "VOCÊ TINHA RAZÃO."\n- Narração — "SE OS CÉUS ESCOLHERAM RESPONDER A MALDADE COM SILÊNCIO..."\n- Garoto — "AH."';
+      assert.deepEqual(hqMissingLines('HIROSHI: Mãe... você tinha razão.\nYUMI: Por isso precisa fazer boas ações.', rd), ['SE OS CÉUS ESCOLHERAM RESPONDER A MALDADE COM SILÊNCIO...']);
+      assert.equal(hqMissingLines('HIROSHI: Mãe, você tinha razão.', rd).length, 2); }
     assert.equal(speechGainDb(-29.8), 11.8); assert.equal(speechGainDb(-16.2), 0); assert.equal(speechGainDb(-40), 15); assert.equal(speechGainDb(undefined), 0);
     assert.deepEqual(plannedStarts([{ id: 'a', durationSec: 3 }, { id: 'b', durationSec: 2.5 }]).map((x) => x.start), [0, 3]); }
   /* fim da fala pelas palavras transcritas (o teto do remix não corta palavra) */

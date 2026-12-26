@@ -644,6 +644,26 @@ export function speakerIssues(lines: Array<{ who: string; text: string }>, readi
   }
   return [...new Set(out)].slice(0, 6);
 }
+/** Falas e legendas da LEITURA da HQ que o roteiro deixou de fora (o Qwen4 leu tudo certo e o roteiro cortou "Por isso você
+ *  precisa fazer boas ações", o centro da página, para caber nos 40 s). Compara palavras de conteúdo (>3 letras, sem acento);
+ *  fala presente = metade delas no texto. Interjeição e reticências não contam. Função pura. */
+export function hqMissingLines(text: string, reading: string): string[] {
+  const norm = (t: string) => t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z ]+/g, ' ').split(/\s+/).filter((w) => w.length > 3);
+  const stem = (w: string) => w.slice(0, 5);
+  const have = new Set(norm(text).map(stem));
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const m of reading.matchAll(/[—–-]\s*"([^"\n]{3,300})"/g)) {
+    const line = m[1]!.trim();
+    const w = [...new Set(norm(line))];
+    if (w.length < 2) continue;
+    const k = w.join(' ');
+    if (seen.has(k)) continue;
+    seen.add(k);
+    if (w.filter((x) => have.has(stem(x))).length / w.length < 0.5) out.push(line);
+  }
+  return out;
+}
 /** Plano de cenas contra o roteiro: falas cobertas, planos vazios e número de cenas para a duração. Função pura. */
 export function hqPlanIssues(plan: string, script: string, targetSec: number, reading = ''): string[] {
   let arr: Array<{ id?: string; narration?: string; shots?: Array<{ line?: string; action?: string; speaker?: string }> }> = [];
@@ -715,7 +735,7 @@ export function hqFidelityRule(kind: string): string {
      qualquer outra regra" o 4B tratava a origem pedida como traço inventado */
   const base = 'FIDELIDADE À HQ (vence qualquer outra regra, MENOS os pedidos explícitos da "Ideia" do projeto — origem/etnia dos personagens, estilo, época, troca de elenco —, que valem por cima da leitura; o que a Ideia não pede vem da leitura): ';
   if (kind === 'asset_design') return `\n${base}cada personagem, cenário e objeto da bíblia vem SÓ do que a LEITURA acima descreve. PERSONAGENS: cor e comprimento do cabelo, penteado, cor e tipo da roupa, idade aparente e gênero exatamente como lidos (ruiva de cabelo curto continua ruiva de cabelo curto); NÃO acrescente cicatriz, tatuagem, chapéu, óculos, joia, barba ou qualquer traço que a leitura não citou. AMBIENTES: só os lugares que aparecem nos quadros, com a luz, as cores e os elementos que as linhas CENÁRIO da leitura descrevem, nada de cômodos ou locais inventados; nome do cenário = o lugar lido (ex.: "Rua com prédios ao entardecer"), nunca "Lugar 1". OBJETOS: só os que a leitura cita. ÉPOCA: a que a roupa e os cenários lidos indicam. Quando a leitura não disser um detalhe, deixe simples e neutro (ex.: "roupa escura lisa"), nunca invente um marcante.\n`;
-  if (kind === 'scene_plan' || kind === 'script') return `\n${base}personagens, roupas, lugares e objetos de cada cena são os da LEITURA e da bíblia — nada de acessórios, cenários ou objetos que os quadros não mostram. As FALAS vão no idioma do projeto: o texto dos balões é TRADUZIDO (nunca copiado em outra língua).\n`;
+  if (kind === 'scene_plan' || kind === 'script') return `\n${base}personagens, roupas, lugares e objetos de cada cena são os da LEITURA e da bíblia — nada de acessórios, cenários ou objetos que os quadros não mostram. As FALAS vão no idioma do projeto: o texto dos balões é TRADUZIDO (nunca copiado em outra língua). TODA fala e legenda da LEITURA entra no vídeo, na ordem da leitura (o gancho pode adiantar uma delas): pode encurtar, juntar ou passar uma legenda de narração para a fala de um personagem, mas não corte nenhuma — para caber na duração, encurte as falas em vez de tirá-las.\n`;
   return '';
 }
 
@@ -991,7 +1011,7 @@ const harnessExec = (o: ExecutorOptions): Executor => async (c) => {
     for (let fix = 1; fix <= 2; fix++) {
       const cur = fs.readFileSync(file, 'utf8');
       const issues = c.step.kind === 'asset_design' ? hqBibleIssues(cur, hqText, { people: path.basename(file) === 'assets.md', script: scriptTxt })
-        : c.step.kind === 'script' ? speakerIssues(scriptLines(cur), hqText)
+        : c.step.kind === 'script' ? [...speakerIssues(scriptLines(cur), hqText), ...hqMissingLines(cur, hqText).slice(0, 6).map((l) => `falta a fala/legenda da HQ "${l.slice(0, 90)}" — inclua (traduzida, pode encurtar ou dar a um personagem; não corte)`)]
         : hqPlanIssues(cur, scriptTxt, c.project.targetDurationSec || 40, hqText);
       if (!issues.length) break;
       c.log(`⚠ ${c.step.kind === 'asset_design' ? 'bíblia' : c.step.kind === 'script' ? 'roteiro' : 'plano de cenas'} fora da HQ: ${issues.join(' · ')} — pedindo a correção (${fix}/2)`);
