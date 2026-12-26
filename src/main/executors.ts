@@ -880,7 +880,9 @@ const harnessExec = (o: ExecutorOptions): Executor => async (c) => {
         const whoFile = path.join(c.projectDir, 'reference', 'quem-em-quadro.json');
         const readArr = () => { try { const j = JSON.parse(fs.readFileSync(file, 'utf8')) as unknown; return (Array.isArray(j) ? j : ((j as { scenes?: unknown[] }).scenes ?? [])) as Array<Record<string, unknown>>; } catch { return [] as Array<Record<string, unknown>>; } };
         const speakers = readArr().flatMap((sc) => [sc['speaker'], ...((sc['shots'] as Array<Record<string, unknown>> | undefined) ?? []).map((x) => x['speaker'])]).filter((x): x is string => typeof x === 'string' && !!x.trim() && !/^narra/i.test(x));
-        const cast = [...new Set([...storyCast(c.project as never), ...speakers].map((x) => x.trim().toUpperCase()))];
+        /* só pessoas: cenário/objeto da biblioteca ("LUVA DE TRICO BEGE") contava como gente a mais em quadro */
+        const people = { ...c.project, characters: (c.project.characters ?? []).filter((x) => !x.entity || x.entity === 'character') };
+        const cast = [...new Set([...storyCast(people as never), ...speakers].map((x) => x.trim().toUpperCase()))];
         if (list.length && cast.length) {
           try { fs.rmSync(whoFile, { force: true }); } catch { /* */ }
           await runHarness(cfg, { cwd: c.projectDir, prompt: `Olhe cada QUADRO do vídeo ORIGINAL abaixo (um por plano) e diga quem do ELENCO DO REMIX ocupa o lugar da(s) pessoa(s) que aparece(m) nele — o MESMO PAPEL na história (quem é o segurança, a vendedora, o filho…), pela análise e pela transcrição do original. Elenco do remix: ${cast.join(', ')}. Figurantes, multidão desfocada, mãos sem rosto identificável ou objeto em close → [].\nQuadros:\n${list.join('\n')}\n\nGrave ${rel(whoFile)} com um array JSON: [{"scene":"s01","shot":1,"original":"quem aparece no original, em poucas palavras","expect":["NOME DO ELENCO"]}] — um item por quadro, na ordem. Não olhe o plano de cenas: só os quadros.`,
