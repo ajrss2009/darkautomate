@@ -83,6 +83,7 @@ import { singleViewOf } from './sheet-crop';
 import * as libChars from './characters';
 /* referências já salvas na Biblioteca nesta execução (cenas em paralelo não repetem a cópia) */
 const ADOPTED = new Set<string>();
+const REMIX_ONSCREEN_MAX = 120;
 import { clipInsertAt, insertClipAt, insertProductClip, productClipInfoFile } from './product-clip';
 import { buildSeries, partPlan } from './series-parts';
 import { readComicPages } from './comic-read';
@@ -872,7 +873,8 @@ const harnessExec = (o: ExecutorOptions): Executor => async (c) => {
       /* QUEM ESTÁ EM QUADRO: o plano punha em quadro QUEM FALA a fala nova, não quem o original mostra (remix do Natal:
          close do homem "Medicine?" virou close da HELENA). Uma leitura dos quadros do original diz quem do elenco ocupa
          cada plano; divergência volta ao modelo (uma rodada) e fala de quem não está em quadro vira voz em off. */
-      if (targets.length <= REMIX_SINGLE_PASS_MAX && !c.signal.aborted) {
+      /* até ~2 min de original (120 planos): a leitura cabe numa chamada; vídeo mais longo segue sem a conferência */
+      if (targets.length <= REMIX_ONSCREEN_MAX && !c.signal.aborted) {
         const rel = (x: string) => path.relative(c.projectDir, x).split(path.sep).join('/');
         const list = targets.flatMap((t, i) => { const fr = inner.get(t.n)?.frames ?? []; const fs2 = fr.length ? fr : [frames[i]!].filter(Boolean); return fs2.map((x, k) => `${sid(t.n)} plano ${k + 1} → ${rel(x)}`); });
         const whoFile = path.join(c.projectDir, 'reference', 'quem-em-quadro.json');
