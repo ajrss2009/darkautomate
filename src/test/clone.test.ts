@@ -1,6 +1,7 @@
 import { wordsEnd } from "../main/timeline";
 import { speechGainDb } from "../main/ffmpeg";
 import { byEntityPriority } from "../main/characters";
+import { refTrimPoint, NS_SKILLS as NSK_SERIE, NS_ROUTES as NSR_SERIE } from "../main/ns-builtin";
 import { scriptCards, scriptCardPlan, plannedStarts } from "../main/executors";
 import { sheetWear } from "../main/story-refs";
 import { createProject as cpG, defaultSettings as dsG } from "../main/settings";
@@ -154,6 +155,11 @@ async function main() {
     { const p2 = scriptCardPlan([{ t: 42.8, name: 'O ECO' }, { t: 47.5, name: 'CENTRAL DE CONTENÇÃO' }], [{ id: 's13', start: 41.8, seconds: 2.5, text: 'burnt car hurled' }, { id: 's14', start: 44.3, seconds: 3.3, text: 'O ECO screams' }, { id: 's15', start: 47.6, seconds: 4.7, text: 'then the Central de Contenção' }]);
       assert.equal(p2.get('s14')!.name, 'O ECO'); assert.equal(p2.get('s15')!.name, 'CENTRAL DE CONTENÇÃO'); }
     assert.deepEqual(byEntityPriority([{ entity: 'prop', n: 1 }, { n: 2 }, { entity: 'location', n: 3 }, { entity: 'character', n: 4 }] as any[]).map((x: any) => x.n), [2, 4, 3, 1]);
+    assert.equal(refTrimPoint([12, 58.2, 60.83, 75], 60, 156), 60.83); assert.equal(refTrimPoint([10, 100], 60, 156), 60); assert.equal(refTrimPoint([], 60, 50), 50);
+    { const sk: any = NSK_SERIE.find((x) => x.id === 'serie-cinematografica'); const rt: any = NSR_SERIE.find((x) => x.id === 'serie-cinematografica');
+      assert.ok(sk && rt && sk.faceSheets && sk.nameCards && sk.trimRefToDuration && sk.remixMode === 'new-story');
+      assert.ok(!rt.steps.some((st: any) => st.id === 'storyboard_frames' || (st.dependsOn ?? []).includes('storyboard_frames')));
+      assert.equal(rt.steps.find((st: any) => st.kind === 'video').bindings[0].template, 'wan2gp-h3-ultraframe-ref2va.json'); }
     assert.equal(speechGainDb(-29.8), 11.8); assert.equal(speechGainDb(-16.2), 0); assert.equal(speechGainDb(-40), 15); assert.equal(speechGainDb(undefined), 0);
     assert.deepEqual(plannedStarts([{ id: 'a', durationSec: 3 }, { id: 'b', durationSec: 2.5 }]).map((x) => x.start), [0, 3]); }
   /* fim da fala pelas palavras transcritas (o teto do remix não corta palavra) */

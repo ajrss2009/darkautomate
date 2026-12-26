@@ -3,6 +3,7 @@ import { normalizeShots } from './h3-ref2v';
 import { BUILTIN_AGENTS } from './agents-builtin';
 import { detectBins, probeBins, run } from './ffmpeg';
 import * as ff from './ffmpeg';
+import { NS_SKILLS, refTrimPoint } from './ns-builtin';
 import * as soundtrack from './soundtrack';
 import * as attachments from './attachments';
 /** fetch do Chromium: certificados do Windows + proxy/PAC (ver http.ts) */
@@ -1657,6 +1658,27 @@ async function createProjectFull(input0: CreateInput): Promise<Project> {
   if (/remix/i.test(input.skillId ?? '') && !input.refVideoFile)
     throw new Error('Remix precisa do vídeo original: escolha o arquivo em "Vídeo de referência" ou cole o link do vídeo (YouTube, TikTok, Instagram…).');
   for (const f of [input.refScriptFile, input.refVideoFile]) if (f && !fs.existsSync(f)) throw new Error(`arquivo de referência não encontrado: ${f}`);
+  /* skill que corta a referência na duração do projeto (série cinematográfica): o remix segue a duração do ORIGINAL —
+     um original de 2 min virava episódio de 2 min. Corta no corte de cena mais perto da duração pedida. */
+  {
+    const sk = (settings.skills ?? []).find((x) => x.id === input.skillId) ?? NS_SKILLS.find((x) => x.id === input.skillId);
+    const want = Number(input.targetDurationSec) || Number(sk?.durationSec) || 0;
+    if (sk?.trimRefToDuration && input.refVideoFile && want > 0) {
+      try {
+        const total = await ff.duration(settings.ffprobe, input.refVideoFile);
+        if (total > want + 3) {
+          const { sceneCuts } = await import('./youtube');
+          const at = refTrimPoint(await sceneCuts(settings.ffmpeg, input.refVideoFile), want, total);
+          const dir = path.join(app.getPath('userData'), 'downloads');
+          fs.mkdirSync(dir, { recursive: true });
+          const out = path.join(dir, `${path.basename(input.refVideoFile).replace(/\.[^.]+$/, '')}-${Math.round(at)}s.mp4`);
+          await run(settings.ffmpeg, ['-y', '-v', 'error', '-i', input.refVideoFile, '-t', at.toFixed(2), '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18', '-c:a', 'aac', '-b:a', '192k', out]);
+          send({ t: 'log', projectId: '', line: `referência cortada em ${at.toFixed(1)} s (corte de cena mais perto de ${want} s; o original tem ${total.toFixed(1)} s)` } as EngineEvent);
+          input.refVideoFile = out;
+        }
+      } catch (e) { send({ t: 'log', projectId: '', line: `aviso: não consegui cortar a referência (${(e as Error).message.slice(0, 120)}) — segue o vídeo inteiro` } as EngineEvent); }
+    }
+  }
   /* configuração salva com título e prompt de entrada: preenche o que veio vazio */
   if (input.configId) {
     const ci = readProjectConfig(settings, input.configId).input;
@@ -1673,7 +1695,8 @@ async function createProjectFull(input0: CreateInput): Promise<Project> {
   if (input.attachFiles?.length) { attachments.addAttachments(p, projectDirOf(settings, p.id), input.attachFiles); ops.saveProjectFile(settings, p); }
   /* remix: modo escolhido + o vídeo de referência também vira anexo (as falas são transcritas com tempos) */
   if (/remix/i.test(p.skillId ?? '')) {
-    if (input.remixMode) p.remixMode = input.remixMode;
+    if (input.remixMode) p.remixMode = input.remixMode; else if (p.skill?.remixMode) p.remixMode = p.skill.remixMode;
+    if (!Number.isFinite(Number(input.remixSimilarity)) && Number.isFinite(Number(p.skill?.remixSimilarity))) p.remixSimilarity = Number(p.skill!.remixSimilarity);
     if (Number(input.remixDurationSec) > 0) p.remixDurationSec = Math.round(Number(input.remixDurationSec));
     if (Number.isFinite(Number(input.remixSimilarity))) p.remixSimilarity = Math.max(0, Math.min(100, Math.round(Number(input.remixSimilarity))));
     if (input.refVideoFile && !(p.attachments ?? []).some((a) => a.kind === 'video')) {

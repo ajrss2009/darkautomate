@@ -380,6 +380,8 @@ export interface Skill {
   refImages?: string[];
   /** padrões dos projetos novos: nome do personagem na tela quando ele aparece pela 1ª vez; efeitos sonoros nos momentos dramáticos */
   nameCards?: boolean; dramaSfx?: boolean;
+  /** padrões de remix da skill: folhas de rosto (close + 3/4), modo, semelhança e corte da referência na duração do projeto (no corte de cena mais próximo) */
+  faceSheets?: boolean; remixMode?: 'same' | 'new-lines' | 'new-story'; remixSimilarity?: number; trimRefToDuration?: boolean;
   /** Prefixo fixo de TODO prompt visual (imagem e vídeo) dos projetos desta skill — estética, filme, som. */
   promptPrefix?: string;
   /** Critérios da etapa de revisão (review) para esta skill. */

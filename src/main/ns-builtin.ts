@@ -1844,6 +1844,54 @@ export const NS_ROUTES = [
 }
 
 
+/** Ponto de corte da referência: o corte de cena mais perto de `want` (entre 80% e 125% dele); sem corte por perto, `want`. Função pura. */
+export function refTrimPoint(cuts: number[], want: number, total: number): number {
+  const near = cuts.filter((c) => c >= want * 0.8 && c <= Math.min(total, want * 1.25)).sort((a, b) => Math.abs(a - want) - Math.abs(b - want))[0];
+  return Math.min(total, near ?? want);
+}
+
+/* SÉRIE CINEMATOGRÁFICA (estilo DramaClaw, ideias reescritas): remix em modo NOVA HISTÓRIA no molde de um episódio de
+   referência, 16:9, referência cortada na duração pedida, folhas de rosto (close + 3/4) no Z-Image e clipes no MiniMax H3
+   UltraFrame (Wan2GP, local), cartelas de nome/papel e efeitos de drama; sem quadros de storyboard (sem ComfyUI). */
+{
+  const sk = NS_SKILLS.find((s) => s.id === 'remix-video-referencia');
+  const rt = NS_ROUTES.find((r) => r.id === 'remix-video-referencia');
+  if (sk && rt && !NS_SKILLS.some((s) => s.id === 'serie-cinematografica')) {
+    const rules = `\n\nSÉRIE CINEMATOGRÁFICA (episódio de série dramática, nível de produção de cinema): use o vídeo de referência como MOLDE (ritmo, tipos de plano, onde entram as falas, como termina) e escreva uma HISTÓRIA NOVA e ORIGINAL a partir do pedido. Contrato:
+1. GANCHO FRIO nos 3 primeiros segundos: a imagem mais estranha ou a frase mais forte primeiro, sem apresentação.
+2. PLANOS SEMPRE MUDANDO: dentro de cada clipe, 2 a 4 planos (plano geral de localização, plano médio, close de reação, plano e contraplano nos diálogos, insert de objeto, contra-plongée, plano aéreo); corte a cada 2 a 4 s.
+3. CARTELAS: no script.md, uma seção "CARTELAS" com uma linha por personagem com nome e por lugar importante, no segundo em que ele aparece pela primeira vez: \`- 12,5 s: "HELENA DUARTE · agente de contenção"\` (lugar: \`- 40,0 s: "CENTRAL DE CONTENÇÃO · sala de escuta"\`).
+4. COR E LUZ POR SEQUÊNCIA: cada lugar tem sua paleta e sua luz (escreva no setting de cada cena).
+5. ELENCO PEQUENO: 2 a 3 personagens com nome; figurantes sem rosto em destaque.
+6. FALAS CURTAS em pt-BR, ditas por quem está em quadro, com voz CLARA e projetada (nunca sussurro: a voz sussurrada some sob a trilha).
+7. FINAL EM GANCHO: o episódio termina numa revelação ou pergunta sem resposta, nunca resolvido.`;
+    const motion = `\n\nMOVIMENTO (prompt de vídeo a partir do primeiro quadro): em cada plano, a ação diz só o que MUDA a partir do primeiro instante (não descreva de novo o que já está no quadro); a câmera SEMPRE se move e o movimento tem um ponto final ("pushes in until her eyes fill the frame", "orbits left until the car is in profile"); 2 a 3 ações encadeadas numa só direção por plano ("turns, steps forward, raises the phone"); nada de rótulos de emoção ("sad", "angry"): mostre pelo corpo (mandíbula, mãos, respiração, olhar); UM som ambiente principal por cena no soundscape.`;
+    const skill = JSON.parse(JSON.stringify(sk));
+    Object.assign(skill, {
+      id: 'serie-cinematografica', routeId: 'serie-cinematografica', aspect: '16:9', durationSec: 60,
+      name: 'Série cinematográfica (estilo DramaClaw) — episódio novo no molde da referência · Z-Image + MiniMax H3 UltraFrame local',
+      description: 'Anexe (ou cole o link de) um episódio de série dramática como referência: o app corta a referência na duração pedida (no corte de cena mais próximo), escreve uma HISTÓRIA NOVA no mesmo molde (gancho frio, planos mudando dentro de cada clipe, cartelas de nome e papel, cor por sequência, final em gancho), cria folhas de rosto (close + 3/4) no Z-Image Turbo e gera cada clipe com fala no MiniMax H3 UltraFrame (Wan2GP, local). Sem quadros de storyboard (não precisa de ComfyUI).',
+      global: String(sk.global ?? '') + rules,
+      nameCards: true, dramaSfx: true, faceSheets: true, remixMode: 'new-story', remixSimilarity: 70, trimRefToDuration: true,
+      outputStyle: '🎬 Série cinematográfica · episódio novo no molde da referência\n✂ referência cortada na duração pedida (no corte de cena)\n🎥 planos mudando dentro de cada clipe · cartelas de nome e papel\n🖼 folhas de rosto (close + 3/4) no Z-Image · MiniMax H3 UltraFrame local',
+    });
+    if (skill.steps?.scene_plan) skill.steps.scene_plan = String(skill.steps.scene_plan) + rules + motion;
+    if (skill.steps?.script) skill.steps.script = String(skill.steps.script) + rules;
+    NS_SKILLS.push(skill);
+    const route = JSON.parse(JSON.stringify(rt));
+    route.id = 'serie-cinematografica';
+    route.name = 'Série cinematográfica — Z-Image + MiniMax H3 UltraFrame (Wan2GP, local; sem storyboard)';
+    route.steps = route.steps.filter((st: { id: string }) => st.id !== 'storyboard_frames');
+    for (const st of route.steps) {
+      st.dependsOn = (st.dependsOn ?? []).filter((d: string) => d !== 'storyboard_frames');
+      if (st.id === 'refs') st.params = { ...(st.params ?? {}), imageBindings: [{ type: 'wan2gp', template: 'wan2gp-image.json' }] };
+      if (st.kind === 'video') { st.label = 'Clipe com fala — MiniMax H3 UltraFrame ref2va (Wan2GP, local)'; st.bindings = [{ type: 'wan2gp', template: 'wan2gp-h3-ultraframe-ref2va.json' }]; }
+      if (st.kind === 'music') { st.label = 'Trilha de drama discreta (abaixo da voz)'; st.bindings = [{ type: 'wan2gp', template: 'wan2gp-music-ace.json' }, { type: 'comfyui', server: 'local', workflow: 'yue2-text2music.json' }, { type: 'builtin', tool: 'music-code' }]; }
+    }
+    NS_ROUTES.push(route);
+  }
+}
+
 /* QUADRINHO EM EPISÓDIOS: HQ → micro-série 9:16 (episódios de 60–180 s cortados nas reviravoltas, com prévia, recapitulação
    narrada pela protagonista em pensamento e gancho) + compilação 16:9 para o YouTube com os mesmos clipes (episodes.ts). */
 if (!NS_SKILLS.some((s) => s.id === 'quadrinho-episodios')) {
