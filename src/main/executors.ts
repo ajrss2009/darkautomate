@@ -4512,7 +4512,13 @@ const builtinExec = (o: ExecutorOptions): Executor => async (c) => {
     fs.mkdirSync(segDir, { recursive: true });
     const segs: Array<{ file: string; seconds: number; transition?: SceneEffects['transition']; transitionSec?: number }> = [];
     /* NOME DO PERSONAGEM (dramas, não quadrinho): na primeira cena em que ele fala */
-    const cards = c.project.nameCards && !/quadrinho|comic/i.test(`${c.project.skillId ?? ''} ${c.project.routeId ?? ''}`) ? nameCardPlan(c.project, scenes) : new Map<string, { name: string; role?: string }>();
+    let scriptMd = ''; try { scriptMd = fs.readFileSync(path.join(c.projectDir, 'script.md'), 'utf8'); } catch { /* sem roteiro */ }
+    const wantCards = c.project.nameCards && !/quadrinho|comic/i.test(`${c.project.skillId ?? ''} ${c.project.routeId ?? ''}`);
+    const fromScript = wantCards ? scriptCards(scriptMd) : [];
+    /* o roteiro pediu cartelas (nome · papel, lugares): valem elas, no instante pedido; senão, o nome de quem fala */
+    const cards = !wantCards ? new Map<string, { name: string; role?: string }>()
+      : fromScript.length ? scriptCardPlan(fromScript, timeline.scenes.map((x) => ({ id: x.id, start: x.start, seconds: x.seconds })))
+        : nameCardPlan(c.project, scenes);
     if (cards.size) c.log(`nome na tela: ${[...cards.values()].map((x) => x.name).join(', ')}`);
     for (const s of scenes) {
       const dir = dirOf(s);
@@ -6221,6 +6227,33 @@ export function nameCardPlan(p: { characters?: import('../shared/types').Project
       const role = String(ch.description ?? '').split(/[.;\n]/)[0]!.trim();
       out.set(s.id, { name: ch.name.replace(/\s*\(.*?\)\s*/g, ' ').trim(), ...(role && role.length <= 34 ? { role } : {}) });
     }
+  }
+  return out;
+}
+
+/**
+ * Cartelas que o ROTEIRO pediu (remix/drama): bloco "CARTELAS" com linhas `- 34,9 s: "DAVI ROCHA · motorista"`
+ * (personagem ou lugar). Sem isso o app só punha o nome de quem FALA e as cartelas do roteiro sumiam. Função pura.
+ */
+export function scriptCards(md: string): Array<{ t: number; name: string; role?: string }> {
+  const m = /^\s*#*\s*CARTELAS\b[^\n]*\n([\s\S]*?)(?:\n\s*\n|(?![\s\S]))/im.exec(md);
+  if (!m) return [];
+  const out: Array<{ t: number; name: string; role?: string }> = [];
+  for (const l of m[1]!.split(/\r?\n/)) {
+    const x = /^\s*[-*•]?\s*(\d+(?:[.,]\d+)?)\s*s\s*[:—–-]\s*["“]?([^"”]+?)["”]?\s*$/.exec(l);
+    if (!x) continue;
+    const [name, role] = x[2]!.split(/\s*[·|—–]\s*/);
+    if (name?.trim()) out.push({ t: Number(x[1]!.replace(',', '.')), name: name.trim(), ...(role?.trim() ? { role: role.trim().slice(0, 40) } : {}) });
+  }
+  return out;
+}
+
+/** Cartelas do roteiro → cena que está no ar no instante pedido (uma por cena). Função pura. */
+export function scriptCardPlan(cards: Array<{ t: number; name: string; role?: string }>, scenes: Array<{ id: string; start: number; seconds: number }>): Map<string, { name: string; role?: string }> {
+  const out = new Map<string, { name: string; role?: string }>();
+  for (const c of cards) {
+    const s = scenes.find((x) => c.t >= x.start - 0.05 && c.t < x.start + x.seconds) ?? scenes[scenes.length - 1];
+    if (s && !out.has(s.id)) out.set(s.id, { name: c.name, ...(c.role ? { role: c.role } : {}) });
   }
   return out;
 }

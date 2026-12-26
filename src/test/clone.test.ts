@@ -1,3 +1,4 @@
+import { scriptCards, scriptCardPlan } from "../main/executors";
 import { sheetWear } from "../main/story-refs";
 import { createProject as cpG, defaultSettings as dsG } from "../main/settings";
 import { BUILTIN_TOOL_VERSION, cacheKey } from '../main/engine';
@@ -141,6 +142,12 @@ async function main() {
     assert.match(sheetWear('man, 40, short hair', 'grey wool overcoat'), /wearing grey wool overcoat/);
     assert.match(sheetWear('man, 40, heavy fur-collared overcoat'), /fur-collared overcoat/);
     assert.equal(sheetWear('boy, 10, short hair'), ', fully clothed in everyday clothes'); }
+  /* cartelas pedidas pelo roteiro (remix/drama): nome · papel no instante pedido */
+  { const md = 'ELENCO:\n- X\n\nCARTELAS (pt-BR, letras marfim):\n- 34,9 s: "DAVI ROCHA · motorista"\n- 47,5 s: "CENTRAL DE CONTENÇÃO · sala de escuta"\n- 55,9 s: "HELENA"\n\nCOR POR SEQUÊNCIA: ...';
+    const cs = scriptCards(md); assert.equal(cs.length, 3); assert.deepEqual(cs[0], { t: 34.9, name: 'DAVI ROCHA', role: 'motorista' }); assert.equal(cs[2]!.role, undefined);
+    const plan = scriptCardPlan(cs, [{ id: 's10', start: 30, seconds: 6 }, { id: 's15', start: 46, seconds: 4 }, { id: 's17', start: 54, seconds: 4 }]);
+    assert.equal(plan.get('s10')!.name, 'DAVI ROCHA'); assert.equal(plan.get('s15')!.role, 'sala de escuta'); assert.equal(plan.get('s17')!.name, 'HELENA');
+    assert.equal(scriptCards('sem cartelas').length, 0); }
   console.log('channel clone (DNA, métricas, armazenamento portátil) tests: OK');
 }
 /* Guru Motion Control: trechos de 10 s cobrindo o vídeo, a última janela encostada no fim (sem repetir o que já saiu) */
