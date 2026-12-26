@@ -71,7 +71,7 @@ export async function conformAv(ffmpeg: string, file: string, videoSeconds: numb
   const tmp = file.replace(/\.(\w+)$/, '.avfix.$1');
   try {
     await run(ffmpeg, ['-y', '-i', file, '-map', '0:v:0', '-map', '0:a:0?', '-c:v', 'copy',
-      '-af', `apad,atrim=duration=${videoSeconds.toFixed(6)}`, '-c:a', 'aac', '-b:a', '192k',
+      '-af', `aformat=sample_fmts=s16,apad,atrim=duration=${videoSeconds.toFixed(6)}`, '-c:a', 'aac', '-b:a', '192k',
       '-movflags', '+faststart', tmp], signal);
     try { fs.renameSync(tmp, file); }
     catch { fs.copyFileSync(tmp, file); fs.rmSync(tmp, { force: true }); }

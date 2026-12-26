@@ -153,6 +153,8 @@ export async function silenceTrim(ffmpeg: string, input: string, output: string,
 /** Volume padrão dos efeitos sonoros sob a narração (15%). */
 /** Volume padrão dos efeitos sonoros (5%: o desenho de som fica sob a voz, não por cima). */
 export const SFX_DEFAULT_VOLUME = 0.05;
+/** filtro que evita o travamento do codificador AAC com áudio float de clipes gerados (denormais) */
+export const AAC_SAFE = 'aformat=sample_fmts=s16';
 export interface SegmentInput { visual?: string; audio?: string; seconds: number; effects?: SceneEffects; loop?: boolean; sfx?: string; sfxVolume?: number; /** segundos pulados no começo do visual (vídeo), da narração e dos efeitos (corte do editor) */ trimStart?: number; /** volume da narração (1 = 100%) */ narrationVolume?: number; /** duração em quadros (manda no corte; default: `seconds × fps`) */ frames?: number; /** fps do projeto (default 30) */ fps?: number; /** silencia o áudio desta cena (legenda continua) */ muted?: boolean; /** nome do personagem na tela (arquivo de texto UTF-8; sub = papel, opcional) */ nameCard?: { file: string; subFile?: string }; /** espelha a imagem (hflip) */ mirror?: boolean }
 
 /** Filtros de vídeo dos efeitos da cena (Ken Burns, cor, desfoque, fade). */
@@ -443,7 +445,9 @@ export async function makeSegment(ffmpeg: string, seg: SegmentInput, out: string
   /* mudo da cena: silencia só esta fala; o clipe e a legenda continuam */
   const mute = seg.muted ? ['volume=0'] : [];
   /* apad sempre: o stream de áudio tem que ter a mesma duração do de vídeo */
-  const pad = ['apad', `atrim=duration=${dur}`, 'asetpts=PTS-STARTPTS',
+  /* s16 antes: o áudio float de alguns clipes do H3 (valores ínfimos/denormais) travava o codificador AAC do ffmpeg — a
+     montagem do mangá ficou 18 min parada num segmento de 4,5 s; passando por 16 bits sai em 1 s */
+  const pad = [AAC_SAFE, 'apad', `atrim=duration=${dur}`, 'asetpts=PTS-STARTPTS',
     /* emenda sem estalo: 40 ms de saída no fim da cena (a fala do H3 vai até a borda do clipe e o corte seco soava decepado) */
     ...(seg.effects?.fadeOut || seconds <= 0.2 ? [] : [`afade=t=out:st=${(seconds - 0.04).toFixed(3)}:d=0.04`])];
   const args: string[] = ['-y'];
