@@ -560,6 +560,10 @@ export function hqBibleIssues(bible: string, reading: string, o: { people?: bool
   }
   /* a correção do 4B apagou a seção de personagens inteira (só sobraram cenário e mochila): sem personagem não há retrato */
   const people = [...bible.matchAll(/^\s*-\s*\*\*([^*]+)\*\*\s*:(.+)$/gm)].filter((m) => /\b\d{1,2}\s*anos\b|cabel|olhos|pele|rosto/i.test(m[2]!));
+  /* mangá: a leitura disse "menino", "menina", "criança" e o 4B fez adultos de 22–28 anos */
+  const kids = [...new Set([...rd.matchAll(/\b(menin[oa]s?|garot[oa]s?|crian[çc]as?|beb[êe]s?)\b/g)].map((m) => m[1]!))];
+  const ages = people.map((m) => Number(/\b(\d{1,2})\s*(?:anos|years)/i.exec(m[2]!)?.[1] ?? NaN)).filter((n) => Number.isFinite(n));
+  if (kids.length && ages.length && Math.min(...ages) >= 16) out.push(`idade: os quadros mostram ${kids.join(', ')} — quem é criança na leitura tem idade de criança (até 14 anos); só adultos que a leitura chama de homem/mulher/mãe/pai são adultos`);
   if (o.people !== false && /personagens?\s*:/i.test(reading) && !people.length) out.push('faltou a seção "## Personagens fixos" com CADA personagem dos quadros (idade, rosto, cabelo, roupa) — não apague nenhuma seção');
   const sets = /##\s*Cen[áa]rios?[^\n]*\n([\s\S]*?)(?=\n##\s|$)/i.exec(bible)?.[1] ?? '';
   for (const m of sets.matchAll(/^\s*-\s*\*\*([^*]+)\*\*/gm)) {

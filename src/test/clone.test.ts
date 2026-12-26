@@ -408,6 +408,14 @@ main().catch((e) => { console.error(e); process.exit(1); });
   if (stdoutIsContent("Arquivo `assets/assets.md` atualizado com sucesso.\n**Correções**", f, Date.now() - 60000) !== false) throw new Error("stdoutIsContent recado");
   fsx.rmSync(d, { recursive: true, force: true }); }
 
+{ /* bíblia da HQ: crianças da leitura não viram adultos; "Nenhum objeto" não é item */
+  const { hqBibleIssues } = require("../main/executors") as typeof import("../main/executors");
+  const { bibleSection } = require("../main/characters") as typeof import("../main/characters");
+  const bib = "## Personagens fixos\n- **TOKI**: 25 anos, cabelo preto curto\n- **YAMI**: 28 anos, cabelo preto\n";
+  if (!hqBibleIssues(bib, "PERSONAGENS: menino (cabelo preto curto)\nPERSONAGENS: menina").some((x) => /idade/.test(x))) throw new Error("hqBibleIssues idade");
+  if (hqBibleIssues(bib.replace("25 anos", "12 anos"), "PERSONAGENS: menino (cabelo preto curto)").some((x) => /idade/.test(x))) throw new Error("hqBibleIssues idade ok");
+  if (bibleSection("## Objetos fixos\n- **Nenhum objeto**: nada citado\n- **Chave**: chave prateada", /Objetos/).map((x) => x.name).join() !== "Chave") throw new Error("bibleSection nenhum"); }
+
 { /* revisão local: descrição de cada quadro entra como texto */
   const rf = require("../main/review-facts") as typeof import("../main/review-facts");
   const base = { duration: 44.8, width: 1080, height: 1920, fps: 30, videoCodec: "h264", audioCodec: "aac", hasAudio: true, silences: [] as Array<[number, number]> };

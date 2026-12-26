@@ -651,7 +651,8 @@ export function bibleSection(md: string, titles: RegExp): Array<{ name: string; 
       const item = /^\s*[-*]\s*\*\*([^*]+)\*\*\s*[:—-]\s*(.+)$/.exec(l);
       if (!item) continue;
       const name = item[1]!.trim().replace(/:$/, '');
-      if (!name || !item[2]!.trim() || seen.has(name.toLowerCase())) continue;
+      /* "- **Nenhum objeto**: nenhuma referência…" não é item (virava objeto na biblioteca) */
+      if (!name || !item[2]!.trim() || seen.has(name.toLowerCase()) || /^(nenhum|nenhuma|none|n\/a|sem\s)/i.test(name)) continue;
       seen.add(name.toLowerCase());
       out.push({ name, look: item[2]!.trim() });
     }
