@@ -1,5 +1,6 @@
 import { wordsEnd } from "../main/timeline";
 import { speechGainDb } from "../main/ffmpeg";
+import { cleanShots, saveGuides, sceneGuide3d, removeGuide } from '../main/storyboard-guides';
 import { byEntityPriority } from "../main/characters";
 import { innerShots, snapToShotMap, remixTargets, onScreenIssues, offscreenSpeakers } from "../main/remix-long";
 import { rescaleShotTimes } from "../main/engine";
@@ -541,3 +542,18 @@ main().catch((e) => { console.error(e); process.exit(1); });
   const fr = [{ t: 2.5, file: "g", desc: "Homem de costas." , thumb: g(50) }, { t: 4, file: "a", scene: "s01", desc: "Homem adulto de costas\n numa sala.", thumb: g(50) }, { t: 13, file: "b", scene: "s02", desc: "Homem de costas.", thumb: g(55) }, { t: 20, file: "c", scene: "s03", desc: "Duas crianças.", thumb: g(140) }];
   const t3 = rf.factsText({ ...base, frames: fr }, { scenes: [{ id: "s01", title: "A", durationSec: 8, narration: "" }, { id: "s02", title: "B", durationSec: 10, narration: "" }, { id: "s03", title: "C", durationSec: 4, narration: "" }] } as never, { target: 45, res: "1080x1920" });
   if (!/s01 @0,0 s .*\|\| TELA: Homem adulto de costas numa sala\./.test(t3) || !/TELA NO GANCHO \(2,5 s\)/.test(t3) || !/s01 e s02 mostram a MESMA imagem/.test(t3) || /s03 mostram/.test(t3)) throw new Error("factsText tela/repetida: " + t3); }
+
+/* editor de storyboard: planos limpos e guia 3D por plano */
+{
+  const c = cleanShots([{ t: 0, framing: ' close-up ', action: 'HELENA olha', line: '' }, { t: 'x', action: '' }, { t: 1.5, action: 'MARCÃO entra', speaker: 'MARCÃO', line: 'Oi', offscreen: true }], 4);
+  assert.equal(c.length, 2); assert.equal(c[0]!.framing, 'close-up'); assert.equal(c[0]!.line, undefined); assert.equal(c[1]!.t, 1.5); assert.equal(c[1]!.offscreen, true);
+  const d = cleanShots([{ t: 3, action: 'a' }, { t: 1, action: 'b' }], 4);
+  assert.deepEqual(d.map((x) => x.t), [0, 2]);
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'sbg-'));
+  const png = 'data:image/png;base64,' + Buffer.from('89504e470d0a1a0a', 'hex').toString('base64');
+  assert.equal(saveGuides(tmp, [{ sceneId: 's01', shot: 1, dataUrl: png }, { sceneId: '../x', dataUrl: 'nada' }]).length, 1);
+  assert.ok(sceneGuide3d(tmp, 's01')?.endsWith('guia-3d-1.png'));
+  assert.equal(sceneGuide3d(tmp, 's02'), undefined);
+  assert.equal(removeGuide(tmp, 's01', 1), true); assert.equal(sceneGuide3d(tmp, 's01'), undefined);
+  console.log('storyboard editor: OK');
+}

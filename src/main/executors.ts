@@ -78,6 +78,7 @@ import { buildRef2vPrompt, distantShot, closeShotsForBody, shotAddressees, type 
 import { originalShotFrame, cleanFrameClause } from './story-refs';
 import { remixByDescription } from './story-refs';
 import { libPortrait, libImage } from './story-refs';
+import { sceneGuide3d, GUIDE3D_CLAUSE } from './storyboard-guides';
 import { castInShots, cloneCharacterRef, libraryRefsTool, nameTheBody, projectSeed, ref2vPictures, sceneSettingText, speechScore, storyStyle, voiceRefFile } from './story-refs';
 import { singleViewOf } from './sheet-crop';
 import * as libChars from './characters';
@@ -2294,6 +2295,15 @@ const wan2gpExec = (o: ExecutorOptions): Executor => async (c) => {
       ? ['subject_definitions:', ...refs.map((r, i) => `<Subject ${i + 1}> is ${r.name}, the person in <Picture ${i + 1}>, preserving their face, hair and outfit.`), ...productSubjectLines(prods.map((p) => p.label), refs.length + 1), '', body].join('\n')
       : refPrompt(refs.map((r) => r.name), body);
     c.log(`Wan2GP: referências — ${[...refs.map((r) => r.name), ...prods.map((p) => `produto "${p.label}"`)].join(', ')}`);
+    /* guia 3D do editor de storyboard: última imagem, só para câmera e posições */
+    const g3d = !tpl.songSlice && !tpl.productRefs ? sceneGuide3d(c.projectDir, c.scene.id) : undefined;
+    if (g3d) {
+      const imgs = (vars as Record<string, unknown>)['ref_images'] as string[];
+      imgs.push(g3d);
+      vars['ref_prompt'] = `${vars['ref_prompt']}
+<Picture ${imgs.length}> ${GUIDE3D_CLAUSE}.`;
+      c.log('Wan2GP: guia 3D do storyboard como referência de composição');
+    }
   }
   /* LTX gera o áudio do prompt: as falas do plano entram literais, no idioma do projeto (antes: clipe mudo/inglês) */
   if (c.scene && c.step.kind === 'video' && /^ltx/i.test(tpl.model_type) && typeof vars['prompt'] === 'string') {

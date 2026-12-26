@@ -6,6 +6,7 @@ import { artIcon, bindingArt, effectiveByCategory, fallbackChips, openProjectExe
 import { renderAutomations, type AutoCtx } from './automations-ui';
 import { renderTelegramPage, type TelegramCtx } from './telegram-page';
 import { renderCanvasPage, type CanvasCtx } from './canvas-page';
+import { renderStoryboardPage, type StoryboardCtx } from './storyboard-page';
 import { renderPluginsPage, type PluginsCtx } from './plugins-page';
 import { designTemplateCards, openThumbStudio, thumbPreview } from './thumb-studio';
 import { promptComposer } from './prompt-composer';
@@ -130,7 +131,7 @@ interface Forge {
   vilaSave(o?: unknown): Promise<unknown>; vilaProjects(): Promise<unknown>; vilaTelegram(o?: unknown): Promise<unknown>;
   vilaCreateProject(o?: unknown): Promise<Project>; vilaRunProject(id: string): Promise<unknown>;
   uiGet(): Promise<'classic' | 'vila'>; uiSet(mode: 'classic' | 'vila'): Promise<'classic' | 'vila'>;
-  storyboard3dOpen(): Promise<unknown>;
+  storyboard3dOpen(o?: { projectId?: string; sceneId?: string }): Promise<unknown>;
   openPath(file: string): Promise<string>;
   projectsRoot(): Promise<string>;
   openProjectsRoot(): Promise<string>;
@@ -1113,15 +1114,6 @@ function renderVilaPage() {
     h('div', { class: 'card' }, h('div', { class: 'row' },
       h('button', { class: 'primary', id: 'vila-open', onclick: () => void guard(async () => { await forge.vilaOpen(); }) }, '🏘 Abrir a Vila'),
       h('span', { class: 'muted' }, 'Abre em uma janela separada; o menu clássico continua funcionando.'))));
-}
-
-/** Aba Storyboard: abre o editor 3D de painéis. */
-function renderStoryboard3DPage() {
-  main.replaceChildren(
-    h('h2', {}, 'Editor de Storyboard 3D'),
-    h('p', { class: 'muted' }, 'Monte painéis com formas simples (proxy), ajuste câmera, luz e ambiente, anote SPEAK/CAM/ACTION/HOLD/CUT e exporte PNG/JPG + JSON — ou MP4 quando houver movimento.'),
-    h('p', {}, h('button', { class: 'primary', id: 'sb3d-open', onclick: () => void guard(async () => { await forge.storyboard3dOpen(); }) }, '🎬 Abrir Editor 3D')),
-    h('p', { class: 'muted small' }, 'A forma é proxy; a câmera é intenção; o painel salvo é contrato.'));
 }
 
 async function openThumbModal(currentId: string, onPick: (id: string) => void) {
@@ -5101,7 +5093,7 @@ async function render() {
   else if (tab === 'automations') await renderAutomations({ forge: forge as unknown as AutoCtx['forge'], toast, main });
   else if (tab === 'script') await renderScriptPage();
   else if (tab === 'vila') renderVilaPage();
-  else if (tab === 'storyboard3d') renderStoryboard3DPage();
+  else if (tab === 'storyboard3d') await renderStoryboardPage({ forge: forge as unknown as StoryboardCtx['forge'], toast, main, projectId: current?.id });
   else if (tab === 'canvas') await renderCanvasPage({ forge: forge as unknown as CanvasCtx['forge'], toast, main, projectId: current?.id,
     openProject: (id) => void guard(async () => { current = await forge.getProject(id); media = await forge.projectMedia(id); selected = []; go('editor'); }) });
   else if (tab === 'telegram') await renderTelegramPage({ forge: forge as unknown as TelegramCtx['forge'], toast, main });

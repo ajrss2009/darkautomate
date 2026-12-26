@@ -161,6 +161,7 @@
   <button id="btnGen" class="blue">🎥 Shot Generator 3D</button>
   <button id="btnSaveProj">💾 Salvar projeto JSON</button>
   <button id="btnPlayTop" class="green">▶ Play animatic</button>
+  <button id="btnSendProj" class="pri" style="display:none" title="Grava o 3D de cada plano como guia de composição da cena no projeto">📤 Enviar guias ao projeto</button>
 </header>
 
 <div id="toolbar">
@@ -502,7 +503,7 @@ function setExpression(expr){
   if(b.ref3d&&threeReady){
     try{
       prepareGeneratorForBoard(b);
-      b.ref3d=genCapture(1280,720);
+      b.ref3d=genCapture(window.__sbCapW||1280,window.__sbCapH||720);
       b.cam=Object.assign({},b.cam||{},{theta:orbit.theta,phi:orbit.phi,r:orbit.r,fov:camera.fov,ty:orbit.target.y,tilt:orbit.tilt,pose:getPose(),light:Number($('genLight').value)});
     }catch(e){}
   }
@@ -1398,7 +1399,7 @@ function set3DBubble(text,updateBoard){
   const b=board();
   if(updateBoard!==false&&b){b.bubble3d=bubble3dText;persist();}
   if(!bubble3dText||!mannequin){
-    if(updateBoard!==false&&b&&threeReady){b.ref3d=genCapture(1280,720);b.cam=Object.assign({},b.cam||{},{theta:orbit.theta,phi:orbit.phi,r:orbit.r,fov:camera.fov,ty:orbit.target.y,tilt:orbit.tilt,pose:getPose(),light:Number($('genLight').value)});scheduleThumb(project.current);}
+    if(updateBoard!==false&&b&&threeReady){b.ref3d=genCapture(window.__sbCapW||1280,window.__sbCapH||720);b.cam=Object.assign({},b.cam||{},{theta:orbit.theta,phi:orbit.phi,r:orbit.r,fov:camera.fov,ty:orbit.target.y,tilt:orbit.tilt,pose:getPose(),light:Number($('genLight').value)});scheduleThumb(project.current);}
     return;
   }
   const sp=new THREE.Sprite(new THREE.SpriteMaterial({map:make3DBubbleTexture(bubble3dText),transparent:true,depthTest:false,depthWrite:false}));
@@ -1407,7 +1408,7 @@ function set3DBubble(text,updateBoard){
   mannequin.add(sp);bubble3dSprite=sp;
   if(threeReady)genRender();
   if(updateBoard!==false&&b&&threeReady){
-    b.ref3d=genCapture(1280,720);
+    b.ref3d=genCapture(window.__sbCapW||1280,window.__sbCapH||720);
     b.cam=Object.assign({},b.cam||{},{theta:orbit.theta,phi:orbit.phi,r:orbit.r,fov:camera.fov,ty:orbit.target.y,tilt:orbit.tilt,pose:getPose(),light:Number($('genLight').value)});
     scheduleThumb(project.current);
   }
@@ -1748,7 +1749,7 @@ function freezeGen(){
 $('genSave').onclick=()=>{
   if(!threeReady){toast('3D ainda inicializando…');return;}
   const b=board();
-  b.ref3d=genCapture(1280,720);
+  b.ref3d=genCapture(window.__sbCapW||1280,window.__sbCapH||720);
   b.cam={theta:orbit.theta,phi:orbit.phi,r:orbit.r,fov:camera.fov,ty:orbit.target.y,tilt:orbit.tilt,pose:getPose(),light:Number($('genLight').value)};
   b.bodyType=bodyType;b.env=envKind;b.expression=currentExpression;b.bubble3d=bubble3dText;
   project.view.ref=true;
@@ -1760,7 +1761,7 @@ $('genSave').onclick=()=>{
 };
 $('genNew').onclick=()=>{
   if(!threeReady){toast('3D ainda inicializando…');return;}
-  const ref=genCapture(1280,720);
+  const ref=genCapture(window.__sbCapW||1280,window.__sbCapH||720);
   const cam={theta:orbit.theta,phi:orbit.phi,r:orbit.r,fov:camera.fov,ty:orbit.target.y,tilt:orbit.tilt,pose:getPose(),light:Number($('genLight').value)};
   const b={id:uid(),shot:nextShot(),duration:2400,dialogue:'',action:'',notes:'Referência gerada no Shot Generator',draw:'',ref3d:ref,cam,
     bubbles:[],expression:currentExpression,bubble3d:bubble3dText,bodyType:bodyType,env:envKind,createdAt:Date.now()};
@@ -1789,7 +1790,7 @@ function seedDemoRefs(){
     updateFace();
     orbit.theta=c.theta;orbit.phi=c.phi;orbit.r=c.r;orbit.target.y=c.ty;orbit.tilt=0;camera.fov=c.fov;camera.updateProjectionMatrix();
     resetPose();
-    b.ref3d=genCapture(1280,720);b.cam=Object.assign({tilt:0,light:2.1,pose:getPose()},c);
+    b.ref3d=genCapture(window.__sbCapW||1280,window.__sbCapH||720);b.cam=Object.assign({tilt:0,light:2.1,pose:getPose()},c);
   });
   prepareGeneratorForBoard(board());
   saveNow();
@@ -1975,13 +1976,16 @@ function importStudioData(data){
       }catch(err){toast('Falha ao importar: '+err.message);}
     }
     window.__importStudioData=importStudioData;
+    window.__sbProject=function(){return project;};
 })();
 </script>
 
 <script>
-/* __studioProjectLoad: carrega o projeto do app no storyboard */
+/* __studioProjectLoad: carrega o projeto do app no storyboard — UM BOARD POR PLANO (shots) de cada cena, id "sNN#k".
+   Com ?scene=sNN abre no 1º plano dessa cena. "Enviar guias ao projeto" grava o 3D de cada plano como guia de
+   composição (scenes/sNN/storyboard/guia-3d-k.png), que a geração usa no lugar do painel/quadro do original. */
 (function(){
-  var q=new URLSearchParams(location.search), id=q.get('project')||window.__VILA_PROJECT_ID;
+  var q=new URLSearchParams(location.search), id=q.get('project')||window.__VILA_PROJECT_ID, only=q.get('scene');
   if(!id) return;
   window.__studioProjectLoad=true;
   function badge(t){var d=document.createElement('div');d.textContent=t;d.style.cssText='position:fixed;right:12px;bottom:52px;z-index:40;background:#111827e6;border:1px solid #4b5563;color:#e5e7eb;border-radius:6px;padding:6px 10px;font:12px Segoe UI,Arial';document.body.appendChild(d);setTimeout(function(){d.remove()},6000);}
@@ -1992,16 +1996,41 @@ function importStudioData(data){
       var pj=data&&data.project?data.project:data;
       var scenes=(data&&data.scenes)||(pj&&pj.scenes)||[];
       if(!scenes.length){badge('Projeto '+id+': sem cenas');return;}
-      var boards=scenes.map(function(sc,i){
-        return {id:sc.id||('s'+i),shot:(sc.id||('S'+(i+1))).toUpperCase(),
-          duration:Math.max(300,(Number(sc.durationSec)||6)*1000),
-          dialogue:sc.narration||'',action:sc.visualIntent||'',notes:'',
-          draw:'',ref3d:'',bubbles:[],expression:'neutro',bodyType:'biped',env:'sala'};
+      if(pj&&pj.aspect==='9:16'){window.__sbCapW=720;window.__sbCapH=1280;}
+      else if(pj&&pj.aspect==='1:1'){window.__sbCapW=1024;window.__sbCapH=1024;}
+      var boards=[],first=-1;
+      scenes.forEach(function(sc,i){
+        var shots=(sc.shots&&sc.shots.length)?sc.shots:[{t:0,action:sc.visualIntent||'',speaker:sc.speaker,line:sc.narration}];
+        var dur=(Number(sc.durationSec)||6);
+        shots.forEach(function(sh,k){
+          var t0=Number(sh.t)||0, t1=k+1<shots.length?(Number(shots[k+1].t)||dur):dur;
+          if(only&&sc.id===only&&first<0)first=boards.length;
+          boards.push({id:(sc.id||('s'+i))+'#'+(k+1),shot:(sc.id||('S'+(i+1))).toUpperCase()+'·'+(k+1),
+            duration:Math.max(300,Math.round((t1-t0)*1000)),
+            dialogue:sh.line?((sh.speaker?sh.speaker+(sh.offscreen?' (off)':'')+': ':'')+sh.line):'',
+            action:[sh.framing,sh.camera,sh.action].filter(Boolean).join(' — '),notes:'',
+            draw:'',ref3d:'',bubbles:[],expression:'neutro',bodyType:'biped',env:'sala'});
+        });
       });
-      var out={name:(pj&&(pj.name||pj.title))||('Projeto '+id),fps:24,current:0,view:{onion:false,guides:true,grid:true,ref:true,refOpacity:.92},boards:boards};
+      var out={name:(pj&&(pj.name||pj.title))||('Projeto '+id),fps:24,current:Math.max(0,first),view:{onion:false,guides:true,grid:true,ref:true,refOpacity:.92},boards:boards};
       if(window.__importStudioData) window.__importStudioData(out);
       document.title=(out.name||'Storyboard')+' — Storyboard 3D';
-      badge('Projeto carregado: '+out.name+' ('+boards.length+' boards)');
+      var btn=document.getElementById('btnSendProj');
+      if(btn&&forge.storyboard3dSaveGuides){
+        btn.style.display='';
+        btn.onclick=async function(){
+          try{
+            var pjs=window.__sbProject?window.__sbProject():null;
+            var list=(pjs&&pjs.boards)||[];
+            var items=list.filter(function(b){return b.ref3d&&/^[^#]+#\d+$/.test(b.id||'');}).map(function(b){
+              var m=/^([^#]+)#(\d+)$/.exec(b.id);return {sceneId:m[1],shot:Number(m[2]),dataUrl:b.ref3d,cam:b.cam||null,notes:[b.action,b.notes].filter(Boolean).join(' | ')};});
+            if(!items.length){badge('Nenhum plano com 3D ainda: abra o Gerador 3D, monte a cena e use "Salvar no board".');return;}
+            var r=await forge.storyboard3dSaveGuides({projectId:id,items:items});
+            badge(r.saved+' guia(s) 3D enviados ao projeto — a próxima geração destas cenas usa a câmera e as posições do 3D');
+          }catch(e){badge('Falha ao enviar: '+e.message);}
+        };
+      }
+      badge('Projeto carregado: '+out.name+' ('+boards.length+' planos)'+(only?' — cena '+only:''));
     }catch(e){badge('Falha ao carregar projeto: '+e.message);}
   })();
 })();

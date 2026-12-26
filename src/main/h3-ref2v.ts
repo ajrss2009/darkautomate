@@ -14,6 +14,7 @@
  *  - as imagens de referência (<Picture N>) são declaradas no [Shot 1] com o que ancoram e o nível de retenção;
  *    o painel/storyboard é só guia de composição (enquadramento, pose, blocking), nunca identidade.
  */
+import { GUIDE3D_CLAUSE } from './storyboard-guides';
 
 export type RefRetention = 'fully_preserved' | 'partially_preserved' | 'attribute_transfer' | 'weak_reference';
 export interface RefPicture {
@@ -122,6 +123,8 @@ function pictureClause(p: RefPicture, i: number): string {
   /* gibi em vídeo realista: o quadro vai DESFOCADO (guia), como o do remix — só posição, tamanho, ângulo e cor */
   /* gibi com troca de elenco/cenário: só composição — quem e onde vêm das fotos e do texto */
   if (p.role === 'panel' && p.note === 'comic-swap') return `${tag} is a blurred layout of the original comic panel, a ${RET_TEXT[p.retention]} used only for camera angle, framing, distance and where each figure stands; the people, their bodies, clothes and the place come only from the character pictures, the environment picture and this description, never from this layout`;
+  /* guia 3D do editor de storyboard: bonecos cinza só para câmera e posições */
+  if (p.role === 'panel' && p.note === '3d-guide') return `${tag} ${GUIDE3D_CLAUSE}`;
   if (p.role === 'panel' && p.note === 'comic-guide') return `${tag} is a blurred layout of the comic panel, a ${RET_TEXT[p.retention]} used only for camera angle, framing, distance and the light and color layout; the scene itself is real photographed live-action footage and the people in it are only the characters named in this description`;
   if (p.role === 'panel') return `${tag} is a storyboard/comic panel used only as a ${RET_TEXT[p.retention]} composition guide for camera framing, pose and blocking, never as a character or environment identity source${p.note === 'live-action' ? '; everything drawn in it is rendered as real photographed footage: its weather and motion become real falling rain, real wind and real dust, with natural motion blur' : ''}`;
   /* sem o nome do item (em português ele aparecia escrito no objeto, ex.: 'Caderno de anotações e caneta') */

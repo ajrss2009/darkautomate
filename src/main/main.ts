@@ -81,6 +81,7 @@ import { generateSkillFromVideos, type SkillGenInput } from './skillgen';
 import { closeBrowser, flowCredits, flowDiagnose, flowGenerate } from './flow';
 import { DEFAULT_FISH_PROVIDER, DEFAULT_GTTS_PROVIDER, DEFAULT_SNAPGEN_PROVIDER, assertSkillAndRoute, copyProductClip, createProject, defaultSettings, listProjects, projectDirOf, projectsDir, type NewProjectInput } from './settings';
 import * as ops from './ops';
+import * as sbGuides from './storyboard-guides';
 import { APP_NAME } from '../shared/brand';
 import * as tle from './timeline-edit';
 import { exportForEditor } from './nle-export';
@@ -658,11 +659,46 @@ function registerVilaIpc(): void {
     }
     return settings.uiMode;
   });
-  hv('sb3d:open', async () => {
+  /* estúdio 3D: solto, ou ligado a um projeto/cena (diretor 3D do editor de storyboard) */
+  hv('sb3d:open', async (o) => {
+    const x = (o && typeof o === 'object' ? o : {}) as { projectId?: string; sceneId?: string };
     const w = new BrowserWindow({ width: 1720, height: 1020, backgroundColor: '#0e1116', title: 'Editor de Storyboard 3D',
       webPreferences: { preload: path.join(__dirname, '..', 'preload', 'preload.js'), contextIsolation: true, nodeIntegration: false } });
-    await w.loadFile(path.join(__dirname, '..', 'storyboard-studio.html'));
+    const query: Record<string, string> = {};
+    if (x.projectId) query['project'] = String(x.projectId);
+    if (x.sceneId) query['scene'] = String(x.sceneId);
+    await w.loadFile(path.join(__dirname, '..', 'storyboard-studio.html'), Object.keys(query).length ? { query } : undefined);
     return true;
+  });
+  /* EDITOR DE STORYBOARD: guias 3D por plano, planos editados e as imagens de cada cena */
+  hv('sb3d:save-guides', (o) => {
+    const x = (o && typeof o === 'object' ? o : {}) as { projectId?: string; items?: sbGuides.GuideItem[] };
+    if (!x.projectId) throw new Error('sem projeto');
+    const files = sbGuides.saveGuides(projectDirOf(settings, String(x.projectId)), x.items ?? []);
+    win?.webContents.send('run:event', { t: 'storyboard.guides', projectId: x.projectId, files });
+    return { saved: files.length };
+  });
+  hv('storyboard:remove-guide', (id, sceneId, shot) => sbGuides.removeGuide(projectDirOf(settings, String(id)), String(sceneId), Number(shot) || 1));
+  hv('storyboard:save-shots', (id, sceneId, shots) => {
+    const p = ops.readProject(settings, String(id));
+    const sc = p.scenes.find((z) => z.id === sceneId);
+    if (!sc) throw new Error(`cena ${String(sceneId)} não existe`);
+    sc.shots = sbGuides.cleanShots(shots, sc.durationSec) as typeof sc.shots;
+    const first = sc.shots?.find((z) => z.line);
+    if (first?.speaker && !sc.speaker) sc.speaker = first.speaker;
+    ops.saveProjectFile(settings, p);
+    return sc;
+  });
+  hv('storyboard:scene-files', (id) => {
+    const dir = projectDirOf(settings, String(id));
+    const p = ops.readProject(settings, String(id));
+    const ex = (f: string) => (fs.existsSync(f) ? f : null);
+    return Object.fromEntries(p.scenes.map((sc) => {
+      const sd = path.join(dir, 'scenes', sc.id);
+      const guides = [1, 2, 3, 4, 5, 6, 7, 8].map((k) => ex(sbGuides.guide3dFile(dir, sc.id, k)));
+      const frame = ex(path.join(sd, 'frames', 'frame.png')) ?? ex(path.join(sd, 'storyboard', 'flow-inicio.png')) ?? ex(path.join(sd, 'images', 'image.png'));
+      return [sc.id, { guides, frame, clip: ex(path.join(sd, 'clips', 'clip.mp4')) }];
+    }));
   });
   hv('sb3d:asset', (name) => fs.readFileSync(path.join(__dirname, '..', path.basename(String(name ?? '')))).toString('base64'));
   hv('sb3d:pick-folder', async () => {

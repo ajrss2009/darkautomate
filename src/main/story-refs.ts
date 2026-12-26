@@ -22,6 +22,7 @@ import { projectPeriod } from '../shared/period-style';
 import * as os from 'node:os';
 import { spawnSync } from 'node:child_process';
 import { resolveBin } from './ffmpeg';
+import { sceneGuide3d } from './storyboard-guides';
 
 const IMG = /\.(png|jpe?g|webp)$/i;
 const norm = (t: string) => t.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
@@ -647,6 +648,9 @@ export function ref2vPictures(s: Settings, p: Project, projectDir: string, scene
   let swapGuide = false;
   if (pf && !isOrig && liveActionStory(p)) { const g = comicGuide(s, pf); if (g) { pf = g; comic = true; } }
   else if (pf && !isOrig && swap) { const g = comicGuide(s, pf); if (g) { pf = g; swapGuide = true; } }
+  /* GUIA 3D do editor de storyboard (o diretor montou câmera e posições): vence o painel/quadro do original */
+  const g3d = sceneGuide3d(projectDir, scene.id);
+  if (g3d && files.length < 9) { pictures.push({ role: 'panel', name: '3D blocking guide', retention: 'weak_reference', note: '3d-guide' }); files.push(g3d); pf = undefined; }
   if (pf && files.length < 9) { pictures.push({ role: 'panel', name: scene.panelNote ?? 'panel', retention: isOrig || comic || swapGuide ? 'weak_reference' : 'partially_preserved', ...(isOrig ? { note: 'original-frame' } : comic ? { note: 'comic-guide' } : swapGuide ? { note: 'comic-swap' } : {}) }); files.push(pf); }
   const wardrobe = cast.map((ch) => {
     const sw = projectSceneOutfit(p, scene, ch.name);
