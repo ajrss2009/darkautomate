@@ -4575,6 +4575,16 @@ const builtinExec = (o: ExecutorOptions): Executor => async (c) => {
       const sfxVol = c.project.tracks?.sfx?.muted ? 0 : (c.project.sfxVolume ?? SFX_DEFAULT_VOLUME);
       /* PENSAMENTO: eco leve só nos trechos de voz interior (cena inteira ou os planos marcados) */
       let segAudio = clipAudio ?? narrFile;
+      /* fala nativa do clipe baixa demais (sussurro do H3) sumia sob trilha/efeitos: nivela pelo trecho das palavras */
+      if (segAudio && fromClip && String(s.narration ?? '').trim()) {
+        const ws = readWords(wordsPath(dir))?.words ?? [];
+        if (ws.length) {
+          try {
+            const lv = await ff.levelSpeech(c.settings.ffmpeg, segAudio, path.join(segDir, `voice-${s.id}.wav`), ws[0].start, ws[ws.length - 1].end, c.signal);
+            if (lv) { segAudio = lv.file; c.log(`cena ${s.index}: fala baixa no clipe (${lv.mean.toFixed(1)} dB) — voz +${lv.gain.toFixed(1)} dB`); }
+          } catch (e) { if (c.signal.aborted) throw e; c.log(`aviso: não consegui nivelar a fala de ${s.id}`); }
+        }
+      }
       const tr = thoughtRanges(s, seconds);
       if (tr.length && segAudio) {
         const wet = path.join(segDir, `thought-${s.id}.wav`);

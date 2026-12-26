@@ -937,6 +937,27 @@ export function thoughtGainDb(mean: number | undefined): number {
   if (mean === undefined || !Number.isFinite(mean) || mean < -80) return 2;
   return Math.max(0, Math.min(18, THOUGHT_TARGET_DB - mean));
 }
+/** nível médio (dB) da fala nativa do vídeo (H3/Guru) na montagem: as falas normais ficam entre -15 e -18 */
+export const SPEECH_TARGET_DB = -18;
+/** ganho da fala de um clipe: só sobe, no máximo +15 dB; abaixo de 3 dB não mexe (sem medida: 0) */
+export function speechGainDb(mean: number | undefined): number {
+  if (mean === undefined || !Number.isFinite(mean) || mean < -70) return 0;
+  const g = Math.min(15, SPEECH_TARGET_DB - mean);
+  return g >= 3 ? g : 0;
+}
+/**
+ * Fala nativa baixa (o H3 às vezes sussurra: -29 dB contra -16 das outras cenas) some sob trilha e efeitos —
+ * "fala e não tem voz". Mede o volume só no trecho das palavras e sobe o áudio do clipe inteiro, com limitador.
+ * Devolve o WAV nivelado ou undefined (já está no nível).
+ */
+export async function levelSpeech(ffmpeg: string, input: string, out: string, start: number, end: number, signal?: AbortSignal): Promise<{ file: string; gain: number; mean: number } | undefined> {
+  if (!(end > start)) return undefined;
+  const mean = await meanVolumeIn(ffmpeg, input, `between(t,${Math.max(0, start).toFixed(3)},${end.toFixed(3)})`, signal);
+  const gain = speechGainDb(mean);
+  if (!gain) return undefined;
+  await run(ffmpeg, ['-y', '-v', 'error', '-i', input, '-vn', '-af', `aformat=sample_rates=44100:channel_layouts=stereo,volume=${gain.toFixed(1)}dB,alimiter=limit=0.89:level=disabled`, '-c:a', 'pcm_s16le', out], signal);
+  return { file: out, gain, mean: mean! };
+}
 /** volume médio (dB) só onde a condição de tempo vale */
 async function meanVolumeIn(ffmpeg: string, input: string, cond: string, signal?: AbortSignal): Promise<number | undefined> {
   try {

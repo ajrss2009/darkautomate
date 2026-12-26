@@ -1,4 +1,5 @@
 import { wordsEnd } from "../main/timeline";
+import { speechGainDb } from "../main/ffmpeg";
 import { scriptCards, scriptCardPlan, plannedStarts } from "../main/executors";
 import { sheetWear } from "../main/story-refs";
 import { createProject as cpG, defaultSettings as dsG } from "../main/settings";
@@ -151,6 +152,7 @@ async function main() {
     assert.equal(scriptCards('sem cartelas').length, 0);
     { const p2 = scriptCardPlan([{ t: 42.8, name: 'O ECO' }, { t: 47.5, name: 'CENTRAL DE CONTENÇÃO' }], [{ id: 's13', start: 41.8, seconds: 2.5, text: 'burnt car hurled' }, { id: 's14', start: 44.3, seconds: 3.3, text: 'O ECO screams' }, { id: 's15', start: 47.6, seconds: 4.7, text: 'then the Central de Contenção' }]);
       assert.equal(p2.get('s14')!.name, 'O ECO'); assert.equal(p2.get('s15')!.name, 'CENTRAL DE CONTENÇÃO'); }
+    assert.equal(speechGainDb(-29.8), 11.8); assert.equal(speechGainDb(-16.2), 0); assert.equal(speechGainDb(-40), 15); assert.equal(speechGainDb(undefined), 0);
     assert.deepEqual(plannedStarts([{ id: 'a', durationSec: 3 }, { id: 'b', durationSec: 2.5 }]).map((x) => x.start), [0, 3]); }
   /* fim da fala pelas palavras transcritas (o teto do remix não corta palavra) */
   { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'we-')); fs.mkdirSync(path.join(d, 'audio'));
