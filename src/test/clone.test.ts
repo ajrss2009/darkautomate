@@ -1,3 +1,4 @@
+import { sheetWear } from "../main/story-refs";
 import { createProject as cpG, defaultSettings as dsG } from "../main/settings";
 import { BUILTIN_TOOL_VERSION, cacheKey } from '../main/engine';
 import { withCloneEngine as wceG } from "../main/clone-engine";
@@ -134,6 +135,12 @@ async function main() {
   assert.equal(store.list().length, 1);
 
   fs.rmSync(ws, { recursive: true, force: true });
+  /* folha de corpo antes do plano de cenas: a roupa vem da aparência (sem isso a folha saía sem roupa) */
+  { const w = sheetWear('woman, about 30, long platinum-blonde hair, tailored black suit, long black coat, deep red tights, black high heels');
+    assert.match(w, /fully clothed, wearing tailored black suit, long black coat, deep red tights, black high heels/); assert.doesNotMatch(w, /blonde/);
+    assert.match(sheetWear('man, 40, short hair', 'grey wool overcoat'), /wearing grey wool overcoat/);
+    assert.match(sheetWear('man, 40, heavy fur-collared overcoat'), /fur-collared overcoat/);
+    assert.equal(sheetWear('boy, 10, short hair'), ', fully clothed in everyday clothes'); }
   console.log('channel clone (DNA, métricas, armazenamento portátil) tests: OK');
 }
 /* Guru Motion Control: trechos de 10 s cobrindo o vídeo, a última janela encostada no fim (sem repetir o que já saiu) */

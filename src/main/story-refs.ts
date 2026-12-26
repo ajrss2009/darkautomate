@@ -25,7 +25,18 @@ import { resolveBin } from './ffmpeg';
 
 const IMG = /\.(png|jpe?g|webp)$/i;
 const norm = (t: string) => t.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
-const WARDROBE = /dress|suit|shirt|coat|blouse|skirt|hat|cap|tie|jacket|vest|jeans|apron|gown|sweater|uniform|trousers|pants|cardigan|robe|tuxedo|fur|scarf|glove|boots|shoes|blazer|armor|armour|bandana|goggles|helmet|cape|belt|necklace|earring|choker|pearl/i;
+const WARDROBE = /dress|suit|shirt|coat|blouse|skirt|hat|cap|tie|jacket|vest|jeans|apron|gown|sweater|uniform|trousers|pants|cardigan|robe|tuxedo|fur|scarf|glove|boots|shoes|blazer|armor|armour|bandana|goggles|helmet|cape|belt|necklace|earring|choker|pearl|tights|stockings|leggings|heels|sneakers|sandals|socks|hoodie|overalls|kimono|hanfu|cloak|corset|bodysuit|shorts|leotard/i;
+
+/**
+ * Roupa da folha de corpo: o figurino da cena ou, sem ele (as folhas saem antes do plano de cenas), as peças de roupa da
+ * aparência do personagem. Sem isso a folha saía SEM ROUPA (a aparência sem as peças = só corpo; "tights, heels" sobravam).
+ * Função pura.
+ */
+export function sheetWear(look: string, outfit?: string): string {
+  const own = look.split(/,\s*|;\s*/).map((x) => x.trim().replace(/\.$/, '')).filter((x) => x && WARDROBE.test(x.replace(/\bfur\b/gi, ''))).join(', ');
+  const w = (outfit ?? '').trim() || own;
+  return w ? `, fully clothed, wearing ${w}` : ', fully clothed in everyday clothes';
+}
 
 /**
  * DENTRO OU FORA: "mansion entrance" sozinho virava o saguão de entrada (s25 ressuscitei, cenário "Entrada e Exterior").
@@ -949,11 +960,11 @@ async function faceSheetRefs(c: ExecContext, executors: Partial<Record<Binding['
     const looks = list.length ? list.slice(0, 6) : [undefined];
     for (const outfit of looks) {
       if (c.signal.aborted) break;
-      const wear = outfit ? `, wearing ${outfit}` : '';
+      const wear = sheetWear(pc.look, outfit);
       const dst = sheetFile(c.projectDir, name, outfit);
       const fresh = !fs.existsSync(dst);
       const ok = await gen(dst,
-        `Character turnaround sheet on a plain white background: the same single person shown twice side by side, both full body from head to toe at the same size, standing. Left: three-quarter front view, the body turned 45 degrees to the side (not facing the camera straight on). Right: three-quarter back view, seen from behind and turned 45 degrees. The whole figure fits in the frame with empty space above the head and below the feet. ${name}: ${identity}${wear}. Clean even studio light, no text, no labels. ${style}`,
+        `Character turnaround sheet on a plain white background: the same single person shown twice side by side, both full body from head to toe at the same size, standing. Left: three-quarter front view, the body turned 45 degrees to the side (not facing the camera straight on). Right: three-quarter back view, seen from behind and turned 45 degrees. The whole figure fits in the frame with empty space above the head and below the feet. ${name}: ${identity}${wear}. Same clothes in both views, never nude or topless. Clean even studio light, no text, no labels. ${style}`,
         name, outfit ? 'folha 3/4 do figurino' : 'folha 3/4', '16:9');
       if (ok && fresh) {
         const b = await blurSheetFaces(c.settings, dst);
