@@ -156,10 +156,14 @@ async function main() {
       assert.equal(p2.get('s14')!.name, 'O ECO'); assert.equal(p2.get('s15')!.name, 'CENTRAL DE CONTENÇÃO'); }
     assert.deepEqual(byEntityPriority([{ entity: 'prop', n: 1 }, { n: 2 }, { entity: 'location', n: 3 }, { entity: 'character', n: 4 }] as any[]).map((x: any) => x.n), [2, 4, 3, 1]);
     assert.equal(refTrimPoint([12, 58.2, 60.83, 75], 60, 156), 60.83); assert.equal(refTrimPoint([10, 100], 60, 156), 60); assert.equal(refTrimPoint([], 60, 50), 50);
-    { const sk: any = NSK_SERIE.find((x) => x.id === 'serie-cinematografica'); const rt: any = NSR_SERIE.find((x) => x.id === 'serie-cinematografica');
+    { const sk: any = NSK_SERIE.find((x) => x.id === 'remix-serie-cinematografica'); const rt: any = NSR_SERIE.find((x) => x.id === 'remix-serie-cinematografica');
       assert.ok(sk && rt && sk.faceSheets && sk.nameCards && sk.trimRefToDuration && sk.remixMode === 'new-story');
       assert.ok(!rt.steps.some((st: any) => st.id === 'storyboard_frames' || (st.dependsOn ?? []).includes('storyboard_frames')));
       assert.equal(rt.steps.find((st: any) => st.kind === 'video').bindings[0].template, 'wan2gp-h3-ultraframe-ref2va.json'); }
+    { const o: any = NSK_SERIE.find((x) => x.id === 'drama-serie-cinematografica'); const r: any = NSR_SERIE.find((x) => x.id === 'drama-serie-cinematografica');
+      assert.ok(o && r && o.faceSheets && !o.trimRefToDuration && !/remix/.test(o.id) && /drama/.test(o.id)); assert.ok(!r.steps.some((st: any) => st.id === 'storyboard_frames')); }
+    { const o: any = NSK_SERIE.find((x) => x.id === 'storyboard-serie-cinematografica'); const r: any = NSR_SERIE.find((x) => x.id === 'storyboard-serie-cinematografica');
+      assert.ok(o && r && o.nameCards && !/quadrinho|comic|remix/.test(o.id)); assert.equal(r.steps.find((st: any) => st.kind === 'video').bindings[0].template, 'wan2gp-h3-ultraframe-ref2va.json'); }
     assert.equal(speechGainDb(-29.8), 11.8); assert.equal(speechGainDb(-16.2), 0); assert.equal(speechGainDb(-40), 15); assert.equal(speechGainDb(undefined), 0);
     assert.deepEqual(plannedStarts([{ id: 'a', durationSec: 3 }, { id: 'b', durationSec: 2.5 }]).map((x) => x.start), [0, 3]); }
   /* fim da fala pelas palavras transcritas (o teto do remix não corta palavra) */

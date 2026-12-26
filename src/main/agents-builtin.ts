@@ -1,7 +1,7 @@
 import type { Agent } from '../shared/types';
 
 /** Agentes padrão (somente leitura): orquestradores (escrevem o brief) e obreiros especializados (assumem etapas). */
-export const STORY_REVIEW_SKILLS = ['remix-video-referencia', 'remix-microdrama', 'dorama-h3-taomate', 'quadrinho-video-dialogos', 'quadrinho-viral-partes', 'storyboard-para-video'];
+export const STORY_REVIEW_SKILLS = ['remix-video-referencia', 'remix-microdrama', 'dorama-h3-taomate', 'quadrinho-video-dialogos', 'quadrinho-viral-partes', 'storyboard-para-video', 'remix-serie-cinematografica', 'drama-serie-cinematografica', 'storyboard-serie-cinematografica'];
 export const BUILTIN_AGENTS: Agent[] = [
   { id: 'revisor-historias-h3', icon: '🧐', name: 'Revisor de histórias (MiniMax H3)', persona: 'Vera', role: 'worker', builtin: true, handles: ['review'],
     skills: STORY_REVIEW_SKILLS, autoSkills: STORY_REVIEW_SKILLS,

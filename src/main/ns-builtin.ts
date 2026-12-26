@@ -1,4 +1,5 @@
 import type { Route, Skill } from '../shared/types';
+import { PORTABLE_SKILLS } from './portable-builtin';
 
 /* Skills e rotas padrão (embutidas): remix de vídeo, clonar vídeo (Viggle/H3) e pasta de clipes -> vídeo final. */
 export const NS_SKILLS = [
@@ -1856,7 +1857,7 @@ export function refTrimPoint(cuts: number[], want: number, total: number): numbe
 {
   const sk = NS_SKILLS.find((s) => s.id === 'remix-video-referencia');
   const rt = NS_ROUTES.find((r) => r.id === 'remix-video-referencia');
-  if (sk && rt && !NS_SKILLS.some((s) => s.id === 'serie-cinematografica')) {
+  if (sk && rt && !NS_SKILLS.some((s) => s.id === 'remix-serie-cinematografica')) {
     const rules = `\n\nSÉRIE CINEMATOGRÁFICA (episódio de série dramática, nível de produção de cinema): use o vídeo de referência como MOLDE (ritmo, tipos de plano, onde entram as falas, como termina) e escreva uma HISTÓRIA NOVA e ORIGINAL a partir do pedido. Contrato:
 1. GANCHO FRIO nos 3 primeiros segundos: a imagem mais estranha ou a frase mais forte primeiro, sem apresentação.
 2. PLANOS SEMPRE MUDANDO: dentro de cada clipe, 2 a 4 planos (plano geral de localização, plano médio, close de reação, plano e contraplano nos diálogos, insert de objeto, contra-plongée, plano aéreo); corte a cada 2 a 4 s.
@@ -1868,8 +1869,8 @@ export function refTrimPoint(cuts: number[], want: number, total: number): numbe
     const motion = `\n\nMOVIMENTO (prompt de vídeo a partir do primeiro quadro): em cada plano, a ação diz só o que MUDA a partir do primeiro instante (não descreva de novo o que já está no quadro); a câmera SEMPRE se move e o movimento tem um ponto final ("pushes in until her eyes fill the frame", "orbits left until the car is in profile"); 2 a 3 ações encadeadas numa só direção por plano ("turns, steps forward, raises the phone"); nada de rótulos de emoção ("sad", "angry"): mostre pelo corpo (mandíbula, mãos, respiração, olhar); UM som ambiente principal por cena no soundscape.`;
     const skill = JSON.parse(JSON.stringify(sk));
     Object.assign(skill, {
-      id: 'serie-cinematografica', routeId: 'serie-cinematografica', aspect: '16:9', durationSec: 60,
-      name: 'Série cinematográfica (estilo DramaClaw) — episódio novo no molde da referência · Z-Image + MiniMax H3 UltraFrame local',
+      id: 'remix-serie-cinematografica', routeId: 'remix-serie-cinematografica', aspect: '16:9', durationSec: 60,
+      name: 'Série cinematográfica — no molde de um vídeo (estilo DramaClaw) · Z-Image + MiniMax H3 UltraFrame local',
       description: 'Anexe (ou cole o link de) um episódio de série dramática como referência: o app corta a referência na duração pedida (no corte de cena mais próximo), escreve uma HISTÓRIA NOVA no mesmo molde (gancho frio, planos mudando dentro de cada clipe, cartelas de nome e papel, cor por sequência, final em gancho), cria folhas de rosto (close + 3/4) no Z-Image Turbo e gera cada clipe com fala no MiniMax H3 UltraFrame (Wan2GP, local). Sem quadros de storyboard (não precisa de ComfyUI).',
       global: String(sk.global ?? '') + rules,
       nameCards: true, dramaSfx: true, faceSheets: true, remixMode: 'new-story', remixSimilarity: 70, trimRefToDuration: true,
@@ -1879,8 +1880,8 @@ export function refTrimPoint(cuts: number[], want: number, total: number): numbe
     if (skill.steps?.script) skill.steps.script = String(skill.steps.script) + rules;
     NS_SKILLS.push(skill);
     const route = JSON.parse(JSON.stringify(rt));
-    route.id = 'serie-cinematografica';
-    route.name = 'Série cinematográfica — Z-Image + MiniMax H3 UltraFrame (Wan2GP, local; sem storyboard)';
+    route.id = 'remix-serie-cinematografica';
+    route.name = 'Série cinematográfica no molde de um vídeo — Z-Image + MiniMax H3 UltraFrame (Wan2GP, local; sem storyboard)';
     route.steps = route.steps.filter((st: { id: string }) => st.id !== 'storyboard_frames');
     for (const st of route.steps) {
       st.dependsOn = (st.dependsOn ?? []).filter((d: string) => d !== 'storyboard_frames');
@@ -1889,6 +1890,65 @@ export function refTrimPoint(cuts: number[], want: number, total: number): numbe
       if (st.kind === 'music') { st.label = 'Trilha de drama discreta (abaixo da voz)'; st.bindings = [{ type: 'wan2gp', template: 'wan2gp-music-ace.json' }, { type: 'comfyui', server: 'local', workflow: 'yue2-text2music.json' }, { type: 'builtin', tool: 'music-code' }]; }
     }
     NS_ROUTES.push(route);
+    /* HISTÓRIA ORIGINAL (sem vídeo de referência): o mesmo padrão de série, criado só a partir da ideia do projeto.
+       O id começa com "drama-" (o app trata como história com elenco) e NÃO tem "remix" (nada de medir/transcrever referência). */
+    if (!NS_SKILLS.some((x) => x.id === 'drama-serie-cinematografica')) {
+      const rhythm = `\n\nRITMO (sem vídeo de referência, medido em séries de drama de alto desempenho): episódio de 45 a 90 s; clipes de 3 a 6 s, cada um com 2 a 4 planos; corte a cada 2 a 4 s; plano de situação de 2 a 4 s, insert de 1 a 1,5 s, nenhum plano acima de 6 s. Falas curtas (5 a 12 palavras), cerca de 20 palavras a cada 10 s, fala em ~50% do tempo; os outros planos são reação, insert, movimento e atmosfera. Um susto, revelação ou virada a cada 15 a 20 s.`;
+      const orig = {
+        id: 'drama-serie-cinematografica', routeId: 'drama-serie-cinematografica', aspect: '16:9', durationSec: 60, language: 'pt-BR',
+        appearance: 'custom', presentation: 'generated', mixSources: ['ai'], scriptEnding: 'next', multiVoice: true,
+        nameCards: true, dramaSfx: true, faceSheets: true,
+        name: 'Série cinematográfica — história original (estilo DramaClaw) · Z-Image + MiniMax H3 UltraFrame local',
+        description: 'Episódio de série dramática criado do zero a partir da sua ideia (sem vídeo de referência): gancho frio em 3 s, planos mudando dentro de cada clipe, cartelas de nome e papel, cor e luz por sequência, final em gancho. Folhas de rosto (close + 3/4) no Z-Image Turbo e cada clipe com fala no MiniMax H3 UltraFrame (Wan2GP, local). Sem quadros de storyboard (não precisa de ComfyUI).',
+        global: `Você cria um EPISÓDIO ORIGINAL de série dramática com nível de produção de cinema, a partir da ideia do projeto (gênero, época, idioma e estilo visual vêm do pedido; nunca imponha etnia, lugar ou época que o pedido não diga).` + rules + rhythm,
+        steps: {
+          script: `Grave script.md com: TITULO, LOGLINE (uma frase), ELENCO (nome · papel · aparência em inglês · como fala), CARTELAS e a história cena a cena com as falas \`NOME: fala\` em pt-BR natural e a ação curta entre parênteses. Some a duração do projeto.` + rules + rhythm,
+          bible: '`## Personagens fixos` (2 a 3 com nome; INGLÊS: idade, compleição, pele, rosto, olhos, cabelo, ROUPA COM CORES, marcas — sempre vestidos) e `## Vozes` (pt-BR: idade, timbre, ritmo, voz clara e projetada).',
+          sets: '`## Cenários` (2 a 4 lugares, cada um com paleta e luz próprias) e `## Objetos` da trama, em INGLÊS.',
+          scene_plan: 'Clipes de 3 a 6 s somando a duração do projeto, cada um com 2 a 4 `shots` (tempo, enquadramento, câmera, ação em INGLÊS com nomes em MAIÚSCULAS, quem fala, fala em pt-BR); `setting` com a luz e a paleta da sequência; `soundscape` com UM som ambiente principal; `music: "N/A"`.' + rules + rhythm + motion,
+          video: 'O app monta o prompt ref2v e envia as referências (folhas de rosto do elenco em quadro, cenário, objetos). Nada a escrever à mão.',
+          edit: 'Corte seco entre clipes; trilha de drama discreta abaixo das falas; efeitos nos sustos e revelações; cartelas na primeira aparição; -14 LUFS, teto -1 dBTP.',
+          review: 'Reprove: gancho depois de 3 s; clipe com um plano só; plano acima de 6 s; fala cortada ou inaudível; rosto ou figurino mudando; personagem duplicado; texto ilegível na imagem; final resolvido sem gancho.',
+          metadata: 'Título com a premissa e a curiosidade, descrição com o gancho, tags do gênero e aviso de conteúdo sintético.',
+          thumbnail: 'Quadro real de maior tensão do episódio, com o rosto do protagonista e 2 a 4 palavras grandes.',
+        },
+        reviewCriteria: 'Gancho nos 3 primeiros segundos; 2 a 4 planos por clipe; nenhum plano acima de 6 s; cartelas na primeira aparição; falas inteiras e audíveis; elenco igual em todas as cenas; final em gancho.',
+        outputStyle: '🎬 Série cinematográfica · história original a partir da ideia\n🪝 gancho frio · planos mudando dentro de cada clipe · final em gancho\n🏷 cartelas de nome e papel · cor por sequência\n🖼 folhas de rosto no Z-Image · MiniMax H3 UltraFrame local',
+      };
+      NS_SKILLS.push(orig as unknown as Skill);
+      const r2 = JSON.parse(JSON.stringify(route));
+      r2.id = 'drama-serie-cinematografica';
+      r2.name = 'Série cinematográfica original — Z-Image + MiniMax H3 UltraFrame (Wan2GP, local; sem storyboard)';
+      r2.description = 'Escreve o episódio a partir da ideia, cria o elenco/cenários/objetos na Biblioteca (Z-Image, folhas de rosto) e gera cada clipe com fala no MiniMax H3 UltraFrame (Wan2GP).';
+      for (const st of r2.steps) if (st.id === 'script') st.label = 'Roteiro do episódio (história original, cartelas e falas)';
+      NS_ROUTES.push(r2);
+    }
+    /* HQ OU STORYBOARD: as páginas/quadros anexados definem composição, posições, olhares e falas (leitura de HQ do app);
+       o padrão de série (gancho, planos mudando, cartelas, cor por sequência, movimento) e as mesmas ferramentas locais.
+       Id com "storyboard" (história com elenco) e SEM "quadrinho"/"comic" (as cartelas de nome valem). */
+    const hq = PORTABLE_SKILLS.find((x) => x.id === 'quadrinho-video-dialogos');
+    const sb = PORTABLE_SKILLS.find((x) => x.id === 'storyboard-para-video');
+    if (hq && !NS_SKILLS.some((x) => x.id === 'storyboard-serie-cinematografica')) {
+      const both = `\n\nENTRADA: páginas de HQ (leia os painéis na ordem da HQ; mangá da direita para a esquerda) OU quadros de storyboard desenhados (com anotações de câmera, fala e ação: a câmera anotada vira o "camera" do plano). Folhas de personagem do usuário, quando houver, decidem rosto e roupa. A página/quadro é só GUIA de composição — nunca vira imagem do vídeo. Pode expandir: um painel vira 2 a 4 planos (situação, reação, insert, contraplano).`;
+      const sk3 = JSON.parse(JSON.stringify(hq));
+      Object.assign(sk3, {
+        id: 'storyboard-serie-cinematografica', routeId: 'storyboard-serie-cinematografica', aspect: '16:9', durationSec: 60,
+        nameCards: true, dramaSfx: true, faceSheets: true,
+        name: 'Série cinematográfica — a partir de HQ ou storyboard (estilo DramaClaw) · Z-Image + MiniMax H3 UltraFrame local',
+        description: 'Anexe páginas de HQ ou quadros de storyboard (e, se quiser, folhas de personagem): vira um episódio de série dramática falado, com gancho frio, planos mudando dentro de cada clipe, cartelas de nome e papel, cor por sequência e final em gancho. Folhas de rosto (close + 3/4) no Z-Image Turbo e clipes com fala no MiniMax H3 UltraFrame (Wan2GP, local). Sem ComfyUI.',
+        global: String(hq.global ?? '') + both + rules,
+        outputStyle: '🎬 Série cinematográfica · a partir de HQ ou storyboard\n🗂 páginas/quadros como guia de composição\n🎥 planos mudando dentro de cada clipe · cartelas de nome e papel\n🖼 folhas de rosto no Z-Image · MiniMax H3 UltraFrame local',
+      });
+      if (sk3.steps?.scene_plan) sk3.steps.scene_plan = String(sk3.steps.scene_plan) + both + rules + motion + (sb?.steps?.scene_plan ? `\n\nSTORYBOARD: ${String(sb.steps.scene_plan)}` : '');
+      if (sk3.steps?.script) sk3.steps.script = String(sk3.steps.script) + both + rules;
+      NS_SKILLS.push(sk3);
+      const r3 = JSON.parse(JSON.stringify(NS_ROUTES.find((x) => x.id === 'drama-serie-cinematografica') ?? route));
+      r3.id = 'storyboard-serie-cinematografica';
+      r3.name = 'Série cinematográfica de HQ/storyboard — Z-Image + MiniMax H3 UltraFrame (Wan2GP, local)';
+      r3.description = 'Lê as páginas/quadros anexados, cria o elenco/cenários/objetos na Biblioteca (Z-Image, folhas de rosto) e gera cada clipe com fala no MiniMax H3 UltraFrame (Wan2GP), com a página como guia.';
+      for (const st of r3.steps) if (st.id === 'script') st.label = 'Leitura das páginas/quadros → roteiro do episódio (cartelas e falas)';
+      NS_ROUTES.push(r3);
+    }
   }
 }
 
