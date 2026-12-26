@@ -188,3 +188,44 @@ export function targetsText(targets: RemixTarget[], words: TWord[], frames: stri
 
 /** Remix longo = plano de cenas em blocos. */
 export const REMIX_SINGLE_PASS_MAX = 30;
+
+/** Quem o ORIGINAL mostra em cada plano (lido dos quadros pNNN-k.jpg), já com o nome do elenco do remix. */
+export interface OnScreenRow { scene: string; shot: number; original?: string; expect: string[] }
+
+const normName = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toUpperCase();
+const namesIn = (text: string, cast: string[]) => {
+  const t = normName(text);
+  return cast.filter((n) => new RegExp(`(^|[^\\p{L}])${normName(n).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}([^\\p{L}]|$)`, 'u').test(t));
+};
+
+/** Confere quem está em quadro em cada shot contra o original (função pura): no remix do Natal, o close do homem
+ *  ("Medicine?") virou close da HELENA porque a fala nova era dela — o plano punha QUEM FALA em quadro, não quem o
+ *  original mostra. Devolve um problema por shot com pessoa a mais ou a menos. */
+export function onScreenIssues(scenes: Array<Record<string, unknown>>, rows: OnScreenRow[], cast: string[]): string[] {
+  const out: string[] = [];
+  const castN = new Set(cast.map(normName));
+  for (const r of rows) {
+    const sc = scenes.find((s) => s['id'] === r.scene);
+    const shot = (sc?.['shots'] as Array<Record<string, unknown>> | undefined)?.[r.shot - 1];
+    if (!shot) continue;
+    const seen = namesIn(String(shot['action'] ?? ''), cast).map(normName);
+    const expect = (r.expect ?? []).map(normName).filter((n) => castN.has(n));
+    const missing = expect.filter((e) => !seen.includes(e)), extra = seen.filter((s) => !expect.includes(s));
+    if (!missing.length && !extra.length) continue;
+    out.push(`${r.scene} plano ${r.shot}: no original está em quadro ${r.original ? `"${r.original}" → ` : ''}${expect.join(' e ') || 'ninguém do elenco'}, mas o plano mostra ${seen.join(' e ') || 'ninguém do elenco'}`);
+  }
+  return out;
+}
+
+/** Fala de quem NÃO está em quadro vira voz em off sobre a imagem de quem escuta (função pura, no lugar).
+ *  Shot cujo action nomeia outro personagem do elenco e não quem fala → offscreen: true. Devolve quantos mudaram. */
+export function offscreenSpeakers(scenes: Array<Record<string, unknown>>, cast: string[]): number {
+  let n = 0;
+  for (const sc of scenes) for (const shot of (sc['shots'] as Array<Record<string, unknown>> | undefined) ?? []) {
+    const sp = typeof shot['speaker'] === 'string' ? normName(shot['speaker']) : '';
+    if (!sp || shot['offscreen'] === true || !cast.map(normName).includes(sp)) continue;
+    const seen = namesIn(String(shot['action'] ?? ''), cast).map(normName);
+    if (seen.length && !seen.includes(sp)) { shot['offscreen'] = true; n++; }
+  }
+  return n;
+}

@@ -1,7 +1,7 @@
 import { wordsEnd } from "../main/timeline";
 import { speechGainDb } from "../main/ffmpeg";
 import { byEntityPriority } from "../main/characters";
-import { innerShots, snapToShotMap, remixTargets } from "../main/remix-long";
+import { innerShots, snapToShotMap, remixTargets, onScreenIssues, offscreenSpeakers } from "../main/remix-long";
 import { rescaleShotTimes } from "../main/engine";
 import { openingShotNote, hqMissingLines, hqPlanIssues } from "../main/executors";
 import { parseDirectorRoute, stepCatalog, directorPrompt, defaultScope } from "../main/canvas-director";
@@ -200,6 +200,11 @@ async function main() {
       assert.deepEqual(innerShots(edit, tg[1]!), [{ t: 0, dur: 1.1 }, { t: 1.1, dur: 2.9 }]);
       assert.equal(innerShots({ times: [0.7, 1.4, 2.1, 2.8, 3.5, 4.2] } as any, { start: 0, dur: 5 }).length, 5);
       assert.deepEqual(innerShots({ times: [1, 1.33, 1.66] } as any, { start: 0, dur: 3 }), [{ t: 0, dur: 1.66 }, { t: 1.66, dur: 1.34 }], 'cortes de 0,33 s são falsos');
+      { const sc: any[] = [{ id: "s09", shots: [{ action: "HELENA in a cream blouse begs", speaker: "HELENA" }, { action: "MARCÃO mocks her", speaker: "MARCÃO" }] }];
+        const iss = onScreenIssues(sc, [{ scene: "s09", shot: 1, original: "homem sorrindo", expect: ["MARCÃO"] }, { scene: "s09", shot: 2, expect: ["Marcao"] }], ["HELENA", "MARCÃO"]);
+        assert.equal(iss.length, 1); assert.match(iss[0]!, /s09 plano 1/);
+        const sc2: any[] = [{ id: "s09", shots: [{ action: "MARCÃO smiles, listening", speaker: "HELENA" }, { action: "HELENA talks", speaker: "HELENA" }] }];
+        assert.equal(offscreenSpeakers(sc2, ["HELENA", "MARCÃO"]), 1); assert.equal(sc2[0].shots[0].offscreen, true); assert.equal(sc2[0].shots[1].offscreen, undefined); }
       assert.deepEqual(rescaleShotTimes([{ durationSec: 4, shots: [{ t: 0 }, { t: 1 }] }, { durationSec: 1, shots: [{ t: 0.5 }] }], [2, 2]).map((x: any) => x.shots.map((y: any) => y.t)), [[0, 2], [0.25]]);
       const scenes = [
         { id: 's01', durationSec: 3, shots: [{ t: 0, framing: 'close-up' }, { t: 0.5, framing: 'insert' }] },

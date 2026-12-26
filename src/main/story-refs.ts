@@ -199,7 +199,7 @@ export function castInShots(projectDir: string, scene: Pick<Scene, 'shots' | 'sp
   return out;
 }
 
-function libPortrait(s: Settings, name: string, p?: Project): string | undefined {
+export function libPortrait(s: Settings, name: string, p?: Project): string | undefined {
   try {
     /* o item LIGADO ao projeto vence: outro item com o mesmo nome pode ser outra pessoa (outro projeto) */
     const own = (p?.characters ?? []).find((c) => norm(c.name) === norm(name));

@@ -73,10 +73,11 @@ import { thumbStyleImage } from './thumb-ref';
 import { editParamsFromRef, ensureCutTimes } from './references';
 import { REMIX_SINGLE_PASS_MAX, linesIn, remixBlocks, remixPace, remixTargets, remixWords, targetFrames, targetsText } from './remix-long';
 import { analysisMdPath, analysisPrompt, measureReference, measuresText, readAnalysis } from './remix-analysis';
-import { innerShots, innerFrames, snapToShotMap, type InnerShot } from './remix-long';
+import { innerShots, innerFrames, snapToShotMap, onScreenIssues, offscreenSpeakers, type InnerShot, type OnScreenRow } from './remix-long';
 import { buildRef2vPrompt, distantShot, closeShotsForBody, shotAddressees, type H3Shot } from './h3-ref2v';
 import { originalShotFrame, cleanFrameClause } from './story-refs';
 import { remixByDescription } from './story-refs';
+import { libPortrait } from './story-refs';
 import { castInShots, cloneCharacterRef, libraryRefsTool, nameTheBody, projectSeed, ref2vPictures, sceneSettingText, speechScore, storyStyle, voiceRefFile } from './story-refs';
 import { singleViewOf } from './sheet-crop';
 import * as libChars from './characters';
@@ -867,6 +868,36 @@ const harnessExec = (o: ExecutorOptions): Executor => async (c) => {
         const rel = path.relative(c.projectDir, file).split(path.sep).join('/');
         await runHarness(cfg, { cwd: c.projectDir, prompt: `O plano de cenas em ${rel} NÃO segue o MAPA DE PLANOS do vídeo original. Problemas:\n- ${m.issues.join('\n- ')}\n\nReescreva ${rel} INTEIRO (mesmas cenas, ids, durações, falas e elenco), corrigindo só os planos: em cada cena, um shot por plano do original listado abaixo, na ordem, shots[].t = o início, enquadramento e câmera copiados do quadro de cada plano.\n${targetsText(targets, words, frames, readAnalysis(c.project.refVideo.file), inner)}`,
           model, effort, signal: c.signal, onLine: c.log, timeoutSec: Math.max(900, stepTimeoutSec(c.step, c.project.targetDurationSec) + 30), env: env2, tools: { roots: [c.projectDir], allowShell: true } });
+      }
+      /* QUEM ESTÁ EM QUADRO: o plano punha em quadro QUEM FALA a fala nova, não quem o original mostra (remix do Natal:
+         close do homem "Medicine?" virou close da HELENA). Uma leitura dos quadros do original diz quem do elenco ocupa
+         cada plano; divergência volta ao modelo (uma rodada) e fala de quem não está em quadro vira voz em off. */
+      if (targets.length <= REMIX_SINGLE_PASS_MAX && !c.signal.aborted) {
+        const rel = (x: string) => path.relative(c.projectDir, x).split(path.sep).join('/');
+        const list = targets.flatMap((t, i) => { const fr = inner.get(t.n)?.frames ?? []; const fs2 = fr.length ? fr : [frames[i]!].filter(Boolean); return fs2.map((x, k) => `${sid(t.n)} plano ${k + 1} → ${rel(x)}`); });
+        const whoFile = path.join(c.projectDir, 'reference', 'quem-em-quadro.json');
+        const readArr = () => { try { const j = JSON.parse(fs.readFileSync(file, 'utf8')) as unknown; return (Array.isArray(j) ? j : ((j as { scenes?: unknown[] }).scenes ?? [])) as Array<Record<string, unknown>>; } catch { return [] as Array<Record<string, unknown>>; } };
+        const speakers = readArr().flatMap((sc) => [sc['speaker'], ...((sc['shots'] as Array<Record<string, unknown>> | undefined) ?? []).map((x) => x['speaker'])]).filter((x): x is string => typeof x === 'string' && !!x.trim() && !/^narra/i.test(x));
+        const cast = [...new Set([...storyCast(c.project as never), ...speakers].map((x) => x.trim().toUpperCase()))];
+        if (list.length && cast.length) {
+          try { fs.rmSync(whoFile, { force: true }); } catch { /* */ }
+          await runHarness(cfg, { cwd: c.projectDir, prompt: `Olhe cada QUADRO do vídeo ORIGINAL abaixo (um por plano) e diga quem do ELENCO DO REMIX ocupa o lugar da(s) pessoa(s) que aparece(m) nele — o MESMO PAPEL na história (quem é o segurança, a vendedora, o filho…), pela análise e pela transcrição do original. Elenco do remix: ${cast.join(', ')}. Figurantes, multidão desfocada, mãos sem rosto identificável ou objeto em close → [].\nQuadros:\n${list.join('\n')}\n\nGrave ${rel(whoFile)} com um array JSON: [{"scene":"s01","shot":1,"original":"quem aparece no original, em poucas palavras","expect":["NOME DO ELENCO"]}] — um item por quadro, na ordem. Não olhe o plano de cenas: só os quadros.`,
+            model, effort, signal: c.signal, onLine: c.log, timeoutSec: 900, env: env2, tools: { roots: [c.projectDir], allowShell: true } });
+          let rows: OnScreenRow[] = [];
+          try { const j = JSON.parse(fs.readFileSync(whoFile, 'utf8')) as unknown; if (Array.isArray(j)) rows = j as OnScreenRow[]; } catch { /* sem leitura */ }
+          if (!rows.length) c.log('⚠ remix: leitura de quem está em quadro não veio — plano mantido');
+          for (let round = 0; rows.length && round <= 1; round++) {
+            const issues = onScreenIssues(readArr(), rows, cast);
+            if (!issues.length) { c.log(`remix: quem está em quadro conferido ✓ (${rows.length} planos iguais ao original)`); break; }
+            c.log(`⚠ remix: ${issues.length} plano(s) com outra pessoa em quadro: ${issues.slice(0, 8).join(' · ')}${issues.length > 8 ? ' …' : ''}`);
+            if (round === 1 || c.signal.aborted) break;
+            await runHarness(cfg, { cwd: c.projectDir, prompt: `No plano de cenas ${rel(file)}, estes planos mostram OUTRA pessoa em quadro que não a do vídeo original:\n- ${issues.join('\n- ')}\n\nReescreva ${rel(file)} INTEIRO (mesmas cenas, ids, durações, t, framing, camera, falas e speaker), mudando só o "action" desses planos para mostrar quem o original mostra. A fala continua com o MESMO speaker: se quem fala não está em quadro, ponha "offscreen": true nesse shot (a voz dele soa sobre a imagem de quem escuta/reage) e escreva a reação de quem está em quadro no action. Nomeie no action, em MAIÚSCULAS, cada personagem do elenco que aparece.`,
+              model, effort, signal: c.signal, onLine: c.log, timeoutSec: Math.max(900, stepTimeoutSec(c.step, c.project.targetDurationSec) + 30), env: env2, tools: { roots: [c.projectDir], allowShell: true } });
+          }
+          const arr = readArr();
+          const off = offscreenSpeakers(arr, cast);
+          if (off) { fs.writeFileSync(file, JSON.stringify(arr, null, 2)); c.log(`remix: ${off} fala(s) de quem não está em quadro viraram voz em off sobre quem escuta`); }
+        }
       }
       validateText(c.step.kind, file);
       return { files: [file] };
@@ -2239,7 +2270,8 @@ const wan2gpExec = (o: ExecutorOptions): Executor => async (c) => {
     }
   }
   if (!shotsPrompt && c.scene && (tpl.needsRefs || placeholders(tpl.settings).includes('ref_images'))) {
-    const refs = charactersInScene(c.projectDir, c.scene, tpl.productRefs ? 2 : 3).map((ch) => ({ name: ch.name, file: characterPhoto(c.project, c.projectDir, ch.name) ?? portraitFile(c.projectDir, ch.name) })).filter((r) => fs.existsSync(r.file));
+    const refs = charactersInScene(c.projectDir, c.scene, tpl.productRefs ? 2 : 3).map((ch) => ({ name: ch.name, file: characterPhoto(c.project, c.projectDir, ch.name) ?? [portraitFile(c.projectDir, ch.name)].find((x) => fs.existsSync(x)) ?? libPortrait(c.settings, ch.name, c.project) ?? '' })).filter((r) => r.file && fs.existsSync(r.file));
+    /* retrato só na biblioteca (refs do quadrinho/remix gravam lá): antes "nenhum retrato do elenco" no H3 Image/Krea com elenco */
     /* lipsync: cantor da bíblia sem retrato (nenhuma folha/foto) → o quadro da própria cena, que já mostra quem canta.
        Antes o H3 recusava ("cantor sem retrato") e o clipe inteiro parava. */
     if (tpl.songSlice && !refs.length && c.scene.speaker && prevImg && fs.existsSync(prevImg)) {
