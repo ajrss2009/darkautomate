@@ -73,6 +73,7 @@ import { thumbStyleImage } from './thumb-ref';
 import { editParamsFromRef, ensureCutTimes } from './references';
 import { REMIX_SINGLE_PASS_MAX, linesIn, remixBlocks, remixPace, remixTargets, remixWords, targetFrames, targetsText } from './remix-long';
 import { analysisMdPath, analysisPrompt, measureReference, measuresText, readAnalysis } from './remix-analysis';
+import { innerShots, innerFrames, snapToShotMap, type InnerShot } from './remix-long';
 import { buildRef2vPrompt, distantShot, closeShotsForBody, shotAddressees, type H3Shot } from './h3-ref2v';
 import { originalShotFrame, cleanFrameClause } from './story-refs';
 import { remixByDescription } from './story-refs';
@@ -809,6 +810,11 @@ const harnessExec = (o: ExecutorOptions): Executor => async (c) => {
     if (targets.length) {
       const { words, txt } = remixWords(c.project, c.projectDir);
       const frames = await targetFrames(c.settings.ffmpeg, c.project.refVideo.file, targets, c.signal);
+      /* MAPA DE PLANOS: os cortes do original dentro de cada cena + um quadro de cada plano (reels cortam a cada 1–2 s) */
+      const inner = new Map<number, { shots: InnerShot[]; frames: string[] }>();
+      for (const t of targets) { const sh = innerShots(c.project.refVideo.edit, t); inner.set(t.n, { shots: sh, frames: await innerFrames(c.settings.ffmpeg, c.project.refVideo.file, t, sh, c.signal) }); }
+      const nInner = [...inner.values()].reduce((n, v) => n + v.shots.length, 0);
+      if (nInner > targets.length) c.log(`remix: mapa de planos — ${nInner} planos do original em ${targets.length} cenas (cortes curtos viram planos dentro da cena)`);
       const blocks = targets.length > REMIX_SINGLE_PASS_MAX ? remixBlocks(targets) : [targets];
       const pad = targets.length > 99 ? 3 : 2;
       const sid = (n: number) => `s${String(n).padStart(pad, '0')}`;
@@ -824,7 +830,7 @@ const harnessExec = (o: ExecutorOptions): Executor => async (c) => {
         if (done) { all.push(...done); c.log(`remix: bloco ${bi + 1}/${blocks.length} já pronto (${blk.length} cenas)`); continue; }
         const from = sid(blk[0]!.n), to = sid(blk[blk.length - 1]!.n);
         const prev = blocks.length > 1 && bi > 0 ? path.join(c.projectDir, 'remix-parts', `scenes.part-${String(bi).padStart(2, '0')}.json`) : '';
-        const prompt = base + `\n\nPLANOS-ALVO DO ORIGINAL${blocks.length > 1 ? ` — BLOCO ${bi + 1} de ${blocks.length}` : ''} (o app já juntou planos com menos de 2 s e dividiu os com mais de 10 s). UMA cena por linha, NA MESMA ORDEM, "durationSec" EXATAMENTE o indicado e ids ${from} a ${to}. As falas de cada linha são as do original NAQUELE trecho (use-as conforme o MODO DO REMIX); olhe o quadro de cada plano para o enquadramento e a ação. Cada linha traz também a LUZ e o MOVIMENTO medidos naquele plano e a janela (Jnn) da ANÁLISE DO ORIGINAL: siga a análise e a SEMELHANÇA pedida para enquadramento, ângulo, câmera, luz (em "setting", em inglês) e som ("soundscape").\n${targetsText(blk, words, frames, readAnalysis(c.project.refVideo.file))}\n\n` +
+        const prompt = base + `\n\nPLANOS-ALVO DO ORIGINAL${blocks.length > 1 ? ` — BLOCO ${bi + 1} de ${blocks.length}` : ''} (o app já juntou planos com menos de 2 s e dividiu os com mais de 10 s). UMA cena por linha, NA MESMA ORDEM, "durationSec" EXATAMENTE o indicado e ids ${from} a ${to}. As falas de cada linha são as do original NAQUELE trecho (use-as conforme o MODO DO REMIX); olhe o quadro de cada plano para o enquadramento e a ação. Cada linha traz também a LUZ e o MOVIMENTO medidos naquele plano e a janela (Jnn) da ANÁLISE DO ORIGINAL: siga a análise e a SEMELHANÇA pedida para enquadramento, ângulo, câmera, luz (em "setting", em inglês) e som ("soundscape"). MAPA DE PLANOS (a FORMA do original é copiada em qualquer modo de remix): quando a linha traz PLANOS DO ORIGINAL, a cena tem EXATAMENTE esse número de shots, na mesma ordem, com shots[].t = o início indicado; sem essa lista, 1 shot (2 só se houver fala e reação). Cada shot copia do SEU quadro do original o enquadramento ("framing"), o ângulo e o movimento de câmera ("camera"), a luz (direção, dureza, cor — no "action" ou no "setting") e quem está em quadro e onde; muda só o que o MODO DO REMIX manda mudar (personagens, história, falas).\n${targetsText(blk, words, frames, readAnalysis(c.project.refVideo.file), inner)}\n\n` +
           `Grave ${path.relative(c.projectDir, part).split(path.sep).join('/')} com um array JSON de EXATAMENTE ${blk.length} cenas (${from} a ${to}).` +
           (txt ? ` Transcrição completa do original: ${txt}.` : '') +
           (prev ? ` O bloco anterior está em ${path.relative(c.projectDir, prev).split(path.sep).join('/')}: mantenha o mesmo elenco, figurino, cenários e a continuidade.` : '');
@@ -845,6 +851,22 @@ const harnessExec = (o: ExecutorOptions): Executor => async (c) => {
         const scenes = all.map((s, i) => ({ ...(s as Record<string, unknown>), id: sid(targets[i]!.n), durationSec: Math.round(targets[i]!.dur * remixPace(c.project) * 100) / 100 }));
         fs.writeFileSync(file, JSON.stringify(scenes, null, 2));
         c.log(`remix: ${scenes.length} cenas em ${blocks.length} blocos juntadas em ${path.basename(file)}`);
+      }
+      /* confere o plano contra o MAPA DE PLANOS: durações e instantes dos cortes o app acerta sozinho; número de planos
+         errado volta ao modelo (uma rodada) */
+      for (let round = 0; round <= 1; round++) {
+        let arr: Array<Record<string, unknown>> = [];
+        try { const j = JSON.parse(fs.readFileSync(file, 'utf8')) as unknown; arr = (Array.isArray(j) ? j : ((j as { scenes?: unknown[] }).scenes ?? [])) as typeof arr; } catch { break; }
+        if (arr.length !== targets.length) break;
+        const m = snapToShotMap(arr, targets, c.project.refVideo.edit, remixPace(c.project));
+        fs.writeFileSync(file, JSON.stringify(m.scenes, null, 2));
+        if (m.snapped) c.log(`remix: mapa de planos — ${m.snapped} corte(s) ajustado(s) para o instante do original`);
+        if (!m.issues.length) { c.log('remix: mapa de planos conferido ✓ (mesmos planos e cortes do original)'); break; }
+        c.log(`⚠ remix: plano fora do mapa de planos: ${m.issues.join(' · ')}`);
+        if (round === 1 || targets.length > REMIX_SINGLE_PASS_MAX || c.signal.aborted) break;
+        const rel = path.relative(c.projectDir, file).split(path.sep).join('/');
+        await runHarness(cfg, { cwd: c.projectDir, prompt: `O plano de cenas em ${rel} NÃO segue o MAPA DE PLANOS do vídeo original. Problemas:\n- ${m.issues.join('\n- ')}\n\nReescreva ${rel} INTEIRO (mesmas cenas, ids, durações, falas e elenco), corrigindo só os planos: em cada cena, um shot por plano do original listado abaixo, na ordem, shots[].t = o início, enquadramento e câmera copiados do quadro de cada plano.\n${targetsText(targets, words, frames, readAnalysis(c.project.refVideo.file), inner)}`,
+          model, effort, signal: c.signal, onLine: c.log, timeoutSec: Math.max(900, stepTimeoutSec(c.step, c.project.targetDurationSec) + 30), env: env2, tools: { roots: [c.projectDir], allowShell: true } });
       }
       validateText(c.step.kind, file);
       return { files: [file] };

@@ -106,13 +106,78 @@ export function remixBlocks(targets: RemixTarget[], blockSec = 150): RemixTarget
   return blocks;
 }
 
+/**
+ * MAPA DE PLANOS: os cortes do original que caem DENTRO de um plano-alvo (planos < 2 s foram juntados num alvo, mas o clipe
+ * do H3 faz até 5 planos — reels e microdramas cortam a cada 1–2 s e a junção apagava esse ritmo). t = segundos desde o
+ * início da cena. Acima de maxShots, junta o par vizinho mais curto. Função pura.
+ */
+export interface InnerShot { t: number; dur: number }
+export function innerShots(edit: RefEditRhythm | undefined, target: Pick<RemixTarget, 'start' | 'dur'>, maxShots = 5): InnerShot[] {
+  const end = target.start + target.dur;
+  const cuts = (edit?.times ?? []).filter((x) => x > target.start + 0.15 && x < end - 0.15).sort((p, q) => p - q);
+  const edges = [target.start, ...cuts, end];
+  const segs = edges.slice(1).map((x, i) => ({ t: edges[i]! - target.start, dur: x - edges[i]! }));
+  while (segs.length > Math.max(1, maxShots)) {
+    let k = 0; let best = Infinity;
+    for (let i = 0; i < segs.length - 1; i++) { const d = segs[i]!.dur + segs[i + 1]!.dur; if (d < best) { best = d; k = i; } }
+    segs.splice(k, 2, { t: segs[k]!.t, dur: segs[k]!.dur + segs[k + 1]!.dur });
+  }
+  return segs.map((x) => ({ t: r2(x.t), dur: r2(x.dur) }));
+}
+
+/** Um quadro do MEIO de cada plano interno (p012-1.jpg, p012-2.jpg…): enquadramento, luz e posição de cada plano do original. */
+export async function innerFrames(ffmpeg: string, refFile: string, target: RemixTarget, inner: InnerShot[], signal?: AbortSignal): Promise<string[]> {
+  if (inner.length < 2) return [];
+  const dir = path.join(path.dirname(refFile), 'targets');
+  fs.mkdirSync(dir, { recursive: true });
+  const out: string[] = [];
+  for (const [i, sh] of inner.entries()) {
+    const f = path.join(dir, `p${String(target.n).padStart(3, '0')}-${i + 1}.jpg`);
+    if (!fs.existsSync(f)) {
+      try { await ff.run(ffmpeg, ['-y', '-ss', (target.start + sh.t + sh.dur / 2).toFixed(2), '-i', refFile, '-frames:v', '1', '-vf', 'scale=480:-2', '-q:v', '4', f], signal); } catch { /* segue sem o quadro */ }
+    }
+    out.push(fs.existsSync(f) ? f : '');
+  }
+  return out;
+}
+
+/**
+ * Confere o plano de cenas contra o MAPA DE PLANOS e corrige o que dá para corrigir sem modelo: durationSec = o do alvo
+ * (× ritmo escolhido) e, com o mesmo número de planos, cada shots[].t no instante do corte do original. Número de planos
+ * diferente ou plano sem enquadramento vira problema para o modelo corrigir. Função pura.
+ */
+export function snapToShotMap(scenes: Array<Record<string, unknown>>, targets: RemixTarget[], edit: RefEditRhythm | undefined, pace = 1): { scenes: Array<Record<string, unknown>>; issues: string[]; snapped: number } {
+  const issues: string[] = [];
+  let snapped = 0;
+  const out = scenes.map((sc, i) => {
+    const tg = targets[i];
+    if (!tg) return sc;
+    const inner = innerShots(edit, tg);
+    const shots = Array.isArray(sc['shots']) ? (sc['shots'] as Array<Record<string, unknown>>).map((x) => ({ ...x })) : undefined;
+    const id = String(sc['id'] ?? `cena ${i + 1}`);
+    if (shots && shots.length) {
+      if (shots.length === inner.length) {
+        shots.forEach((x, k) => { const want = r2(inner[k]!.t * pace); if (Math.abs(Number(x['t'] ?? -1) - want) > 0.05) { x['t'] = want; snapped++; } });
+      } else if (inner.length > 1 || shots.length > 2) {
+        issues.push(`${id}: ${shots.length} plano(s), mas o original tem ${inner.length} nesse trecho (cortes em ${inner.map((x) => (x.t * pace).toFixed(1)).join(' · ')} s) — um shot por plano do original, com o mesmo enquadramento`);
+      }
+      const noFr = shots.filter((x) => !String(x['framing'] ?? '').trim()).length;
+      if (noFr) issues.push(`${id}: ${noFr} plano(s) sem "framing" — copie o enquadramento do quadro do original`);
+    }
+    return { ...sc, durationSec: r2(tg.dur * pace), ...(shots ? { shots } : {}) };
+  });
+  return { scenes: out, issues: issues.slice(0, 8), snapped };
+}
+
 /** Texto dos planos-alvo para o plano de cenas (função pura). */
-export function targetsText(targets: RemixTarget[], words: TWord[], frames: string[], analysis?: RefAnalysis): string {
+export function targetsText(targets: RemixTarget[], words: TWord[], frames: string[], analysis?: RefAnalysis, inner?: Map<number, { shots: InnerShot[]; frames: string[] }>): string {
   return targets.map((t) => {
+    const iv = inner?.get(t.n);
+    const map = iv && iv.shots.length > 1 ? ` | PLANOS DO ORIGINAL nesta cena (um shot para cada, shots[].t = início): ${iv.shots.map((x, k) => `${x.t.toFixed(2)} s por ${x.dur.toFixed(2)} s${iv.frames[k] ? ` (quadro ${iv.frames[k]})` : ''}`).join(' · ')}` : '';
     const fala = linesIn(words, t.start, t.dur);
     const fr = frames[t.n - 1];
     const look = targetLook(analysis, t.start, t.dur);
-    return `P${String(t.n).padStart(3, '0')} | ${t.start.toFixed(2)}–${(t.start + t.dur).toFixed(2)} s | durationSec ${t.dur.toFixed(2)}${fr ? ` | quadro do original: ${fr}` : ''}${look ? ` | ${look}` : ''} | falas no trecho: ${fala ? `«${fala}»` : '(sem fala)'}`;
+    return `P${String(t.n).padStart(3, '0')} | ${t.start.toFixed(2)}–${(t.start + t.dur).toFixed(2)} s | durationSec ${t.dur.toFixed(2)}${fr ? ` | quadro do original: ${fr}` : ''}${look ? ` | ${look}` : ''}${map} | falas no trecho: ${fala ? `«${fala}»` : '(sem fala)'}`;
   }).join('\n');
 }
 

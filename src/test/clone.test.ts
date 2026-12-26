@@ -1,6 +1,7 @@
 import { wordsEnd } from "../main/timeline";
 import { speechGainDb } from "../main/ffmpeg";
 import { byEntityPriority } from "../main/characters";
+import { innerShots, snapToShotMap, remixTargets } from "../main/remix-long";
 import { openingShotNote, hqMissingLines, hqPlanIssues } from "../main/executors";
 import { parseDirectorRoute, stepCatalog, directorPrompt, defaultScope } from "../main/canvas-director";
 import { refTrimPoint, NS_SKILLS as NSK_SERIE, NS_ROUTES as NSR_SERIE } from "../main/ns-builtin";
@@ -190,6 +191,22 @@ async function main() {
       assert.deepEqual(hqMissingLines('HIROSHI: Mãe... você tinha razão.\nYUMI: Por isso precisa fazer boas ações.', rd), ['SE OS CÉUS ESCOLHERAM RESPONDER A MALDADE COM SILÊNCIO...']);
       assert.equal(hqMissingLines('HIROSHI: Mãe, você tinha razão.', rd).length, 2); }
     assert.ok(!hqPlanIssues(JSON.stringify([{ id: "s01", narration: "Oi mãe", shots: [{ speaker: "HIROSHI", line: "Oi mãe tudo bem", action: "x" }] }, { id: "s02", shots: [{ speaker: "HIROSHI", line: "Oi mãe tudo bem de novo", action: "y" }] }, { id: "s03", shots: [{ action: "z" }] }, { id: "s04", shots: [{ action: "w" }] }]), "**Formato:** 9:16 | **Duração alvo:** 40s\n**Gancho:** Nos 3 primeiros segundos\nHIROSHI: Oi mãe tudo bem", 40).some((x) => /Formato|Gancho/.test(x)), "cabeçalho do roteiro não é fala");
+    { /* MAPA DE PLANOS do remix: cortes curtos viram planos dentro da cena; o app acerta durações e instantes */
+      const edit: any = { cuts: 5, shotSec: 1, cutsPerMin: 60, fades: 0, transition: 'none', times: [1.2, 2.0, 3.1, 6.0, 9.5] };
+      const tg = remixTargets(edit, 12);
+      assert.deepEqual(tg.map((x) => [x.start, x.dur]), [[0, 2], [2, 4], [6, 3.5], [9.5, 2.5]]);
+      assert.deepEqual(innerShots(edit, tg[0]!), [{ t: 0, dur: 1.2 }, { t: 1.2, dur: 0.8 }]);
+      assert.deepEqual(innerShots(edit, tg[1]!), [{ t: 0, dur: 1.1 }, { t: 1.1, dur: 2.9 }]);
+      assert.equal(innerShots({ times: [0.5, 1, 1.5, 2, 2.5, 3] } as any, { start: 0, dur: 4 }).length, 5);
+      const scenes = [
+        { id: 's01', durationSec: 3, shots: [{ t: 0, framing: 'close-up' }, { t: 0.5, framing: 'insert' }] },
+        { id: 's02', durationSec: 4, shots: [{ t: 0, framing: 'wide shot' }] },
+        { id: 's03', shots: [{ t: 0, framing: '' }] }, { id: 's04', shots: [{ t: 0, framing: 'medium shot' }] }];
+      const m = snapToShotMap(scenes, tg, edit);
+      assert.deepEqual(m.scenes.map((x: any) => x.durationSec), [2, 4, 3.5, 2.5]);
+      assert.equal((m.scenes[0] as any).shots[1].t, 1.2); assert.equal(m.snapped, 1);
+      assert.ok(m.issues.some((x) => /^s02: 1 plano\(s\), mas o original tem 2/.test(x)));
+      assert.ok(m.issues.some((x) => /^s03: 1 plano\(s\) sem "framing"/.test(x))); }
     assert.equal(speechGainDb(-29.8), 11.8); assert.equal(speechGainDb(-16.2), 0); assert.equal(speechGainDb(-40), 15); assert.equal(speechGainDb(undefined), 0);
     assert.deepEqual(plannedStarts([{ id: 'a', durationSec: 3 }, { id: 'b', durationSec: 2.5 }]).map((x) => x.start), [0, 3]); }
   /* fim da fala pelas palavras transcritas (o teto do remix não corta palavra) */
