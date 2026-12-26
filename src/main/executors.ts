@@ -549,7 +549,7 @@ const OLD_ERA = /pr[ée]-hist[óo]ri|idade da pedra|medieval|idade m[ée]dia|ant
 const MODERN_CUES = /uniforme escolar|pr[ée]dios?|carro|celular|telefone|televis|computador|[ôo]nibus|mochila|jornal|not[ií]cia/i;
 const lc = (t: string) => t.toLowerCase();
 /** Bíblia (assets.md) contra a leitura da HQ: cor de cabelo, lugares e época que os quadros não mostram. Função pura. */
-export function hqBibleIssues(bible: string, reading: string, o: { people?: boolean } = {}): string[] {
+export function hqBibleIssues(bible: string, reading: string, o: { people?: boolean; script?: string } = {}): string[] {
   const out: string[] = [];
   const rd = lc(reading);
   const readHair = new Set(HAIR.filter((h) => new RegExp(`cabelos?[^.;\\n]{0,30}\\b${h}|\\b${h}[^.;\\n]{0,12}cabel`).test(rd)));
@@ -564,6 +564,8 @@ export function hqBibleIssues(bible: string, reading: string, o: { people?: bool
   const kids = [...new Set([...rd.matchAll(/\b(menin[oa]s?|garot[oa]s?|crian[çc]as?|beb[êe]s?)\b/g)].map((m) => m[1]!))];
   const ages = people.map((m) => Number(/\b(\d{1,2})\s*(?:anos|years)/i.exec(m[2]!)?.[1] ?? NaN)).filter((n) => Number.isFinite(n));
   if (kids.length && ages.length && Math.min(...ages) >= 16) out.push(`idade: os quadros mostram ${kids.join(', ')} — quem é criança na leitura tem idade de criança (até 14 anos); só adultos que a leitura chama de homem/mulher/mãe/pai são adultos`);
+  /* ao contrário: tudo virou criança, até quem o roteiro chama de mãe/pai (o filho diz "Mãe..." a quem falou antes) */
+  if (o.script && /\b(m[ãa]e|pai|mom|dad)\b/i.test(o.script) && ages.length && Math.max(...ages) <= 15) out.push('idade: o roteiro tem mãe/pai — quem é a mãe/pai (quem fala com o protagonista como mãe/pai, ou quem ele chama de "Mãe"/"Pai") é ADULTO (30–45 anos), mesmo que a leitura não diga a idade');
   if (o.people !== false && /personagens?\s*:/i.test(reading) && !people.length) out.push('faltou a seção "## Personagens fixos" com CADA personagem dos quadros (idade, rosto, cabelo, roupa) — não apague nenhuma seção');
   const sets = /##\s*Cen[áa]rios?[^\n]*\n([\s\S]*?)(?=\n##\s|$)/i.exec(bible)?.[1] ?? '';
   for (const m of sets.matchAll(/^\s*-\s*\*\*([^*]+)\*\*/gm)) {
@@ -911,10 +913,10 @@ const harnessExec = (o: ExecutorOptions): Executor => async (c) => {
     const scriptTxt = (() => { try { return fs.readFileSync(path.join(c.projectDir, 'script.md'), 'utf8'); } catch { return ''; } })();
     for (let fix = 1; fix <= 2; fix++) {
       const cur = fs.readFileSync(file, 'utf8');
-      const issues = c.step.kind === 'asset_design' ? hqBibleIssues(cur, hqText, { people: path.basename(file) === 'assets.md' }) : hqPlanIssues(cur, scriptTxt, c.project.targetDurationSec || 40);
+      const issues = c.step.kind === 'asset_design' ? hqBibleIssues(cur, hqText, { people: path.basename(file) === 'assets.md', script: scriptTxt }) : hqPlanIssues(cur, scriptTxt, c.project.targetDurationSec || 40);
       if (!issues.length) break;
       c.log(`⚠ ${c.step.kind === 'asset_design' ? 'bíblia' : 'plano de cenas'} fora da HQ: ${issues.join(' · ')} — pedindo a correção (${fix}/2)`);
-      const ask = `O arquivo ${path.basename(file)} abaixo NÃO está fiel à HQ. Problemas que o app encontrou:\n- ${issues.join('\n- ')}\n\nReescreva o arquivo INTEIRO corrigindo TODOS esses pontos, com base SÓ na LEITURA das páginas${c.step.kind === 'scene_plan' ? ' e no ROTEIRO' : ''} abaixo; mantenha o formato.${schema ? ' Responda SOMENTE com o conteúdo do arquivo.' : ` Grave o arquivo ${path.relative(cwd, file).split(path.sep).join('/')}.`}\n\nLEITURA:\n${hqText.replace(/^<!--.*?-->\n/, String()).slice(0, 20000)}${c.step.kind === 'scene_plan' && scriptTxt ? `\n\nROTEIRO:\n${scriptTxt.slice(0, 8000)}` : ''}\n\nARQUIVO ATUAL:\n${cur.slice(0, 30000)}`;
+      const ask = `O arquivo ${path.basename(file)} abaixo NÃO está fiel à HQ. Problemas que o app encontrou:\n- ${issues.join('\n- ')}\n\nReescreva o arquivo INTEIRO corrigindo TODOS esses pontos, com base SÓ na LEITURA das páginas e no ROTEIRO abaixo; mantenha o formato.${schema ? ' Responda SOMENTE com o conteúdo do arquivo.' : ` Grave o arquivo ${path.relative(cwd, file).split(path.sep).join('/')}.`}\n\nLEITURA:\n${hqText.replace(/^<!--.*?-->\n/, String()).slice(0, 20000)}${scriptTxt ? `\n\nROTEIRO:\n${scriptTxt.slice(0, 8000)}` : ''}\n\nARQUIVO ATUAL:\n${cur.slice(0, 30000)}`;
       const t2 = Date.now();
       const r2 = await runHarness(cfg, { cwd, prompt: ask, model, effort, signal: c.signal, onLine: c.log, timeoutSec: stepTimeoutSec(c.step, c.project.targetDurationSec) + 30, env, schema,
         tools: schema ? undefined : { roots: [c.projectDir], allowShell: false } });

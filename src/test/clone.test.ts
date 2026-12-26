@@ -414,6 +414,8 @@ main().catch((e) => { console.error(e); process.exit(1); });
   const bib = "## Personagens fixos\n- **TOKI**: 25 anos, cabelo preto curto\n- **YAMI**: 28 anos, cabelo preto\n";
   if (!hqBibleIssues(bib, "PERSONAGENS: menino (cabelo preto curto)\nPERSONAGENS: menina").some((x) => /idade/.test(x))) throw new Error("hqBibleIssues idade");
   if (hqBibleIssues(bib.replace("25 anos", "12 anos"), "PERSONAGENS: menino (cabelo preto curto)").some((x) => /idade/.test(x))) throw new Error("hqBibleIssues idade ok");
+  const kidsAll = "## Personagens fixos\n- **TOKI**: 12 anos, cabelo preto\n- **SAKURA**: 10 anos, cabelo preto\n";
+  if (!hqBibleIssues(kidsAll, "PERSONAGENS: menino", { script: "TOKI: Mãe... Você tinha razão." }).some((x) => /mãe\/pai/.test(x))) throw new Error("hqBibleIssues mãe adulta");
   if (bibleSection("## Objetos fixos\n- **Nenhum objeto**: nada citado\n- **Chave**: chave prateada", /Objetos/).map((x) => x.name).join() !== "Chave") throw new Error("bibleSection nenhum"); }
 
 { /* revisão local: descrição de cada quadro entra como texto */
