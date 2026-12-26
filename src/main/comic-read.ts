@@ -99,6 +99,8 @@ export function pagePrompt(page: number, language: string, prev?: string): strin
   return stripPrompt(page, 1, 1, language, prev)
     .replace(/Esta imagem é a faixa 1 de 1 da PÁGINA (\d+)[^\n]*/, 'Esta imagem é a PÁGINA $1 inteira (leia na ordem do quadrinho).')
     .replace('Liste SÓ os painéis que aparecem nesta faixa', 'Liste TODOS os painéis da página')
+    /* o Claude leu a edição brasileira (espelhada, esquerda→direita) como mangá japonês: "Isso mesmo… Você tinha razão… Mãe…" */
+    .replace('QUEM FALA:', 'ORDEM: descubra o sentido de leitura pela LÍNGUA e pelo texto — edição traduzida/ocidental lê da ESQUERDA para a direita (painéis e balões); só o original japonês lê da direita para a esquerda. Confira: frase que começa com "..." continua a anterior, e a conversa tem que fazer sentido na ordem listada.\nQUEM FALA:')
     .replace('balão cortado na borda da faixa: transcreva só se der para ler inteiro; ', '');
 }
 

@@ -313,7 +313,7 @@ main().catch((e) => { console.error(e); process.exit(1); });
   {
     const { pagePrompt } = require("../main/comic-read") as typeof import("../main/comic-read");
     const pp = pagePrompt(1, "português");
-    if (!/PÁGINA 1 inteira/.test(pp) || !/TODOS os painéis/.test(pp) || /faixa 1 de 1/.test(pp) || !/rabicho/.test(pp)) throw new Error("pagePrompt: " + pp.slice(0, 200));
+    if (!/PÁGINA 1 inteira/.test(pp) || !/TODOS os painéis/.test(pp) || /faixa 1 de 1/.test(pp) || !/rabicho/.test(pp) || !/ESQUERDA para a direita/.test(pp)) throw new Error("pagePrompt: " + pp.slice(0, 200));
   }
   {
     const { voiceGenderIssues } = require("../main/executors") as typeof import("../main/executors");
