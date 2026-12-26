@@ -573,10 +573,22 @@ export function dropBibleItems(s: Settings, p: Project): number {
   return before - ((p.attachments?.length ?? 0) + (p.characters?.length ?? 0));
 }
 
+/** Máximo de itens da biblioteca ligados a um projeto. */
+export const MAX_PROJECT_ITEMS = 40;
+/** Ordem estável: personagens, depois cenários, depois objetos (função pura). */
+export function byEntityPriority<T extends Pick<LibraryCharacter, 'entity'>>(items: T[]): T[] {
+  const rank = (x: T) => { const e = x.entity ?? 'character'; return e === 'character' ? 0 : e === 'location' ? 1 : 2; };
+  return items.map((x, i) => [x, i] as const).sort((a, b) => rank(a[0]) - rank(b[0]) || a[1] - b[1]).map(([x]) => x);
+}
 export function applyCharacters(s: Settings, p: Project, projectDir: string, ids: string[], variants: Record<string, string> = {}): { warnings: string[] } {
   const warnings: string[] = [];
   const chars: LibraryCharacter[] = [];
-  for (const id of [...new Set(ids)].slice(0, 24)) { try { chars.push(getCharacter(s, id)); } catch { warnings.push(`item da biblioteca não encontrado: ${id}`); } }
+  /* personagens antes de cenários/objetos e teto de MAX_PROJECT_ITEMS: com o teto antigo de 24 na ordem de chegada, a parte 2
+     (13 personagens + 3 cenários + 8 objetos da parte 1) cortava os personagens NOVOS (Marcão, Sérgio, Otávio) — sem retrato, o Guru inventava outro rosto */
+  const all: LibraryCharacter[] = [];
+  for (const id of [...new Set(ids)]) { try { all.push(getCharacter(s, id)); } catch { warnings.push(`item da biblioteca não encontrado: ${id}`); } }
+  chars.push(...byEntityPriority(all).slice(0, MAX_PROJECT_ITEMS));
+  if (all.length > MAX_PROJECT_ITEMS) warnings.push(`${all.length - MAX_PROJECT_ITEMS} item(ns) da biblioteca ficaram de fora (máximo ${MAX_PROJECT_ITEMS})`);
   if (!chars.length) return { warnings };
   const atts: Attachment[] = [...(p.attachments ?? [])];
   const cast: CastMember[] = [...(p.cast ?? [])];
