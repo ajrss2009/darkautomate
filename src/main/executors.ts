@@ -549,6 +549,29 @@ const OLD_ERA = /pr[ée]-hist[óo]ri|idade da pedra|medieval|idade m[ée]dia|ant
 const MODERN_CUES = /uniforme escolar|pr[ée]dios?|carro|celular|telefone|televis|computador|[ôo]nibus|mochila|jornal|not[ií]cia/i;
 const lc = (t: string) => t.toLowerCase();
 /** Bíblia (assets.md) contra a leitura da HQ: cor de cabelo, lugares e época que os quadros não mostram. Função pura. */
+/** Voz da seção "Vozes" contra o que a própria bíblia diz da pessoa ("X é um garoto", "X, a mãe"). Função pura. */
+export function voiceGenderIssues(bible: string): string[] {
+  const at = bible.search(/^#+\s*Vozes/im);
+  if (at < 0) return [];
+  const rest = bible.slice(at).split('\n').slice(1);
+  const end = rest.findIndex((l) => /^#+\s/.test(l));
+  const out: string[] = [];
+  const MALE = /(?<!\p{L})(garoto|menino|rapaz|homem|pai|filho|irmão|avô|protagonista masculino|ele)(?!\p{L})/iu;
+  const FEMALE = /(?<!\p{L})(garota|menina|moça|mulher|mãe|filha|irmã|avó|ela)(?!\p{L})/iu;
+  for (const l of end < 0 ? rest : rest.slice(0, end)) {
+    const m = /^\s*[-*]\s*\*\*([^*]+)\*\*\s*[:—–-]\s*(.+)$/.exec(l);
+    if (!m) continue;
+    const name = m[1]!.trim().replace(/:$/, ''), voice = m[2]!.toLowerCase();
+    const vg = /\bfeminin|\bfemale/.test(voice) ? 'f' : /\bmasculin|\bmale/.test(voice) ? 'm' : '?';
+    if (vg === '?') continue;
+    const esc = name.replace(/[.*+?^${}()|[\]\\]/g, '\\export function hqBibleIssues(');
+    /* o que a bíblia diz da pessoa: "NOME é (o/um) …", "NOME, a/o …", "NOME (…)" — fora da seção de vozes */
+    const about = [...bible.matchAll(new RegExp(`(?<!\\p{L})${esc}(?!\\p{L})\\**\\s*(?:é|era|,|\\()\\s*(?:o|a|um|uma|sua|seu)?\\s*([^.;\\n]{0,40})`, 'giu'))].map((x) => x[1]!).join(' | ');
+    const g = MALE.test(about) && !FEMALE.test(about) ? 'm' : FEMALE.test(about) && !MALE.test(about) ? 'f' : '?';
+    if (g !== '?' && g !== vg) out.push(`voz de ${name}: está "${vg === 'f' ? 'feminina' : 'masculina'}", mas a bíblia diz que ${name} é ${(g === 'm' ? MALE : FEMALE).exec(about)![1]} — a voz tem o gênero da pessoa (${g === 'm' ? 'masculina' : 'feminina'}), não do nome`);
+  }
+  return out;
+}
 export function hqBibleIssues(bible: string, reading: string, o: { people?: boolean; script?: string } = {}): string[] {
   const out: string[] = [];
   const rd = lc(reading);
@@ -573,6 +596,8 @@ export function hqBibleIssues(bible: string, reading: string, o: { people?: bool
     const bad = PLACES.filter((p) => new RegExp(`\\b${p}`).test(name) && !new RegExp(`\\b${p}`).test(rd));
     if (bad.length) out.push(`cenário "${m[1]!.trim()}" não aparece nos quadros (${bad.join(', ')})`);
   }
+  /* mangá: o 4B chamou o menino de "Sakura" e o 8B, pelo nome, deu voz "feminina, 12 anos" ao garoto da HQ */
+  out.push(...voiceGenderIssues(bible));
   const era = /##\s*[ÉE]poca[^\n]*\n([^\n]+(?:\n(?!##)[^\n]+)*)/i.exec(bible)?.[1] ?? '';
   if (OLD_ERA.test(era) && MODERN_CUES.test(rd)) out.push(`época "${era.trim().slice(0, 60)}" contradiz os quadros (${MODERN_CUES.exec(rd)![0]}) — é atual`);
   return out;

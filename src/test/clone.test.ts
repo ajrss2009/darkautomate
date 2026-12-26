@@ -310,6 +310,13 @@ main().catch((e) => { console.error(e); process.exit(1); });
 
 { /* HQ: bíblia e plano conferidos contra a leitura (mangá de 25/12) */
   const { hqBibleIssues, hqPlanIssues } = require("../main/executors") as typeof import("../main/executors");
+  {
+    const { voiceGenderIssues } = require("../main/executors") as typeof import("../main/executors");
+    const b = "## Vozes\n- **Sakura**: feminina, 12 anos, voz suave.\n- **Yami**: feminina, 40 anos, calma.\n\n## Relações e arcos\nSakura é o protagonista, um garoto de 12 anos. Yami é sua mãe, que aparece em lembrança.";
+    const vi = voiceGenderIssues(b);
+    if (vi.length !== 1 || !/Sakura/.test(vi[0]!) || !/garoto/.test(vi[0]!)) throw new Error("voiceGenderIssues: " + JSON.stringify(vi));
+    if (voiceGenderIssues(b.replace("Sakura**: feminina", "Sakura**: masculina")).length) throw new Error("voiceGenderIssues: voz certa acusada");
+  }
   const reading = "PERSONAGENS: Menino (cabelo preto curto, uniforme escolar). AÇÃO: parado em uma rua com prédios ao fundo. PERSONAGENS: Menina (cabelo preto curto).";
   const bible = "## Época\nPré-história/Idade da Pedra\n\n## Personagens fixos\n- **MÁRCIO**: 15 anos, cabelo preto curto\n- **MARTINHO**: 20 anos, cabelo ruivo curto\n\n## Cenários\n- **Praia ao pôr do sol**: x\n- **Rua com prédios**: y\n";
   const iss = hqBibleIssues(bible, reading);

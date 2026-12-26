@@ -16,7 +16,7 @@ import { AUTO_ORDER, abortMessage, isHttpHarness, resolveHarness, resolveHarness
 import { duration as probeDuration } from './ffmpeg';
 import { analyzeBeats, cutsOnBeat, snapToBeats } from './beat-grid';
 import { musicAttachment } from './attachments';
-import { autoCast, splitSpeakerTag } from './cast';
+import { autoCast, splitSpeakerTag, voiceSheet } from './cast';
 import { syncBibleToLibrary } from './characters';
 import { REMIX_CLIP_MAX, STORY_CLIP_MIN, isStoryTagged, storyClipMax } from './prompts';
 import { CODE_SCENE_MIN_SEC, fitSceneKinds, isCastStory, isLongCodeVideo, isLyricVideo, isMusicClip, mergeShortCodeScenes, routeSceneKinds, splitLongScenes } from './prompts';
@@ -844,13 +844,19 @@ export async function runRoute(opts: RunOptions): Promise<{ ok: boolean; error?:
       if (list.map((s) => (s as { id?: string }).id ?? '').join(',') !== before) emit({ t: 'log', line: 'quadrinho: cenas reordenadas pela página de origem (as extras sem fala ficam junto da sua página, não no fim)' });
     }
     const prevScenes = new Map(project.scenes.map((x) => [x.id, x]));
+    const bibleVoices = voiceSheet(projectDir);
     project.scenes = list.map((s, i) => {
       /* diálogo: "NOME: fala" numa linha só vira "speaker" + fala (o nome não é falado) */
       const raw = s.narration ?? '';
       const single = !/[\r\n]/.test(raw.trim()) ? splitSpeakerTag(raw) : undefined;
       const declared = typeof s.speaker === 'string' && s.speaker.trim() ? s.speaker.trim() : undefined;
       /* MiniMax H3 ref2v: planos escritos pelo harness; sem "narration", as falas dos planos viram a narração da cena */
-      const shots = normalizeShots((s as { shots?: unknown }).shots);
+      /* a voz de cada fala vem da bíblia ("## Vozes") quando ela tem a pessoa: o plano do 4B inventava "female, 22 years"
+         para o menino de 12 anos que a bíblia descrevia — o H3 falava com voz de moça */
+      const shots = normalizeShots((s as { shots?: unknown }).shots)?.map((x) => {
+        const v = x.speaker && bibleVoices.find((b) => b.name.trim().toUpperCase() === x.speaker!.trim().toUpperCase())?.voice;
+        return v ? { ...x, voice: v } : x;
+      });
       const shotLines = (shots ?? []).filter((x) => x.line && x.speaker);
       const speaker = declared ?? single?.speaker ?? shotLines[0]?.speaker;
       const narration0 = single?.speaker && (!declared || declared.toLowerCase() === single.speaker.toLowerCase()) ? single.text : raw;
