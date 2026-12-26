@@ -1,3 +1,4 @@
+import { wordsEnd } from "../main/timeline";
 import { scriptCards, scriptCardPlan } from "../main/executors";
 import { sheetWear } from "../main/story-refs";
 import { createProject as cpG, defaultSettings as dsG } from "../main/settings";
@@ -148,6 +149,11 @@ async function main() {
     const plan = scriptCardPlan(cs, [{ id: 's10', start: 30, seconds: 6 }, { id: 's15', start: 46, seconds: 4 }, { id: 's17', start: 54, seconds: 4 }]);
     assert.equal(plan.get('s10')!.name, 'DAVI ROCHA'); assert.equal(plan.get('s15')!.role, 'sala de escuta'); assert.equal(plan.get('s17')!.name, 'HELENA');
     assert.equal(scriptCards('sem cartelas').length, 0); }
+  /* fim da fala pelas palavras transcritas (o teto do remix não corta palavra) */
+  { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'we-')); fs.mkdirSync(path.join(d, 'audio'));
+    assert.equal(wordsEnd(d), 0);
+    fs.writeFileSync(path.join(d, 'audio', 'words.json'), JSON.stringify({ words: [{ w: 'Quem', start: 3.78, end: 3.86 }, { w: 'falando?', start: 3.98, end: 4.2 }] }));
+    assert.equal(wordsEnd(d), 4.2); fs.rmSync(d, { recursive: true, force: true }); }
   console.log('channel clone (DNA, métricas, armazenamento portátil) tests: OK');
 }
 /* Guru Motion Control: trechos de 10 s cobrindo o vídeo, a última janela encostada no fim (sem repetir o que já saiu) */

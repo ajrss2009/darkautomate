@@ -67,6 +67,14 @@ export function narrationAudio(sceneDir: string): string | undefined {
 const round = (n: number) => Math.round(n * 1000) / 1000;
 
 /** Fim (s) da última palavra falada na cena (audio/words.json); 0 sem palavras. */
+/** Fim da última palavra transcrita (words.json), 0 sem transcrição. */
+export function wordsEnd(sceneDir: string): number {
+  try {
+    const j = JSON.parse(fs.readFileSync(path.join(sceneDir, 'audio', 'words.json'), 'utf8')) as { words?: Array<{ end?: number }> } | Array<{ end?: number }>;
+    return (Array.isArray(j) ? j : j.words ?? []).reduce((m, w) => Math.max(m, Number(w.end) || 0), 0);
+  } catch { return 0; }
+}
+
 export function speechEnd(sceneDir: string): number {
   let words = 0;
   try {
@@ -165,6 +173,10 @@ export async function sceneTiming(ffprobe: string, scene: Scene, sceneDir: strin
     /* remix: teto da cena (o plano já tem a fala estimada + 0,3 s) — o som de fundo do clipe Guru/H3 parecia fala e a cena
        ia até o fim do clipe de 6–10 s (parte 1 com 293 s para um original de 166 s) */
     if (Number(scene.speechMax) > 0 && sec > Number(scene.speechMax)) sec = Number(scene.speechMax);
+    /* ...mas PALAVRA transcrita (words.json do Whisper) é fala de verdade, não ruído: o teto não corta a fala (drama 1 min:
+       "Quem tá falando?" às 3,78–4,20 s num plano de 3,43 s sumia; "Atende, Helena" saía decepada no fim) */
+    const wEnd = wordsEnd(sceneDir);
+    if ((scene.keepSpeech ?? true) && wEnd > 0 && wEnd + SPEECH_TAIL > sec + 0.05) sec = Math.min(audioSeconds > 0 ? Math.max(audioSeconds, sec) : wEnd + SPEECH_TAIL, wEnd + SPEECH_TAIL);
     return timing(sec, 'manual');
   }
   /* áudio extraído do próprio clipe H3: a cena dura o clipe inteiro (sem a folga de 0,15 s) */
