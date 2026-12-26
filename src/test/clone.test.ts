@@ -313,7 +313,15 @@ main().catch((e) => { console.error(e); process.exit(1); });
   {
     const { pagePrompt } = require("../main/comic-read") as typeof import("../main/comic-read");
     const pp = pagePrompt(1, "português");
-    if (!/PÁGINA 1 inteira/.test(pp) || !/TODOS os painéis/.test(pp) || /faixa 1 de 1/.test(pp) || !/rabicho/.test(pp) || !/ESQUERDA para a direita/.test(pp)) throw new Error("pagePrompt: " + pp.slice(0, 200));
+    if (!/PÁGINA 1 inteira/.test(pp) || !/TODOS os painéis/.test(pp) || /faixa 1 de 1/.test(pp) || !/rabicho/.test(pp) || !/DIREITA para a esquerda/.test(pp)) throw new Error("pagePrompt: " + pp.slice(0, 200));
+  }
+  {
+    const { speakerIssues, scriptLines } = require("../main/executors") as typeof import("../main/executors");
+    const rd = 'PAINEL: 1\nFALAS:\n- fora do quadro (voz de aparelho, TV ou rádio) — "A motivação para os crimes aparenta ser ganho monetário..."\n- garoto — "..."\nPAINEL: 2\nFALAS:\n- garoto (pensamento) — "Devem haver outros..."\n- garoto (pensamento) — "Pessoas como eu, que necessitam de uma mão amiga."\nPAINEL: 3\nFALAS:\n- mãe (lembrança) — "Por isso você precisa fazer boas ações."\nPAINEL: 4\nFALAS:\n- garoto — "Isso mesmo."\n- garoto — "Você tinha razão."\n- garoto — "Mãe..."';
+    const sc = 'TAKAHIRO: "A motivação para os crimes aparenta ser ganho monetário..."\nTAKAHIRO: "Devem haver outros..."\nTAKAHIRO: "Pessoas como eu, que necessitam de uma mão amiga."\nSÓFIA: "Por isso você precisa fazer boas ações."\nTAKAHIRO: "Isso mesmo."\nSÓFIA: "Você tinha razão."';
+    const si = speakerIssues(scriptLines(sc), rd);
+    if (si.length !== 2 || !/aparelho/.test(si[0]!) || !/TAKAHIRO/.test(si[0]!) || !/razão/.test(si[1]!) || !/não de SÓFIA/.test(si[1]!)) throw new Error("speakerIssues: " + JSON.stringify(si));
+    if (speakerIssues(scriptLines(sc.replace('TAKAHIRO: "A motivação', 'TV: "A motivação').replace('SÓFIA: "Você', 'TAKAHIRO: "Você')), rd).length) throw new Error("speakerIssues: roteiro certo acusado");
   }
   {
     const { voiceGenderIssues } = require("../main/executors") as typeof import("../main/executors");

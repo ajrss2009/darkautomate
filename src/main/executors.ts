@@ -602,8 +602,41 @@ export function hqBibleIssues(bible: string, reading: string, o: { people?: bool
   if (OLD_ERA.test(era) && MODERN_CUES.test(rd)) out.push(`época "${era.trim().slice(0, 60)}" contradiz os quadros (${MODERN_CUES.exec(rd)![0]}) — é atual`);
   return out;
 }
+/** Quem fala no roteiro/plano contra a LEITURA: cada rótulo da leitura ("garoto", "mãe") vira um nome (o mais usado); fala
+ *  dada a outro nome, ou voz de aparelho (TV/rádio) dada a alguém do elenco, é erro. O 4B deu a notícia da TV ao menino e
+ *  "Você tinha razão" à mãe, com a leitura certa na mão. Função pura. */
+/** linhas "NOME: fala" do roteiro (aspas tiradas). Função pura. */
+export function scriptLines(md: string): Array<{ who: string; text: string }> {
+  return md.split(/\r?\n/).map((l) => /^\s*\**([A-ZÀ-Ú][\wÀ-ú .'()-]{0,30}?)\**\s*:\s*\**\s*"?(.+?)"?\s*$/.exec(l)).filter((m): m is RegExpExecArray => !!m).map((m) => ({ who: m[1]!.replace(/\(.*?\)/g, '').trim(), text: m[2]!.trim() }));
+}
+export function speakerIssues(lines: Array<{ who: string; text: string }>, reading: string): string[] {
+  const words = (t: string) => lc(t).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z ]+/g, ' ').split(/\s+/).filter((w) => w.length > 2);
+  const rd: Array<{ label: string; device: boolean; w: string[]; text: string }> = [];
+  for (const m of reading.matchAll(/(?:^|[\n;/]|FALAS:)\s*-?\s*([^\n"—–;/]{2,60}?)\s*[—–]\s*"([^"]{3,300})"/g)) {
+    const raw = lc(m[1]!).replace(/^falas:\s*/, '');
+    const device = /aparelho|\btv\b|televis|r[áa]dio|telefone|locutor|notici/.test(raw);
+    const label = raw.replace(/\(.*?\)/g, '').trim();
+    const w = words(m[2]!);
+    if (w.length && !/^nenhum/.test(label)) rd.push({ label, device, w, text: m[2]!.trim() });
+  }
+  if (!rd.length) return [];
+  const match = (t: string) => { const w = new Set(words(t)); let best: typeof rd[number] | undefined, sc = 0;
+    for (const r of rd) { const s = r.w.filter((x) => w.has(x)).length / r.w.length; if (s > sc) { sc = s; best = r; } } return sc >= 0.6 ? best : undefined; };
+  const pairs = lines.map((l) => ({ ...l, r: match(l.text) })).filter((p) => p.r && p.who.trim());
+  const votes = new Map<string, Map<string, number>>();
+  for (const p of pairs) if (!p.r!.device && !/fora do quadro/.test(p.r!.label)) { const v = votes.get(p.r!.label) ?? new Map(); v.set(p.who.toUpperCase(), (v.get(p.who.toUpperCase()) ?? 0) + 1); votes.set(p.r!.label, v); }
+  const name = new Map([...votes].map(([k, v]) => [k, [...v].sort((a, b) => b[1] - a[1])[0]![0]] as const));
+  const cast = new Set(name.values());
+  const out: string[] = [];
+  for (const p of pairs) {
+    const who = p.who.toUpperCase(), r = p.r!;
+    if (r.device && cast.has(who)) out.push(`"${r.text.slice(0, 50)}" é voz de aparelho (TV/rádio) fora do quadro, não de ${who} — quem fala é um LOCUTOR fora do quadro (offscreen)`);
+    else if (!r.device && name.has(r.label) && name.get(r.label) !== who) out.push(`"${r.text.slice(0, 50)}" é fala de ${r.label} (= ${name.get(r.label)}) na leitura, não de ${who}`);
+  }
+  return [...new Set(out)].slice(0, 6);
+}
 /** Plano de cenas contra o roteiro: falas cobertas, planos vazios e número de cenas para a duração. Função pura. */
-export function hqPlanIssues(plan: string, script: string, targetSec: number): string[] {
+export function hqPlanIssues(plan: string, script: string, targetSec: number, reading = ''): string[] {
   let arr: Array<{ id?: string; narration?: string; shots?: Array<{ line?: string; action?: string; speaker?: string }> }> = [];
   try { const j = JSON.parse(plan) as unknown; arr = (Array.isArray(j) ? j : ((j as { scenes?: unknown[] }).scenes ?? [])) as typeof arr; } catch { return []; }
   const out: string[] = [];
@@ -628,6 +661,7 @@ export function hqPlanIssues(plan: string, script: string, targetSec: number): s
   const FRAMING = /^(m[ée]dio|close|close-up|plano|geral|detalhe|aberto|americano|pov|insert|corte|transi[çc][ãa]o|cena|p\d+|painel|quadro|nota|obs)\b/i;
   const lines = script.split(/\r?\n/).map((l) => /^\s*\**([A-ZÀ-Ú][\wÀ-ú .'-]{0,30})\**\s*:\s*(.+)$/.exec(l)).filter(Boolean).map((m) => ({ who: m![1]!.trim(), text: m![2]!.trim() })).filter((l) => !FRAMING.test(l.who));
   const missing = lines.filter((l) => { const w = norm(l.text); return w.length >= 2 && w.filter((x) => saidSet.has(x)).length / w.length < 0.5; });
+  if (reading) out.push(...speakerIssues(arr.flatMap((sc) => (sc.shots ?? []).map((x) => ({ who: String(x.speaker ?? ''), text: String(x.line ?? '') }))), reading));
   if (missing.length) out.push(`falas do roteiro que não estão no plano: ${missing.slice(0, 4).map((l) => `${l.who}: "${l.text.slice(0, 50)}"`).join('; ')}`);
   return out;
 }
@@ -943,14 +977,16 @@ const harnessExec = (o: ExecutorOptions): Executor => async (c) => {
   /* HQ FIEL: o Qwen3.5-4B leu certo o mangá (menino de uniforme escolar, rua com prédios) e mesmo assim a bíblia saiu na
      Idade da Pedra, com um homem ruivo e uma "praia ao pôr do sol"; o plano de cenas saiu com 1 cena para 40 s. O app confere
      contra a LEITURA e o ROTEIRO e pede a correção ao mesmo modelo (até 2×). */
-  if (hqText && (c.step.kind === 'asset_design' || c.step.kind === 'scene_plan')) {
+  if (hqText && (c.step.kind === 'asset_design' || c.step.kind === 'scene_plan' || c.step.kind === 'script')) {
     const scriptTxt = (() => { try { return fs.readFileSync(path.join(c.projectDir, 'script.md'), 'utf8'); } catch { return ''; } })();
     for (let fix = 1; fix <= 2; fix++) {
       const cur = fs.readFileSync(file, 'utf8');
-      const issues = c.step.kind === 'asset_design' ? hqBibleIssues(cur, hqText, { people: path.basename(file) === 'assets.md', script: scriptTxt }) : hqPlanIssues(cur, scriptTxt, c.project.targetDurationSec || 40);
+      const issues = c.step.kind === 'asset_design' ? hqBibleIssues(cur, hqText, { people: path.basename(file) === 'assets.md', script: scriptTxt })
+        : c.step.kind === 'script' ? speakerIssues(scriptLines(cur), hqText)
+        : hqPlanIssues(cur, scriptTxt, c.project.targetDurationSec || 40, hqText);
       if (!issues.length) break;
-      c.log(`⚠ ${c.step.kind === 'asset_design' ? 'bíblia' : 'plano de cenas'} fora da HQ: ${issues.join(' · ')} — pedindo a correção (${fix}/2)`);
-      const ask = `O arquivo ${path.basename(file)} abaixo NÃO está fiel à HQ. Problemas que o app encontrou:\n- ${issues.join('\n- ')}\n\nReescreva o arquivo INTEIRO corrigindo TODOS esses pontos, com base SÓ na LEITURA das páginas e no ROTEIRO abaixo; mantenha o formato.${schema ? ' Responda SOMENTE com o conteúdo do arquivo.' : ` Grave o arquivo ${path.relative(cwd, file).split(path.sep).join('/')}.`}\n\nLEITURA:\n${hqText.replace(/^<!--.*?-->\n/, String()).slice(0, 20000)}${scriptTxt ? `\n\nROTEIRO:\n${scriptTxt.slice(0, 8000)}` : ''}\n\nARQUIVO ATUAL:\n${cur.slice(0, 30000)}`;
+      c.log(`⚠ ${c.step.kind === 'asset_design' ? 'bíblia' : c.step.kind === 'script' ? 'roteiro' : 'plano de cenas'} fora da HQ: ${issues.join(' · ')} — pedindo a correção (${fix}/2)`);
+      const ask = `O arquivo ${path.basename(file)} abaixo NÃO está fiel à HQ. Problemas que o app encontrou:\n- ${issues.join('\n- ')}\n\nReescreva o arquivo INTEIRO corrigindo TODOS esses pontos, com base SÓ na LEITURA das páginas${c.step.kind === 'script' ? '' : ' e no ROTEIRO abaixo'}; mantenha o formato.${schema ? ' Responda SOMENTE com o conteúdo do arquivo.' : ` Grave o arquivo ${path.relative(cwd, file).split(path.sep).join('/')}.`}\n\nLEITURA:\n${hqText.replace(/^<!--.*?-->\n/, String()).slice(0, 20000)}${scriptTxt && c.step.kind !== 'script' ? `\n\nROTEIRO:\n${scriptTxt.slice(0, 8000)}` : ''}\n\nARQUIVO ATUAL:\n${cur.slice(0, 30000)}`;
       const t2 = Date.now();
       const r2 = await runHarness(cfg, { cwd, prompt: ask, model, effort, signal: c.signal, onLine: c.log, timeoutSec: stepTimeoutSec(c.step, c.project.targetDurationSec) + 30, env, schema,
         tools: schema ? undefined : { roots: [c.projectDir], allowShell: false } });
