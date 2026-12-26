@@ -1,6 +1,7 @@
 import { wordsEnd } from "../main/timeline";
 import { speechGainDb } from "../main/ffmpeg";
 import { byEntityPriority } from "../main/characters";
+import { openingShotNote } from "../main/executors";
 import { parseDirectorRoute, stepCatalog, directorPrompt, defaultScope } from "../main/canvas-director";
 import { refTrimPoint, NS_SKILLS as NSK_SERIE, NS_ROUTES as NSR_SERIE } from "../main/ns-builtin";
 import { scriptCards, scriptCardPlan, plannedStarts } from "../main/executors";
@@ -179,6 +180,11 @@ async function main() {
       assert.ok(r.errors.some((e: string) => /plano_de_cenas|edit/.test(e)), 'etapas sem executor no catálogo aparecem como erro');
       assert.equal(parseDirectorRoute('sem json', cur, cat).errors[0], 'o agente não devolveu um JSON válido');
       assert.match(directorPrompt(cur, cat, '8 beats', undefined), /#0 Wan2GP/); assert.equal(defaultScope('narration'), 'scene'); }
+    { /* 1º quadro do Guru: cena de 2 planos = só o plano de abertura (sem tela dividida) */
+      assert.equal(openingShotNote('Close of HELENA crying.', [{ action: 'x' }]), '');
+      const n = openingShotNote('High-angle insert of broken jar on the floor, cutting to wide shot of the dining table.', undefined);
+      assert.match(n, /ONLY the opening shot: High-angle insert of broken jar on the floor\./); assert.doesNotMatch(n, /dining table/); assert.match(n, /Not a split screen/);
+      assert.match(openingShotNote('a', [{ framing: 'MCU', action: 'Rafael glares' }, { action: 'suitcase falls' }]), /opening shot: MCU: Rafael glares\./); }
     assert.equal(speechGainDb(-29.8), 11.8); assert.equal(speechGainDb(-16.2), 0); assert.equal(speechGainDb(-40), 15); assert.equal(speechGainDb(undefined), 0);
     assert.deepEqual(plannedStarts([{ id: 'a', durationSec: 3 }, { id: 'b', durationSec: 2.5 }]).map((x) => x.start), [0, 3]); }
   /* fim da fala pelas palavras transcritas (o teto do remix não corta palavra) */

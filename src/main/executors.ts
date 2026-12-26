@@ -3481,13 +3481,32 @@ async function guruExec(c: ExecContext): Promise<ExecResult> {
     throw lastErr ?? new Error('Guru Studio: nenhum modelo gerou a cena');
   } finally { release(); }
 }
+/** Cena com 2+ planos ("insert do pote, cortando para o plano aberto"): o 1º quadro é SÓ o plano de abertura — sem isso o
+ *  gerador de imagem empilha os planos numa imagem dividida e o vídeo anima a tela dividida. Devolve '' com 1 plano só. Pura. */
+export function openingShotNote(visualIntent: string | undefined, shots: Array<{ framing?: string; action?: string }> | undefined): string {
+  const intent = String(visualIntent ?? '');
+  const multi = (shots?.length ?? 0) > 1 || /\b(cutting to|cuts? to|corta(?:ndo)? para|then cut)\b/i.test(intent);
+  if (!multi) return '';
+  const s0 = shots?.[0];
+  const first = s0 && (s0.framing || s0.action) ? [s0.framing, s0.action].filter(Boolean).join(': ')
+    : intent.split(/,?\s*\b(?:cutting to|cuts? to|corta(?:ndo)? para|then cut(?: to)?)\b/i)[0]!.trim();
+  return ` ONE single full-frame image of ONLY the opening shot: ${first.slice(0, 400)}. Not a split screen, not a collage, not stacked or side-by-side panels, no borders — the later shots are NOT in this image.`;
+}
 /** 1º quadro da cena feito no Google Flow com os retratos de quem aparece (para modelo de vídeo de poucas referências). Fica em
  *  scenes/<id>/storyboard/flow-inicio.png: nova tentativa da cena reaproveita. Usa a fila do Flow da conta. */
 async function guruFlowFrame(c: ExecContext, accId: string, port: number, scene: Scene): Promise<string> {
   const dir = path.join(c.sceneDir ?? path.join(c.projectDir, 'scenes', scene.id), 'storyboard');
   const dest = path.join(dir, 'flow-inicio.png');
-  if (fs.existsSync(dest)) { c.log('Guru Studio: 1º quadro do Flow já feito — reaproveitado'); return dest; }
   const refs = charactersInScene(c.projectDir, scene, 3).map((ch) => ({ name: ch.name, file: characterPhoto(c.project, c.projectDir, ch.name) ?? portraitFile(c.projectDir, ch.name) })).filter((x) => !!x.file && fs.existsSync(x.file));
+  const prompt = visualPrompt(c) + openingShotNote(scene.visualIntent, scene.shots) + ' Live-action photorealistic film still, natural light. Sem nenhuma letra, palavra, legenda ou marca d\'água na imagem (no text).';
+  /* reaproveita só se o pedido e os retratos são os mesmos (cena editada ou elenco trocado = quadro novo) */
+  const key = crypto.createHash('sha1').update(JSON.stringify([prompt, refs.map((r) => { try { return [r.file, fs.statSync(r.file!).size]; } catch { return [r.file]; } })])).digest('hex').slice(0, 16);
+  const keyFile = path.join(dir, 'flow-inicio.key');
+  if (fs.existsSync(dest)) {
+    if ((() => { try { return fs.readFileSync(keyFile, 'utf8').trim() === key; } catch { return false; } })()) { c.log('Guru Studio: 1º quadro do Flow já feito — reaproveitado'); return dest; }
+    c.log('Guru Studio: a cena ou o elenco mudou desde o 1º quadro — gerando outro');
+    try { fs.mkdirSync(path.join(dir, '_antigo'), { recursive: true }); fs.renameSync(dest, path.join(dir, '_antigo', `flow-inicio-${Date.now()}.png`)); } catch { fs.rmSync(dest, { force: true }); }
+  }
   if (!refs.length) throw new Error('a cena não tem retrato de personagem');
   const prev = flowLocks.get(accId) ?? Promise.resolve();
   let release!: () => void;
@@ -3497,11 +3516,11 @@ async function guruFlowFrame(c: ExecContext, accId: string, port: number, scene:
   try {
     fs.mkdirSync(dir, { recursive: true });
     c.log(`Guru Studio: gerando o 1º quadro no Google Flow com ${refs.length} retrato(s) (${refs.map((x) => x.name).join(', ')})…`);
-    const prompt = visualPrompt(c) + ' Live-action photorealistic film still, natural light. Sem nenhuma letra, palavra, legenda ou marca d\'água na imagem (no text).';
     const got = await flowGenerate({ port, flowUrl: c.settings.automations?.flowUrl?.trim() || DEFAULT_FLOW_URL, prompt, media: 'image', dest, timeoutSec: 900, refs,
       aspect: c.project.aspect, projectUrl: flowProjectOf(c.settings, accId, flowKeyOf(c.project)), onProject: (u) => setFlowProject(c.settings, accId, u, flowKeyOf(c.project)),
       signal: c.signal, log: c.log, debugDir: path.join(dir, 'flow-debug') });
     if (got !== dest) { await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-i', got, '-frames:v', '1', dest], c.signal); fs.rmSync(got, { force: true }); }
+    fs.writeFileSync(keyFile, key);
     return dest;
   } finally { release(); }
 }
