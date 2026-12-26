@@ -4517,7 +4517,7 @@ const builtinExec = (o: ExecutorOptions): Executor => async (c) => {
     const fromScript = wantCards ? scriptCards(scriptMd) : [];
     /* o roteiro pediu cartelas (nome · papel, lugares): valem elas, no instante pedido; senão, o nome de quem fala */
     const cards = !wantCards ? new Map<string, { name: string; role?: string }>()
-      : fromScript.length ? scriptCardPlan(fromScript, timeline.scenes.map((x) => ({ id: x.id, start: x.start, seconds: x.seconds })))
+      : fromScript.length ? scriptCardPlan(fromScript, plannedStarts(scenes))
         : nameCardPlan(c.project, scenes);
     if (cards.size) c.log(`nome na tela: ${[...cards.values()].map((x) => x.name).join(', ')}`);
     for (const s of scenes) {
@@ -6248,11 +6248,26 @@ export function scriptCards(md: string): Array<{ t: number; name: string; role?:
   return out;
 }
 
+/** Início PLANEJADO de cada cena (soma das durações do plano): os instantes do roteiro são do plano, não da montagem
+ *  (falas alongam cenas e a cartela do Davi caía na tela preta anterior). Função pura. */
+export function plannedStarts(scenes: Array<Pick<Scene, 'id' | 'durationSec'> & { visualIntent?: string; title?: string }>): Array<{ id: string; start: number; seconds: number; text: string }> {
+  let t = 0;
+  return scenes.map((x) => { const seconds = Number(x.durationSec) || 0; const r = { id: x.id, start: t, seconds, text: `${x.visualIntent ?? ''} ${x.title ?? ''}` }; t += seconds; return r; });
+}
+
 /** Cartelas do roteiro → cena que está no ar no instante pedido (uma por cena). Função pura. */
-export function scriptCardPlan(cards: Array<{ t: number; name: string; role?: string }>, scenes: Array<{ id: string; start: number; seconds: number }>): Map<string, { name: string; role?: string }> {
+export function scriptCardPlan(cards: Array<{ t: number; name: string; role?: string }>, scenes: Array<{ id: string; start: number; seconds: number; text?: string }>): Map<string, { name: string; role?: string }> {
   const out = new Map<string, { name: string; role?: string }>();
+  const norm = (x: string) => x.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase();
   for (const c of cards) {
-    const s = scenes.find((x) => c.t >= x.start - 0.05 && c.t < x.start + x.seconds) ?? scenes[scenes.length - 1];
+    const at = scenes.find((x) => c.t >= x.start - 0.05 && c.t < x.start + x.seconds);
+    /* o instante do roteiro é aproximado: vale a cena (até 3 s dali) em que o personagem/lugar aparece no visual —
+       "O ECO" caía no carro arremessado e "CENTRAL" no grito da criatura, uma cena antes */
+    const key = norm(c.name).split(/\s+/).slice(0, 2).join(' ');
+    const shows = (x: { text?: string }) => !!x.text && norm(x.text).includes(key);
+    const near = scenes.filter((x) => !out.has(x.id) && shows(x) && x.start - 3 <= c.t && x.start + x.seconds + 3 >= c.t)
+      .sort((p, q) => Math.abs(p.start + p.seconds / 2 - c.t) - Math.abs(q.start + q.seconds / 2 - c.t));
+    const s = (at && shows(at) && !out.has(at.id) ? at : near[0]) ?? at ?? scenes[scenes.length - 1];
     if (s && !out.has(s.id)) out.set(s.id, { name: c.name, ...(c.role ? { role: c.role } : {}) });
   }
   return out;

@@ -1,5 +1,5 @@
 import { wordsEnd } from "../main/timeline";
-import { scriptCards, scriptCardPlan } from "../main/executors";
+import { scriptCards, scriptCardPlan, plannedStarts } from "../main/executors";
 import { sheetWear } from "../main/story-refs";
 import { createProject as cpG, defaultSettings as dsG } from "../main/settings";
 import { BUILTIN_TOOL_VERSION, cacheKey } from '../main/engine';
@@ -148,7 +148,10 @@ async function main() {
     const cs = scriptCards(md); assert.equal(cs.length, 3); assert.deepEqual(cs[0], { t: 34.9, name: 'DAVI ROCHA', role: 'motorista' }); assert.equal(cs[2]!.role, undefined);
     const plan = scriptCardPlan(cs, [{ id: 's10', start: 30, seconds: 6 }, { id: 's15', start: 46, seconds: 4 }, { id: 's17', start: 54, seconds: 4 }]);
     assert.equal(plan.get('s10')!.name, 'DAVI ROCHA'); assert.equal(plan.get('s15')!.role, 'sala de escuta'); assert.equal(plan.get('s17')!.name, 'HELENA');
-    assert.equal(scriptCards('sem cartelas').length, 0); }
+    assert.equal(scriptCards('sem cartelas').length, 0);
+    { const p2 = scriptCardPlan([{ t: 42.8, name: 'O ECO' }, { t: 47.5, name: 'CENTRAL DE CONTENÇÃO' }], [{ id: 's13', start: 41.8, seconds: 2.5, text: 'burnt car hurled' }, { id: 's14', start: 44.3, seconds: 3.3, text: 'O ECO screams' }, { id: 's15', start: 47.6, seconds: 4.7, text: 'then the Central de Contenção' }]);
+      assert.equal(p2.get('s14')!.name, 'O ECO'); assert.equal(p2.get('s15')!.name, 'CENTRAL DE CONTENÇÃO'); }
+    assert.deepEqual(plannedStarts([{ id: 'a', durationSec: 3 }, { id: 'b', durationSec: 2.5 }]).map((x) => x.start), [0, 3]); }
   /* fim da fala pelas palavras transcritas (o teto do remix não corta palavra) */
   { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'we-')); fs.mkdirSync(path.join(d, 'audio'));
     assert.equal(wordsEnd(d), 0);
