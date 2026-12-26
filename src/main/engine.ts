@@ -854,8 +854,11 @@ export async function runRoute(opts: RunOptions): Promise<{ ok: boolean; error?:
       /* a voz de cada fala vem da bíblia ("## Vozes") quando ela tem a pessoa: o plano do 4B inventava "female, 22 years"
          para o menino de 12 anos que a bíblia descrevia — o H3 falava com voz de moça */
       const shots = normalizeShots((s as { shots?: unknown }).shots)?.map((x) => {
-        const v = x.speaker && bibleVoices.find((b) => b.name.trim().toUpperCase() === x.speaker!.trim().toUpperCase())?.voice;
-        return v ? { ...x, voice: v } : x;
+        /* "HARUTO (Pensamento)" / "AKIKO (Lembrança)": o H3 precisa do NOME puro (é o rótulo da foto); pensamento vira thought */
+        const par = x.speaker && /\(([^)]*)\)/.exec(x.speaker)?.[1];
+        const y = par ? { ...x, speaker: x.speaker!.replace(/\s*\(.*?\)\s*/g, ' ').trim(), ...(/pensa|thought|inner/i.test(par) ? { thought: true } : {}) } : x;
+        const v = y.speaker && bibleVoices.find((b) => b.name.trim().toUpperCase() === y.speaker!.trim().toUpperCase())?.voice;
+        return v ? { ...y, voice: v } : y;
       });
       const shotLines = (shots ?? []).filter((x) => x.line && x.speaker);
       const speaker = declared ?? single?.speaker ?? shotLines[0]?.speaker;

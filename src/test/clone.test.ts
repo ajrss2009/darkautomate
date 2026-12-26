@@ -321,6 +321,10 @@ main().catch((e) => { console.error(e); process.exit(1); });
     const sc = 'TAKAHIRO: "A motivação para os crimes aparenta ser ganho monetário..."\nTAKAHIRO: "Devem haver outros..."\nTAKAHIRO: "Pessoas como eu, que necessitam de uma mão amiga."\nSÓFIA: "Por isso você precisa fazer boas ações."\nTAKAHIRO: "Isso mesmo."\nSÓFIA: "Você tinha razão."';
     const si = speakerIssues(scriptLines(sc), rd);
     if (si.length !== 2 || !/aparelho/.test(si[0]!) || !/TAKAHIRO/.test(si[0]!) || !/razão/.test(si[1]!) || !/não de SÓFIA/.test(si[1]!)) throw new Error("speakerIssues: " + JSON.stringify(si));
+    const { looksLikeReading } = require("../main/executors") as typeof import("../main/executors");
+    if (!looksLikeReading(rd + "\nENQUADRAMENTO: close\nPERSONAGENS: garoto\nAÇÃO: olha") || looksLikeReading(sc)) throw new Error("looksLikeReading");
+    if (scriptLines('PERSONAGENS: garoto\nAÇÃO: olha\nHARUTO: "Oi."').length !== 1) throw new Error("scriptLines: leitura contada como fala");
+    if (speakerIssues([{ who: "HARUTO (Pensamento)", text: "Devem haver outros..." }, { who: "HARUTO", text: "Isso mesmo." }], rd).length) throw new Error("speakerIssues: (Pensamento) é o mesmo nome");
     if (speakerIssues(scriptLines(sc.replace('TAKAHIRO: "A motivação', 'TV: "A motivação').replace('SÓFIA: "Você', 'TAKAHIRO: "Você')), rd).length) throw new Error("speakerIssues: roteiro certo acusado");
   }
   {
