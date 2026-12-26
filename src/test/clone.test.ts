@@ -1,7 +1,7 @@
 import { wordsEnd } from "../main/timeline";
 import { speechGainDb } from "../main/ffmpeg";
 import { byEntityPriority } from "../main/characters";
-import { openingShotNote, hqMissingLines } from "../main/executors";
+import { openingShotNote, hqMissingLines, hqPlanIssues } from "../main/executors";
 import { parseDirectorRoute, stepCatalog, directorPrompt, defaultScope } from "../main/canvas-director";
 import { refTrimPoint, NS_SKILLS as NSK_SERIE, NS_ROUTES as NSR_SERIE } from "../main/ns-builtin";
 import { scriptCards, scriptCardPlan, plannedStarts } from "../main/executors";
@@ -189,6 +189,7 @@ async function main() {
       const rd = 'FALAS:\n- Fora do quadro — "POR ISSO VOCÊ PRECISA FAZER BOAS AÇÕES."\n- Garoto — "MÃE..."\n- Garoto — "VOCÊ TINHA RAZÃO."\n- Narração — "SE OS CÉUS ESCOLHERAM RESPONDER A MALDADE COM SILÊNCIO..."\n- Garoto — "AH."';
       assert.deepEqual(hqMissingLines('HIROSHI: Mãe... você tinha razão.\nYUMI: Por isso precisa fazer boas ações.', rd), ['SE OS CÉUS ESCOLHERAM RESPONDER A MALDADE COM SILÊNCIO...']);
       assert.equal(hqMissingLines('HIROSHI: Mãe, você tinha razão.', rd).length, 2); }
+    assert.ok(!hqPlanIssues(JSON.stringify([{ id: "s01", narration: "Oi mãe", shots: [{ speaker: "HIROSHI", line: "Oi mãe tudo bem", action: "x" }] }, { id: "s02", shots: [{ speaker: "HIROSHI", line: "Oi mãe tudo bem de novo", action: "y" }] }, { id: "s03", shots: [{ action: "z" }] }, { id: "s04", shots: [{ action: "w" }] }]), "**Formato:** 9:16 | **Duração alvo:** 40s\n**Gancho:** Nos 3 primeiros segundos\nHIROSHI: Oi mãe tudo bem", 40).some((x) => /Formato|Gancho/.test(x)), "cabeçalho do roteiro não é fala");
     assert.equal(speechGainDb(-29.8), 11.8); assert.equal(speechGainDb(-16.2), 0); assert.equal(speechGainDb(-40), 15); assert.equal(speechGainDb(undefined), 0);
     assert.deepEqual(plannedStarts([{ id: 'a', durationSec: 3 }, { id: 'b', durationSec: 2.5 }]).map((x) => x.start), [0, 3]); }
   /* fim da fala pelas palavras transcritas (o teto do remix não corta palavra) */

@@ -687,8 +687,8 @@ export function hqPlanIssues(plan: string, script: string, targetSec: number, re
   const said = norm(arr.map((sc) => [sc.narration ?? '', ...(sc.shots ?? []).map((x) => x.line ?? '')].join(' ')).join(' '));
   const saidSet = new Set(said);
   /* "MÉDIO: menino triste…" e "CLOSE: …" no roteiro são indicação de plano, não fala */
-  const FRAMING = /^(m[ée]dio|close|close-up|plano|geral|detalhe|aberto|americano|pov|insert|corte|transi[çc][ãa]o|cena|p\d+|painel|quadro|nota|obs|enquadramento|personagens|cen[áa]rio|a[çc][ãa]o|falas)\b/i;
-  const lines = script.split(/\r?\n/).map((l) => /^\s*\**([A-ZÀ-Ú][\wÀ-ú .'-]{0,30})\**\s*:\s*(.+)$/.exec(l)).filter(Boolean).map((m) => ({ who: m![1]!.trim(), text: m![2]!.trim() })).filter((l) => !FRAMING.test(l.who));
+  const FRAMING = /^(m[ée]dio|close|close-up|plano|geral|detalhe|aberto|americano|pov|insert|corte|transi[çc][ãa]o|cena|p\d+|painel|quadro|nota|obs|enquadramento|personagens|cen[áa]rio|a[çc][ãa]o|falas|formato|dura[çc][ãa]o|idioma|estilo|gancho|total|ritmo|t[íi]tulo|texto|chamada|cta|visual|tela)\b/i;
+  const lines = script.split(/\r?\n/).map((l) => /^\s*\**([A-ZÀ-Ú][\wÀ-ú .'-]{0,30})\**\s*:\s*(.+)$/.exec(l)).filter(Boolean).map((m) => ({ who: m![1]!.trim(), text: m![2]!.trim() })).filter((l) => !FRAMING.test(l.who) && !/^\*\*/.test(l.text));   // "**Formato:** 9:16": cabeçalho, não fala
   const missing = lines.filter((l) => { const w = norm(l.text); return w.length >= 2 && w.filter((x) => saidSet.has(x)).length / w.length < 0.5; });
   if (reading) out.push(...speakerIssues(arr.flatMap((sc) => (sc.shots ?? []).map((x) => ({ who: String(x.speaker ?? ''), text: String(x.line ?? '') }))), reading));
   if (missing.length) out.push(`falas do roteiro que não estão no plano: ${missing.slice(0, 4).map((l) => `${l.who}: "${l.text.slice(0, 50)}"`).join('; ')}`);
