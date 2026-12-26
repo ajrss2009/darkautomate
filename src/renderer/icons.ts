@@ -5,6 +5,7 @@ const ICONS: Record<string, Shape[]> = {
   projects: [['rect', { x: '3', y: '3', width: '7', height: '7', rx: '1.5' }], ['rect', { x: '14', y: '3', width: '7', height: '7', rx: '1.5' }], ['rect', { x: '3', y: '14', width: '7', height: '7', rx: '1.5' }], ['rect', { x: '14', y: '14', width: '7', height: '7', rx: '1.5' }]],
   /* vila, storyboard 3D, MCP, Telegram e roteiro (menu lateral) */
   vila: [['rect', { x: '3', y: '10', width: '7', height: '11' }], ['rect', { x: '14', y: '4', width: '7', height: '17' }], P('M5 10h3M5 14h3M16 8h3M16 12h3M16 16h3')],
+  canvas: [['rect', { x: '2', y: '4', width: '7', height: '6', rx: '1.5' }], ['rect', { x: '15', y: '14', width: '7', height: '6', rx: '1.5' }], ['rect', { x: '15', y: '3', width: '7', height: '5', rx: '1.5' }], P('M9 7h3a2 2 0 0 1 2 2v0M9 7c4 0 2 10 6 10M12 7h3')],
   storyboard3d: [['rect', { x: '3', y: '4', width: '18', height: '16', rx: '2' }], P('M3 9h18M8 4v5M16 4v5M7 14h4M13 14h4M7 17h10')],
   mcp: [P('M8 3h8v6h5v9a3 3 0 0 1-3 3H8a3 3 0 0 1-3-3V6a3 3 0 0 1 3-3z'), P('M12 12h5M12 16h5')],
   telegram: [P('M22 2 11 13'), P('M22 2 15 22 11 13 2 9 20 2z')],

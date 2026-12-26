@@ -3,6 +3,7 @@ import { normalizeShots } from './h3-ref2v';
 import { BUILTIN_AGENTS } from './agents-builtin';
 import { detectBins, probeBins, run } from './ffmpeg';
 import * as ff from './ffmpeg';
+import * as canvasDir from './canvas-director';
 import { NS_SKILLS, refTrimPoint } from './ns-builtin';
 import * as soundtrack from './soundtrack';
 import * as attachments from './attachments';
@@ -1661,7 +1662,9 @@ async function createProjectFull(input0: CreateInput): Promise<Project> {
   /* skill que corta a referência na duração do projeto (série cinematográfica): o remix segue a duração do ORIGINAL —
      um original de 2 min virava episódio de 2 min. Corta no corte de cena mais perto da duração pedida. */
   {
-    const sk = (settings.skills ?? []).find((x) => x.id === input.skillId) ?? NS_SKILLS.find((x) => x.id === input.skillId);
+    let sk: { trimRefToDuration?: boolean; durationSec?: number } | undefined;
+    try { sk = input.skillId ? lib.getSkill(settings, input.skillId) : undefined; } catch { /* skill sem cópia na biblioteca */ }
+    sk ??= NS_SKILLS.find((x) => x.id === input.skillId);
     const want = Number(input.targetDurationSec) || Number(sk?.durationSec) || 0;
     if (sk?.trimRefToDuration && input.refVideoFile && want > 0) {
       try {
@@ -3485,6 +3488,19 @@ function registerIpc() {
     cloneEng.setCloneEngine(settings, p, engine);
     ops.saveProjectFile(settings, p);
     return p;
+  });
+  /* ── CANVAS DE NÓS + AGENTE DIRETOR: rota do projeto como blocos; o agente propõe uma rota (não grava nem roda) ── */
+  h('canvas:catalog', () => canvasDir.stepCatalog(lib.listRoutes(settings)));
+  h('canvas:outputs', (id: string) => {
+    const p = ops.readProject(settings, id);
+    const dir = projectDirOf(settings, id);
+    const res: Record<string, { files: string[]; progress: string }> = {};
+    for (const st of p.route?.steps ?? []) res[st.id] = { files: canvasDir.stepOutputs(dir, st), progress: canvasDir.stepProgress(dir, st, p.scenes?.length ?? 0) };
+    return res;
+  });
+  h('canvas:director', async (id: string, text: string, draft?: Route) => {
+    const p = ops.readProject(settings, id);
+    return canvasDir.directorPlan(settings, lib.listRoutes(settings), p, draft, String(text ?? ''), projectDirOf(settings, id));
   });
   h('project:save-route', (id: string, route: Route) => {
     idle(id);

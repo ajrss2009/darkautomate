@@ -5,6 +5,7 @@ import { LANGUAGES, renderRoutesLib, renderSettings, renderSkills, openSkillFrom
 import { artIcon, bindingArt, effectiveByCategory, fallbackChips, openProjectExecutorsModal, openProvidersModal, renderProvidersPage, type ProvidersChoice } from './providers-ui';
 import { renderAutomations, type AutoCtx } from './automations-ui';
 import { renderTelegramPage, type TelegramCtx } from './telegram-page';
+import { renderCanvasPage, type CanvasCtx } from './canvas-page';
 import { renderPluginsPage, type PluginsCtx } from './plugins-page';
 import { designTemplateCards, openThumbStudio, thumbPreview } from './thumb-studio';
 import { promptComposer } from './prompt-composer';
@@ -5101,6 +5102,8 @@ async function render() {
   else if (tab === 'script') await renderScriptPage();
   else if (tab === 'vila') renderVilaPage();
   else if (tab === 'storyboard3d') renderStoryboard3DPage();
+  else if (tab === 'canvas') await renderCanvasPage({ forge: forge as unknown as CanvasCtx['forge'], toast, main, projectId: current?.id,
+    openProject: (id) => void guard(async () => { current = await forge.getProject(id); media = await forge.projectMedia(id); selected = []; go('editor'); }) });
   else if (tab === 'telegram') await renderTelegramPage({ forge: forge as unknown as TelegramCtx['forge'], toast, main });
   else if (tab === 'videos') await renderVideosPage({ forge: forge as unknown as VideosCtx['forge'], toast, main, guard, newProject: (idea, skillId, foldId) => { pendingIdea = idea; pendingSkill = skillId; pendingFold = foldId; go('new'); },
     skillFromVideo: (url, ai) => { go('skills'); setTimeout(() => void openSkillFromVideos(ctx, () => go('skills'), [url], ai), 300); },

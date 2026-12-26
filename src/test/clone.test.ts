@@ -1,6 +1,7 @@
 import { wordsEnd } from "../main/timeline";
 import { speechGainDb } from "../main/ffmpeg";
 import { byEntityPriority } from "../main/characters";
+import { parseDirectorRoute, stepCatalog, directorPrompt, defaultScope } from "../main/canvas-director";
 import { refTrimPoint, NS_SKILLS as NSK_SERIE, NS_ROUTES as NSR_SERIE } from "../main/ns-builtin";
 import { scriptCards, scriptCardPlan, plannedStarts } from "../main/executors";
 import { sheetWear } from "../main/story-refs";
@@ -164,6 +165,20 @@ async function main() {
       assert.ok(o && r && o.faceSheets && !o.trimRefToDuration && !/remix/.test(o.id) && /drama/.test(o.id)); assert.ok(!r.steps.some((st: any) => st.id === 'storyboard_frames')); }
     { const o: any = NSK_SERIE.find((x) => x.id === 'storyboard-serie-cinematografica'); const r: any = NSR_SERIE.find((x) => x.id === 'storyboard-serie-cinematografica');
       assert.ok(o && r && o.nameCards && !/quadrinho|comic|remix/.test(o.id)); assert.equal(r.steps.find((st: any) => st.kind === 'video').bindings[0].template, 'wan2gp-h3-ultraframe-ref2va.json'); }
+    { /* agente diretor do canvas: JSON do modelo vira rota válida; executores da etapa existente são mantidos */
+      const cur: any = { id: 'r', name: 'Rota', videoTypes: [], steps: [{ id: 'script', kind: 'script', label: 'Roteiro', scope: 'project', dependsOn: [], enabled: true, bindings: [{ type: 'harness', harness: 'claude', model: 'sonnet' }], params: { a: 1 }, retry: { max: 2, backoffMs: 1 }, timeoutSec: 60 }] };
+      const cat = stepCatalog([{ id: 'x', name: 'X', steps: [{ id: 'v', kind: 'video', label: 'Vídeo', scope: 'scene', dependsOn: [], enabled: true, bindings: [{ type: 'wan2gp', template: 'wan2gp-h3-ultraframe-ref2va.json' }], params: {}, retry: { max: 1, backoffMs: 1 }, timeoutSec: 1 }] } as any, cur]);
+      assert.equal(cat.length, 2);
+      const txt = '```json\n{"explain":"ok","steps":[{"id":"script","kind":"script"},{"id":"Plano de Cenas","kind":"scene_plan","dependsOn":["script"]},{"id":"video","kind":"video","dependsOn":["plano_de_cenas","nada"],"use":0},{"id":"edit","kind":"edit","dependsOn":["video"]}]}\n```';
+      const r = parseDirectorRoute(txt, cur, cat);
+      assert.equal(r.explain, 'ok');
+      assert.deepEqual(r.route.steps.map((x: any) => x.id), ['script', 'plano_de_cenas', 'video', 'edit']);
+      assert.equal((r.route.steps[0] as any).bindings[0].harness, 'claude'); assert.equal((r.route.steps[0] as any).params.a, 1);
+      assert.deepEqual(r.route.steps[2]!.dependsOn, ['plano_de_cenas']); assert.equal(r.route.steps[2]!.scope, 'scene');
+      assert.equal((r.route.steps[2]!.bindings[0] as any).template, 'wan2gp-h3-ultraframe-ref2va.json');
+      assert.ok(r.errors.some((e: string) => /plano_de_cenas|edit/.test(e)), 'etapas sem executor no catálogo aparecem como erro');
+      assert.equal(parseDirectorRoute('sem json', cur, cat).errors[0], 'o agente não devolveu um JSON válido');
+      assert.match(directorPrompt(cur, cat, '8 beats', undefined), /#0 Wan2GP/); assert.equal(defaultScope('narration'), 'scene'); }
     assert.equal(speechGainDb(-29.8), 11.8); assert.equal(speechGainDb(-16.2), 0); assert.equal(speechGainDb(-40), 15); assert.equal(speechGainDb(undefined), 0);
     assert.deepEqual(plannedStarts([{ id: 'a', durationSec: 3 }, { id: 'b', durationSec: 2.5 }]).map((x) => x.start), [0, 3]); }
   /* fim da fala pelas palavras transcritas (o teto do remix não corta palavra) */
