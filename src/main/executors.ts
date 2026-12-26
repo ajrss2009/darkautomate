@@ -7,7 +7,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import * as crypto from 'node:crypto';
 import * as url from 'node:url';
-import type { ApiBinding, ApiCategory, Aspect, Attachment, Binding, ComfyBinding, FlowBinding, HarnessBinding, HarnessConfig, ReasoningEffort, Scene, SceneEffects, StockBinding, Wan2gpBinding } from '../shared/types';
+import type { ApiBinding, ApiCategory, Aspect, Attachment, Binding, ComfyBinding, FlowBinding, HarnessBinding, HarnessConfig, HarnessId, ReasoningEffort, Scene, SceneEffects, StockBinding, Wan2gpBinding } from '../shared/types';
 import { termsText } from '../shared/types';
 import { resolveApiModel } from '../shared/api-models';
 import type { ExecContext, ExecResult, Executor } from './engine';
@@ -814,10 +814,19 @@ const harnessExec = (o: ExecutorOptions): Executor => async (c) => {
   let hqText = '';
   const hqPages = (c.project.attachments ?? []).filter((a) => a.kind === 'image' && a.use === 'scene').map((a) => attachmentPath(c.projectDir, a)).filter((f) => fs.existsSync(f));
   if (isHttpHarness(cfg) && hqPages.length && ['script', 'asset_design', 'scene_plan', 'review'].includes(c.step.kind)) {
-    const readModel = String((c.step.params as Record<string, unknown> | undefined)?.['readModel'] ?? '') || model || cfg.defaultModel || '';
+    /* a leitura é uma só para o projeto (assinatura com o modelo): readHarness/readModel de QUALQUER etapa valem para todas —
+       senão a bíblia, sem o parâmetro, relia com o Qwen e jogava fora a leitura do Claude */
+    const withRead = c.project.route?.steps?.find((st) => typeof (st.params as Record<string, unknown> | undefined)?.['readHarness'] === 'string');
+    const pr = { ...((withRead?.params ?? {}) as Record<string, unknown>), ...((c.step.params ?? {}) as Record<string, unknown>) };
+    /* ROTA MISTA: params.readHarness (ex.: "claude") lê as páginas num modelo grande da nuvem — o Qwen 4B/8B transcreve bem
+       mas erra QUEM fala (balão com rabicho para um ombro, caixa de pensamento, lembrança); o resto segue no modelo local */
+    const rhId = typeof pr['readHarness'] === 'string' && pr['readHarness'] && pr['readHarness'] !== id ? pr['readHarness'] as HarnessId : undefined;
+    const rh = rhId ? await resolveHarness(c.settings, { type: 'harness', harness: rhId, model: String(pr['readModel'] ?? '') || 'auto' }) : undefined;
+    const rcfg = rh?.cfg ?? cfg;
+    const readModel = rh ? `${rh.id}/${rh.model ?? rh.cfg.defaultModel ?? 'padrão'}` : String(pr['readModel'] ?? '') || model || cfg.defaultModel || '';
     const text = await readComicPages(c.projectDir, hqPages, readModel, languageName(c.project.language), {
-      ffmpeg: c.settings.ffmpeg, log: c.log, signal: c.signal,
-      ask: async (prompt, image) => { const r = await runHarness(cfg, { cwd: c.projectDir, prompt, model: readModel, signal: c.signal, timeoutSec: 600, images: [image] }); if (!r.ok) throw new Error(`leitura da HQ: ${r.stderr.slice(0, 200)}`); return r.stdout; },
+      ffmpeg: c.settings.ffmpeg, log: c.log, signal: c.signal, wholePage: !!rh && !isHttpHarness(rcfg),
+      ask: async (prompt, image) => { const r = await runHarness(rcfg, { cwd: c.projectDir, prompt, model: rh ? rh.model : readModel, signal: c.signal, timeoutSec: 600, images: [image] }); if (!r.ok) throw new Error(`leitura da HQ: ${r.stderr.slice(0, 200)}`); return r.stdout; },
     });
     hqText = text;
     hqReading = `\n\nLEITURA DAS PÁGINAS DA HQ (feita painel a painel pelo modelo de visão; as falas entre aspas são o texto dos balões — use-as como base):\n${text.replace(/^<!--.*?-->\n/, String())}\n`;

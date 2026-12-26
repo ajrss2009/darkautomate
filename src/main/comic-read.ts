@@ -77,6 +77,9 @@ export function stripPrompt(page: number, strip: number, total: number, language
     /* sem CENÁRIO a leitura voltava sem lugar nenhum e a bíblia inventava (escola à noite, cinema) */
     `CENÁRIO: <onde se passa, só o que se vê: rua, prédios, céu, sala, escola…, dia/noite, luz; ou "fundo liso/efeito">\n` +
     `AÇÃO: <quem faz o quê; diga QUEM segura cada objeto>\nFALAS: <cada balão: quem fala (rótulo ou "fora do quadro") — "texto exato do balão"; ou "nenhuma">\n\n` +
+    /* o 8B dava "Mãe… você tinha razão" à garota do painel anterior e lia as caixas de narração como fala de outra pessoa */
+    `QUEM FALA: o rabicho do balão aponta para quem fala (mesmo que só apareça um ombro); caixa RETANGULAR sem rabicho é narração/pensamento — diga de quem (ex.: "garoto (pensamento)"); ` +
+    `balão de borda serrilhada/espinhos é voz de aparelho (TV, rádio, telefone); rosto com outro traço/retícula no meio do presente pode ser LEMBRANÇA — diga "(lembrança)" e quem parece ser (mãe, pai…) pelo que as falas seguintes indicam.\n` +
     `Regras: não invente painéis nem falas; balão cortado na borda da faixa: transcreva só se der para ler inteiro; ignore marcas d'água, logos e retratos de crédito; ` +
     `responda em ${language}; nada além da lista.`;
 }
@@ -87,6 +90,16 @@ export interface ComicReadDeps {
   ask: (prompt: string, image: string) => Promise<string>;
   log: (l: string) => void;
   signal?: AbortSignal;
+  /** modelo grande (CLI na nuvem): a página INTEIRA de uma vez — ele entende a ordem dos balões e quem fala no conjunto */
+  wholePage?: boolean;
+}
+
+/** pedido de leitura da página inteira (modelo grande). Função pura. */
+export function pagePrompt(page: number, language: string, prev?: string): string {
+  return stripPrompt(page, 1, 1, language, prev)
+    .replace(/Esta imagem é a faixa 1 de 1 da PÁGINA (\d+)[^\n]*/, 'Esta imagem é a PÁGINA $1 inteira (leia na ordem do quadrinho).')
+    .replace('Liste SÓ os painéis que aparecem nesta faixa', 'Liste TODOS os painéis da página')
+    .replace('balão cortado na borda da faixa: transcreva só se der para ler inteiro; ', '');
 }
 
 /** rótulos "PERSONAGENS:" vistos até aqui (para a próxima faixa usar os mesmos). Função pura. */
@@ -109,6 +122,14 @@ export async function readComicPages(projectDir: string, pages: string[], model:
   const parts: string[] = [sig, `# Leitura das páginas (${model})`, ''];
   for (const [pi, page] of pages.entries()) {
     if (d.signal?.aborted) throw new Error('cancelado');
+    if (d.wholePage) {
+      const img = path.join(dir, `p${String(pi + 1).padStart(2, '0')}.png`);
+      await ff.run(d.ffmpeg, ['-y', '-v', 'error', '-i', page, '-vf', `scale='min(1600,iw)':-2`, '-frames:v', '1', img], d.signal);
+      d.log(`leitura da HQ: página ${pi + 1} inteira (${model})`);
+      const ans = (await d.ask(pagePrompt(pi + 1, language, castSoFar(parts.join('\n'))), img)).trim();
+      parts.push(`## Página ${pi + 1} (${path.basename(page)})`, '', ans || '(sem leitura)', '');
+      continue;
+    }
     /* tamanho real e linhas medidas numa cópia de 64 px de largura */
     const { w: W, h: H } = await imageSize(d.ffmpeg, page);
     const ph = Math.max(1, Math.round(H * PROBE_W / W));

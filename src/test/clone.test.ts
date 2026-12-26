@@ -311,6 +311,11 @@ main().catch((e) => { console.error(e); process.exit(1); });
 { /* HQ: bíblia e plano conferidos contra a leitura (mangá de 25/12) */
   const { hqBibleIssues, hqPlanIssues } = require("../main/executors") as typeof import("../main/executors");
   {
+    const { pagePrompt } = require("../main/comic-read") as typeof import("../main/comic-read");
+    const pp = pagePrompt(1, "português");
+    if (!/PÁGINA 1 inteira/.test(pp) || !/TODOS os painéis/.test(pp) || /faixa 1 de 1/.test(pp) || !/rabicho/.test(pp)) throw new Error("pagePrompt: " + pp.slice(0, 200));
+  }
+  {
     const { voiceGenderIssues } = require("../main/executors") as typeof import("../main/executors");
     const b = "## Vozes\n- **Sakura**: feminina, 12 anos, voz suave.\n- **Yami**: feminina, 40 anos, calma.\n\n## Relações e arcos\nSakura é o protagonista, um garoto de 12 anos. Yami é sua mãe, que aparece em lembrança.";
     const vi = voiceGenderIssues(b);
