@@ -214,7 +214,7 @@ export function libPortrait(s: Settings, name: string, p?: Project): string | un
   } catch { return undefined; }
 }
 
-function libImage(s: Settings, name: string, entity: 'character' | 'location' | 'prop'): string | undefined {
+export function libImage(s: Settings, name: string, entity: 'character' | 'location' | 'prop'): string | undefined {
   try { const it = findByName(listCharacters(s, entity), name, entity); return it ? referenceFile(s, it) : undefined; } catch { return undefined; }
 }
 

@@ -77,7 +77,7 @@ import { innerShots, innerFrames, snapToShotMap, onScreenIssues, offscreenSpeake
 import { buildRef2vPrompt, distantShot, closeShotsForBody, shotAddressees, type H3Shot } from './h3-ref2v';
 import { originalShotFrame, cleanFrameClause } from './story-refs';
 import { remixByDescription } from './story-refs';
-import { libPortrait } from './story-refs';
+import { libPortrait, libImage } from './story-refs';
 import { castInShots, cloneCharacterRef, libraryRefsTool, nameTheBody, projectSeed, ref2vPictures, sceneSettingText, speechScore, storyStyle, voiceRefFile } from './story-refs';
 import { singleViewOf } from './sheet-crop';
 import * as libChars from './characters';
@@ -2270,7 +2270,7 @@ const wan2gpExec = (o: ExecutorOptions): Executor => async (c) => {
     }
   }
   if (!shotsPrompt && c.scene && (tpl.needsRefs || placeholders(tpl.settings).includes('ref_images'))) {
-    const refs = charactersInScene(c.projectDir, c.scene, tpl.productRefs ? 2 : 3).map((ch) => ({ name: ch.name, file: characterPhoto(c.project, c.projectDir, ch.name) ?? [portraitFile(c.projectDir, ch.name)].find((x) => fs.existsSync(x)) ?? libPortrait(c.settings, ch.name, c.project) ?? '' })).filter((r) => r.file && fs.existsSync(r.file));
+    const refs = charactersInScene(c.projectDir, c.scene, tpl.productRefs ? 2 : 3).map((ch) => ({ name: ch.name, file: characterPhoto(c.project, c.projectDir, ch.name) ?? [portraitFile(c.projectDir, ch.name)].find((x) => fs.existsSync(x)) ?? libPortrait(c.settings, ch.name, c.project) ?? libImage(c.settings, ch.name, 'character') ?? '' })).filter((r) => r.file && fs.existsSync(r.file));
     /* retrato só na biblioteca (refs do quadrinho/remix gravam lá): antes "nenhum retrato do elenco" no H3 Image/Krea com elenco */
     /* lipsync: cantor da bíblia sem retrato (nenhuma folha/foto) → o quadro da própria cena, que já mostra quem canta.
        Antes o H3 recusava ("cantor sem retrato") e o clipe inteiro parava. */
