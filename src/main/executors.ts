@@ -2836,8 +2836,13 @@ export function v2vAction(pairs: Array<{ sai: string; entra?: string }>): string
   return `Exactly the same shots, framing, camera angles, cuts, positions, actions and timing as <Video 1>, from its first frame to its last${sw.length ? `; ${sw.join('; ')}` : ''}. Everything else stays exactly as in <Video 1>`;
 }
 /** Pergunta ao revisor = harness/LLM DO PROJETO (1ª etapa com harness da rota), com imagens. */
+/** O harness escolhido no projeto ({type:'harness',harness,model}), para rotas sem etapa de harness. */
+function projectHarnessBinding(c: ExecContext): HarnessBinding | undefined {
+  const h = (c.project as { harness?: unknown }).harness as { type?: string; harness?: string } | undefined;
+  return h && h.type === 'harness' && h.harness ? (h as unknown as HarnessBinding) : undefined;
+}
 async function askProjectHarness(c: ExecContext, prompt: string, images: string[], cwd: string): Promise<string> {
-  const qb = (c.project.route?.steps ?? []).filter((st) => st.enabled !== false).flatMap((st) => st.bindings ?? []).find((bb) => bb.type === 'harness') as HarnessBinding | undefined;
+  const qb = ((c.project.route?.steps ?? []).filter((st) => st.enabled !== false).flatMap((st) => st.bindings ?? []).find((bb) => bb.type === 'harness') ?? projectHarnessBinding(c)) as HarnessBinding | undefined;
   if (!qb) throw new Error('a rota não tem etapa com harness');
   const hq = await resolveHarness(c.settings, qb, c.project.route?.harnessFallback);
   return (await runHarness(hq.cfg, { cwd, prompt, model: hq.model, effort: (qb.effort ?? hq.cfg.effort) as never, signal: c.signal, timeoutSec: 300,
@@ -2848,6 +2853,9 @@ async function askProjectHarness(c: ExecContext, prompt: string, images: string[
  *  virou uma camiseta listrada no H3). Devolve o texto do JSON, ou '' se ninguém respondeu. */
 async function askProjectHarnessJson(c: ExecContext, prompt: string, images: string[], cwd: string): Promise<string> {
   const bs = (c.project.route?.steps ?? []).filter((st) => st.enabled !== false).flatMap((st) => st.bindings ?? []).filter((bb) => bb.type === 'harness') as HarnessBinding[];
+  /* rota só com builtins (troca H3: edit + thumbnail): o harness do projeto — antes o revisor nem rodava e as duas passadas
+     dos gatos trocaram o mesmo gato (27/12) */
+  const pb = projectHarnessBinding(c); if (pb) bs.push(pb);
   const seen = new Set<string>();
   for (const qb of bs) {
     const key = `${qb.harness}:${qb.model ?? ''}`; if (seen.has(key)) continue; seen.add(key);
@@ -5687,10 +5695,45 @@ async function h3SwapRefine(c: ExecContext, o: ExecutorOptions): Promise<ExecRes
         return v;
       } catch (e) { if (c.signal.aborted) throw e; return true; }
     };
+    /* VÁRIAS passadas num plano contínuo (sem cortes): a janela onde o personagem desta passada só aparece em parte vai ao H3
+       só nesse trecho; o resto é copiado — gatos na cozinha (27/12): o gato rajado sai aos ~10 s e, na 2ª passada, o H3
+       trocou o FRAJOLA do close final pela gata branca */
+    let lsegs: Array<{ s: number; d: number; copy?: boolean }> = segs;
+    if (P > 1 && !byCuts && !aligned) {
+      lsegs = [];
+      for (const sg of segs) {
+        const key = `${sg.s.toFixed(2)}+${sg.d.toFixed(2)}|${sw.target}|4`;
+        let vis = (pres as unknown as Record<string, boolean[] | boolean>)[key] as boolean[] | undefined;
+        if (!Array.isArray(vis)) {
+          const frs: string[] = [];
+          for (let j = 0; j < 4; j++) {
+            const fr = path.join(pdir, `presenca-${sg.s.toFixed(2)}-${j}.jpg`);
+            await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-ss', Math.min(sg.s + sg.d - 0.1, sg.s + (sg.d * j) / 3).toFixed(3), '-i', base, '-frames:v', '1', '-vf', 'scale=-2:540', fr], c.signal).catch(() => undefined);
+            if (fs.existsSync(fr)) frs.push(fr);
+          }
+          if (frs.length === 4) {
+            const out = await askProjectHarnessJson(c, `Images 1 to 4 are frames of a video, in time order. For EACH image, is this character visible in it (even partially): ${sw.target}?\nAnswer ONLY with JSON: {"seen":"one short sentence describing what the images show","visible":[true|false, true|false, true|false, true|false]}`, frs, pdir);
+            try { const j = JSON.parse(out) as { seen?: string; visible?: unknown }; if (Array.isArray(j.visible) && j.visible.length === 4 && j.visible.every((x) => typeof x === 'boolean') && (j.seen ?? '').trim().length > 12) { vis = j.visible as boolean[]; (pres as unknown as Record<string, boolean[]>)[key] = vis; fs.writeFileSync(presFile, JSON.stringify(pres, null, 2)); } } catch { /* sem resposta */ }
+          }
+        }
+        if (!vis || vis.every(Boolean)) { lsegs.push(sg); continue; }
+        if (!vis.some(Boolean)) { lsegs.push({ ...sg, copy: true }); c.log(`${tag}${sg.s.toFixed(1)}–${(sg.s + sg.d).toFixed(1)} s: ${sw.target} não aparece — trecho copiado`); continue; }
+        const first = vis.indexOf(true), last = vis.lastIndexOf(true);
+        let b = first === 0 ? sg.s : sg.s + (sg.d * (first - 0.5)) / 3, e = last === 3 ? sg.s + sg.d : sg.s + (sg.d * (last + 0.5)) / 3;
+        if (e - b < 2) { e = Math.min(sg.s + sg.d, b + 2); b = Math.max(sg.s, e - 2); }
+        if (b - sg.s >= 0.5) lsegs.push({ s: sg.s, d: b - sg.s, copy: true }); else b = sg.s;
+        const tail = sg.s + sg.d - e; if (tail < 0.5) e = sg.s + sg.d;
+        lsegs.push({ s: b, d: e - b });
+        if (tail >= 0.5) lsegs.push({ s: e, d: sg.s + sg.d - e, copy: true });
+        c.log(`${tag}${sg.s.toFixed(1)}–${(sg.s + sg.d).toFixed(1)} s: ${sw.target} só em ${b.toFixed(1)}–${e.toFixed(1)} s — H3 só nesse trecho, o resto copiado`);
+      }
+    }
+    const n = lsegs.length;
+    const split = lsegs.length !== segs.length || lsegs.some((x) => x.copy);
     let firstSwapped = -1;
     for (let i = 0; i < n; i++) {
       const nn = String(i + 1).padStart(2, '0');
-      const sg = segs[i]!, segSig = byCuts ? `:${sg.s.toFixed(2)}+${sg.d.toFixed(2)}` : '';
+      const sg = lsegs[i]!, segSig = byCuts || split ? `:${sg.s.toFixed(2)}+${sg.d.toFixed(2)}` : '';
       const part = path.join(pdir, `refeito-${nn}.mp4`), sig = part + '.origem';
       /* janelas 2+ (v1.5) dependem do visual da 1ª: assinatura própria (a 1ª continua reaproveitável) */
       const wantSig = (i > 0 && !aligned ? `${baseSig}:visual` : baseSig) + tSig + segSig;
@@ -5701,14 +5744,14 @@ async function h3SwapRefine(c: ExecContext, o: ExecutorOptions): Promise<ExecRes
       const okSig = (() => { try { const v = fs.readFileSync(sig, 'utf8'); return v === wantSig || (v === wantSig + ':copia' && pres[copyKey] === false); } catch { return false; } })();
       try { if (!staleCopy && okSig && fs.statSync(part).size > 10_000) { c.log(`${tag}janela ${i + 1}/${n}: reaproveitada`); parts.push(part); if (firstSwapped < 0 && !fs.existsSync(part + '.copia')) firstSwapped = parts.length - 1; continue; } } catch { /* refazer */ }
       const seg = path.join(pdir, `janela-${nn}.mp4`);
-      if (!(await visible(sg))) {
+      if (sg.copy || !(await visible(sg))) {
         c.log(`${tag}janela ${i + 1}/${n} (${sg.s.toFixed(1)}–${(sg.s + sg.d).toFixed(1)} s): o personagem não aparece neste plano — trecho copiado do vídeo, sem H3`);
         await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-ss', sg.s.toFixed(3), '-i', src, '-t', sg.d.toFixed(3), '-an', '-vf', `scale=${W}:${H}:force_original_aspect_ratio=decrease,pad=${W}:${H}:(ow-iw)/2:(oh-ih)/2,fps=24,setsar=1,format=yuv420p`, '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18', part], c.signal);
         fs.writeFileSync(sig, wantSig + ':copia'); fs.writeFileSync(part + '.copia', '1'); parts.push(part); continue;
       }
       try { fs.unlinkSync(part + '.copia'); } catch { /* não era cópia */ }
       await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-ss', sg.s.toFixed(3), '-i', src, '-t', sg.d.toFixed(3), '-vf', 'fps=24,format=yuv420p', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18', '-c:a', 'aac', '-b:a', '160k', seg], c.signal);
-      if (firstSwapped >= 0 && !aligned && !fs.existsSync(lookFrame)) await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-ss', (segs[firstSwapped]!.d / 2).toFixed(3), '-i', parts[firstSwapped]!, '-frames:v', '1', lookFrame], c.signal).catch(() => undefined);
+      if (firstSwapped >= 0 && !aligned && !fs.existsSync(lookFrame)) await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-ss', (lsegs[firstSwapped]!.d / 2).toFixed(3), '-i', parts[firstSwapped]!, '-frames:v', '1', lookFrame], c.signal).catch(() => undefined);
       const look = firstSwapped >= 0 && !aligned && fs.existsSync(lookFrame);
       const settings: Record<string, unknown> = { prompt: aligned ? h3SwapPrompt(subject) : h3SwapPromptV15(sw.target, subject, look, sw.keep), video_guide: seg, image_refs: look ? [sw.r.f, lookFrame] : [sw.r.f], video_prompt_type: aligned ? 'IVU2' : 'IVU',
         activated_loras: [lora, accel], loras_multipliers: '1.0 1.0', num_inference_steps: 8, guidance_scale: 1, flow_shift: 12, sample_solver: 'euler',
