@@ -267,7 +267,7 @@ export const GURU_OUTAGE_TRIES = 26;
 export function guruProviderOutage(msg: string): boolean { return /cdn byte falhou|upload failed|render is still going/i.test(msg); }
 /** erro da CONTA/rede (não do modelo): login, vez da conta, falha de rede, demora — repete o mesmo modelo em vez de trocar */
 export function guruAccountError(msg: string): boolean {
-  return /não está logada|já possui|em geração|outra geração da conta|failed to fetch|networkerror|load failed|não ficou pronto a tempo|não apareceu na lista|lista de pedidos da conta não respondeu|lista indisponível|cdn byte falhou|upload failed|render is still going|conexão com o navegador|tempo esgotado em|timeout|econnreset|socket hang up/i.test(msg);
+  return /envio anterior que expirou|não está logada|já possui|em geração|outra geração da conta|failed to fetch|networkerror|load failed|não ficou pronto a tempo|não apareceu na lista|lista de pedidos da conta não respondeu|lista indisponível|cdn byte falhou|upload failed|render is still going|conexão com o navegador|tempo esgotado em|timeout|econnreset|socket hang up/i.test(msg);
 }
 
 interface Sol { id: number; status: string; prompt?: string; resultado_url?: string; erro_mensagem?: string; created_at?: string }
@@ -359,7 +359,8 @@ const AUDIO_MODEL = /audio|áudio|veo[ -]?3|seedance[ -]?2|kling[ -]?(?:2\.6|3)|
  */
 export function guruVideoCandidates(page: GuruPageModel[], preferred: string, health: Map<string, GuruHealth> = new Map(), now = Date.now(), want: GuruMode = 'elements', needLast = false): GuruPageModel[] {
   const src = page.length ? page : GURU_AUDIO_VIDEO;
-  const video = src.filter((m) => !m.blocked && !m.needsStartFrame && !IMAGE_MODEL.test(`${m.id} ${m.name}`) && (/video/i.test(m.media) || (!m.media && VIDEO_MODEL.test(`${m.id} ${m.name}`))));
+  /* LTX fica fora da reserva (só se for o pedido): a cena saía com outra cara e movimento ruim (Knockout ep1 s22, 27/12) */
+  const video = src.filter((m) => (m.id === preferred || !/\bltx/i.test(`${m.id} ${m.name}`)) && !m.blocked && !m.needsStartFrame && !IMAGE_MODEL.test(`${m.id} ${m.name}`) && (/video/i.test(m.media) || (!m.media && VIDEO_MODEL.test(`${m.id} ${m.name}`))));
   const talk = video.filter((m) => m.audio || NATIVE_AUDIO.test(m.id) || AUDIO_MODEL.test(`${m.id} ${m.name}`));
   /* ordem: o pedido; os que levam referência de personagem (mais referências primeiro); os de só texto na ordem da ficha */
   const rank = (m: GuruPageModel) => { const i = GURU_AUDIO_VIDEO.findIndex((x) => x.id === m.id); return i < 0 ? 99 : i; };
@@ -606,7 +607,7 @@ export async function guruGenerate(job: GuruJob): Promise<string> {
         return p;
       } catch (e) { return null; }
     })()`).catch(() => null);
-    const payload = built ?? guruPayload(prompt, urls, m, aspect, seconds, job.audio !== false, frameUrls);
+    let payload = built ?? guruPayload(prompt, urls, m, aspect, seconds, job.audio !== false, frameUrls);
     payload['prompt'] = prompt;
     const cfg = (payload['configuracoes'] ??= {}) as Record<string, unknown>;
     cfg['aspect_ratio'] = aspect;
@@ -615,6 +616,17 @@ export async function guruGenerate(job: GuruJob): Promise<string> {
     if (built && cfg['studio_model_id'] && cfg['studio_model_id'] !== pageId) throw new Error(`Guru Studio: a página montou o pedido em outro modelo (${String(cfg['studio_model_name'])}) em vez de ${pageId} — não enviado`);
     const post = () => evalIn<{ ok: boolean; status: number; data: Record<string, unknown> }>(cdp, session, `fetch('/api/solicitacoes', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: ${JSON.stringify(JSON.stringify(payload))} }).then(async (r) => ({ ok: r.ok, status: r.status, data: await r.json().catch(() => ({})) }))`);
     let sent = await post();
+    /* a página montou o pedido com uma imagem de um envio anterior que expirou (Knockout ep1 s22): as nossas acabaram de subir —
+       reenvia NO MESMO MODELO no formato conhecido, só com elas */
+    if (built && !sent.ok && /envio anterior|expirou/i.test(String(sent.data['error'] ?? sent.data['message'] ?? ''))) {
+      job.log('Guru Studio: a página usou uma referência expirada — reenviando no mesmo modelo só com as imagens desta cena');
+      payload = guruPayload(prompt, urls, m, aspect, seconds, job.audio !== false, frameUrls);
+      payload['prompt'] = prompt;
+      const c2 = (payload['configuracoes'] ??= {}) as Record<string, unknown>;
+      c2['aspect_ratio'] = aspect; if (!image) { c2['duration'] = seconds; c2['motion_has_audio'] = job.audio !== false; }
+      c2['studio_model_id'] ??= cfg['studio_model_id']; c2['studio_model_name'] ??= cfg['studio_model_name'];
+      sent = await post();
+    }
     /* a conta já tem um pedido gerando (às vezes fora da lista): espera a vez e reenvia NO MESMO MODELO, em vez de trocar */
     for (const t1 = Date.now(); guruBusy(sent) && Date.now() - t1 < GURU_BUSY_WAIT_MS;) {
       job.log('Guru Studio: a conta já tem um pedido gerando — esperando a vez para enviar no mesmo modelo…');

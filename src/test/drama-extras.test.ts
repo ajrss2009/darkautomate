@@ -772,7 +772,7 @@ console.log('drama-extras tests: OK');
   assert.equal(guruPlan({ maxRefs: 0, maxFrames: 2 }, { refs: ['clara.png'] }).mode, 'text');
   /* ordem na cena com quadros: quem aceita início+fim antes; os só-de-referência depois */
   const fr = ids(guruVideoCandidates([], 'byte-seedance-2-5', new Map(), now, 'frames', true));
-  assert.ok(fr.indexOf('ff-kling-3.0-omni') < fr.indexOf('akool-pixverse-c1-reference') && fr.indexOf('gm-ltx-2.3') < fr.indexOf('akool-pixverse-c1-reference') && fr.indexOf('ff-veo-3.1-fast') < fr.indexOf('gm-ltx-2.3'), fr.join(' '));
+  assert.ok(fr.indexOf('ff-kling-3.0-omni') < fr.indexOf('akool-pixverse-c1-reference') && !fr.includes('gm-ltx-2.3'), fr.join(' ')); /* LTX fora da reserva (27/12) */
   const { withTaomateAfterGuru } = require('../main/engine') as typeof import('../main/engine');
   const guru = { type: 'flow', site: 'guru' } as never;
   const out = withTaomateAfterGuru({ kind: 'video' }, [guru, { type: 'api', provider: 'x' } as never]);
