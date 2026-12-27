@@ -606,6 +606,8 @@ main().catch((e) => { console.error(e); process.exit(1); });
     assert.equal(p.env, 'rua'); assert.equal(p.mood, 'tarde');
     const rows = PV.shotTableRows([{ shot: 'S01·1', duration: 2000, previs: p, action: 'x' }]);
     assert.match(PV.shotTableCsv(rows), /S01·1;0;2;plano geral/); assert.match(PV.shotTableHtml('T', rows), /tabela de planos/);
+    assert.equal(PV.moodFor('Green code rains around him, neon city'), 'noite'); assert.equal(PV.moodFor('heavy rain at night'), 'chuva');
+    assert.equal(PV.poseFor('white gloves, stands between'), 'standing'); assert.equal(PV.poseFor('Amy reaches toward him'), 'pointing');
     console.log('previs 3D: OK');
   }
 }

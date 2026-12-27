@@ -2334,13 +2334,31 @@ function importStudioData(data){
 
   /* texto livre → plano: "NOME: fala" vira quem fala e o balão; o resto é a ação (enquadramento, ângulo, lugar, hora e
      poses saem das palavras, em português ou inglês). Nomes: o elenco do projeto, os que falam e palavras em MAIÚSCULAS. */
+  /* prompt de vídeo pronto (formato MiniMax H3 / Guru): tira cabeçalhos e som, acha personagens apresentados como
+     "Nome, descrição" e transforma <d>[língua] fala</d> ou 'Nome says "fala"' em "NOME: fala" (quem fala = último nome antes) */
+  function normalizePrompt(text,cast){
+    var t=String(text||'').replace(/\r/g,'');
+    t=t.replace(/\[(scene|cena|shot|plano)\s*\d+\]/gi,' ').replace(/\bGLOBAL STYLE\.?/g,' ')
+       .replace(/(^|\n|\.\s*)(overall_)?soundscape\s*:[^\n]*/gi,'$1').replace(/approximate duration\s*:?[^.\n]*\.?/gi,' ')
+       .replace(/dura[çc][ãa]o aproximada\s*:?[^.\n]*\.?/gi,' ');
+    var names=(cast||[]).slice();
+    var re=/(^|[.;!?]\s+|\s(?:and|as|while|e|com|enquanto|with)\s+|^\s*)([A-ZÀ-Ý][a-zà-ÿ]+(?: [A-ZÀ-Ý][a-zà-ÿ]+)?),\s+(?:an?\s+|um\s+|uma\s+|the\s+|o\s+|a\s+)?[a-zà-ÿ]/g,m;
+    while((m=re.exec(t)))if(!/^(The|A|An|O|Os|As|Um|Uma|Then|Now|Suddenly|Meanwhile)$/.test(m[2])&&names.indexOf(m[2].toUpperCase())<0)names.push(m[2].toUpperCase());
+    var talk=[];
+    var speakerBefore=function(i){var best='',bi=-1,lt=t.slice(0,i).toLowerCase();names.forEach(function(n){var j=lt.lastIndexOf(n.toLowerCase());if(j>bi){bi=j;best=n;}});return best;};
+    t=t.replace(/<d>\s*(?:\[[^\]]*\]\s*)?([\s\S]*?)<\/d>/gi,function(all,line,off){talk.push({who:speakerBefore(off),how:'',line:line.trim()});return ' ';});
+    t=t.replace(/\b(says|said|asks|shouts|whispers|diz|fala|pergunta|grita)\s*[:,]?\s*["“]([^"”]+)["”]/gi,function(all,v,line,off){talk.push({who:speakerBefore(off),how:'',line:line.trim()});return v+' ';});
+    return {text:t.replace(/[ \t]+/g,' ').trim(),talk:talk.filter(function(x){return x.who&&x.line;}),names:names};
+  }
   function parseSceneText(text,cast){
+    var np=normalizePrompt(text,cast);text=np.text;cast=np.names;
     var lines=String(text||'').split(/\n+/).map(function(l){return l.trim();}).filter(Boolean),talk=[],act=[];
     lines.forEach(function(l){
       var m=/^([A-ZÀ-Ý][\wÀ-ÿ .'-]{0,30}?)\s*(?:\(([^)]*)\))?\s*:\s*(.+)$/.exec(l);
       if(m&&!/^(plano|cena|câmera|camera|lugar|local|luz|shot|int|ext)\b/i.test(m[1]))talk.push({who:m[1].trim().toUpperCase(),how:m[2]||'',line:m[3].replace(/^["“]|["”]$/g,'').trim()});
       else act.push(l);
     });
+    talk=np.talk.concat(talk);
     var names=(cast||[]).map(function(c){return String(c).toUpperCase();});
     talk.forEach(function(t){if(names.indexOf(t.who)<0)names.push(t.who);});
     (act.join(' ').match(/\b[A-ZÀ-Ý]{3,}(?:\s[A-ZÀ-Ý]{3,})?\b/g)||[]).forEach(function(w){

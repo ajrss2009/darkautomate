@@ -52,10 +52,10 @@
     [/kneel|ajoelh/, 'kneeling'], [/crouch|squat|agach|cócoras/, 'crouching'],
     [/\bsit|seated|sentad|on the (sofa|couch|bench|chair)/, 'sitting'],
     [/\brun|sprint|corre|correndo/, 'running'], [/\bwalk|strid|anda|caminh/, 'walking'],
-    [/phone|cell|celular|telefone/, 'phone'], [/point|aponta/, 'pointing'],
+    [/phone|cell|celular|telefone/, 'phone'], [/point|aponta|reach(es|ing)? (out |toward|for)|estende a mão/, 'pointing'],
     [/arms crossed|crossed arms|braços cruzados/, 'arms_crossed'],
     [/\beat|drink|sip|bite|come |comendo|bebe|bebendo/, 'eating'],
-    [/punch|fight|hit|slap|soco|briga|tapa/, 'fighting'], [/danc|dança/, 'dancing'],
+    [/punch|\bfight|\bhits?\b|\bslap|soco|briga|\btapa\b/, 'fighting'], [/danc|dança/, 'dancing'],
     [/carr(y|ies)|holding|holds|hands (over|out)|offers|segura|carrega|entrega|oferece|stack|lifts?/, 'holding'],
     [/wash|cook|open(s|ing)? (the )?(box|lid|door)|unbox|types?|lava|cozinha|abre/, 'interacting'],
     [/lean|apoiad|encostad/, 'leaning'], [/recoil|flinch|scream|grita|shock|startl|assust/, 'hurt'],
@@ -132,8 +132,9 @@
     chuva: { label: 'Chuva à noite', sky: 0x151b28, hemi: [0x6f86b8, 0x151a26, 0.8], key: [0x9fb4e8, 1.2], keyPos: [3, 8, -4], fill: 0.35, fog: [8, 34], rain: true },
   };
   function moodFor(text) {
-    var t = low(text);
-    if (/rain|chuva|storm|tempest/.test(t)) return /day|dia|afternoon|tarde\b/.test(t) && !/night|noite/.test(t) ? 'nublado' : 'chuva';
+    /* chuva de verdade, não 'chuva de código'/'rain of sparks' */
+    var t = low(text).replace(/(code|codes|código|digital|sparks?|faíscas?|confetti|petals?|pétalas?|data|light|luz)\s+(rains?|raining|chuva)|(rains?|chuva)\s+(of|de)\s+\w+/g, ' ');
+    if (/\brain|chuva|storm|tempest/.test(t)) return /day|dia|afternoon|tarde\b/.test(t) && !/night|noite/.test(t) ? 'nublado' : 'chuva';
     if (/night|noite|neon|moonlight|luar|midnight|madrugada|dark street/.test(t)) return 'noite';
     if (/dusk|sunset|golden hour|fim de tarde|pôr do sol|por do sol|entardecer|twilight|crepúsculo/.test(t)) return 'tarde';
     if (/overcast|cloudy|nublad|grey sky|gray sky/.test(t)) return 'nublado';
