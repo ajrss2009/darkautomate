@@ -2320,7 +2320,8 @@ const wan2gpExec = (o: ExecutorOptions): Executor => async (c) => {
      MSR — cenário primeiro (KI), uma imagem por personagem (no máximo 4), e o prompt diz quem é cada referência */
   if (tpl.msr) {
     if (!c.scene) throw new Error(`${b.template}: o LTX MSR gera cenas (precisa de uma cena)`);
-    const refs = ref2vPictures(c.settings, c.project, c.projectDir, c.scene, { storyboard: false, direct: true });
+    /* NÃO 'direct' (só fotos anexadas pelo usuário): os retratos gerados na etapa de referências também valem */
+    const refs = ref2vPictures(c.settings, c.project, c.projectDir, c.scene, { storyboard: false });
     const loc = refs.pictures.findIndex((p) => p.role === 'location');
     const seen = new Set<string>(); const subj: Array<{ name: string; file: string }> = [];
     refs.pictures.forEach((p, i) => {
