@@ -218,7 +218,16 @@ O app dividiu o vídeo original em janelas de 15 s, tirou uma FOLHA de quadros p
 
 ${measures}
 
-Grave ${outRel} em Markdown, com UMA seção por janela, neste formato:
+Grave ${outRel} em Markdown. COMECE pela seção da PIADA (é o que o roteiro do remix precisa preservar), depois UMA seção por janela:
+## Piada / mecanismo da história
+- **Situação**: quem é quem e o que cada um quer no começo (ex.: o gato laranja faz uma tarefa chata — lavar louça).
+- **Significado dos objetos e gestos**: o que cada objeto/ação SIGNIFICA para quem assiste, não só o que é (ex.: caixa de iPhone = promessa de prêmio pelo trabalho; esponja = MAIS da mesma tarefa chata).
+- **Expectativa**: o que o público e o personagem esperam que aconteça.
+- **Virada**: o que acontece de fato e POR QUE é engraçado/impactante — a ligação lógica entre a virada e a situação inicial (ex.: o "presente" é mais trabalho: ironia/traição).
+- **Mecanismo em uma frase genérica** (sem os objetos do original), reaproveitável numa história nova (ex.: "a recompensa prometida pela tarefa chata acaba sendo mais da mesma tarefa").
+- **Reação final** e o que ela expressa.
+Sem piada (drama, tutorial): descreva o gancho, a virada emocional e o mecanismo do impacto do mesmo jeito.
+
 ## J01 · 0,0–15,0 s
 - **Planos** (um item por plano, com o tempo de início): enquadramento (extreme close-up / close-up / medium close-up / medium shot / medium wide / wide / two-shot / over-the-shoulder / insert), ângulo (eye level, high, low, dutch), lente aparente (wide, normal, telephoto; profundidade de campo rasa ou profunda), movimento de câmera (static, handheld, push-in, pull-out, pan, tilt, tracking, whip pan) e onde cada personagem está no quadro (esquerda/centro/direita, de frente, de perfil, de costas).
 - **Luz**: fonte principal e direção (window side light, overhead fluorescent, practical lamps, backlight…), dureza (hard/soft), chave (high-key/low-key), contraste, temperatura e cor dominante; se a luz muda.

@@ -477,12 +477,19 @@ export function sceneFileFresh(file: string, since: number): boolean {
  * escrita (reference/analysis.md: planos, enquadramento, câmera, luz, cor, ambiente, atuação, som). Com cache: só roda
  * uma vez por projeto. Sem a análise escrita o remix segue com as medições (o texto delas entra no contexto).
  */
+/** a análise do original tem a seção da piada/mecanismo? (função pura) */
+export function hasJokeSection(md: string): boolean { return /^#+\s*(Piada|Mecanismo)/im.test(md); }
 async function ensureRemixAnalysis(c: ExecContext, h: { cfg: Parameters<typeof runHarness>[0]; model?: string; effort?: string; env?: Record<string, string> }): Promise<void> {
   const rv = c.project.refVideo!;
   ensureCutTimes(c.project);
   const a = await measureReference({ ffmpeg: c.settings.ffmpeg, ffprobe: c.settings.ffprobe }, rv.file, Number(rv.durationSec), rv.edit?.times ?? [], c.signal, c.log);
   const md = analysisMdPath(rv.file);
-  if (fs.existsSync(md) && fs.statSync(md).size > 200) return;
+  /* análise antiga SEM a seção da piada: o remix dos gatos trocou a esponja ("o presente é mais trabalho") por uma espinha de
+     peixe e perdeu a graça — refaz a análise (a antiga fica como analysis-v1.md) */
+  if (fs.existsSync(md) && fs.statSync(md).size > 200) {
+    if (hasJokeSection(fs.readFileSync(md, 'utf8'))) return;
+    try { fs.renameSync(md, md.replace(/\.md$/, '-v1.md')); c.log('remix: análise antiga sem a piada — refazendo'); } catch { return; }
+  }
   const { words, txt } = remixWords(c.project, c.projectDir);
   const rel = (f: string) => path.relative(c.projectDir, f).split(path.sep).join('/');
   const prompt = analysisPrompt(measuresText(a, words.length ? (s, d) => linesIn(words, s, d) : undefined, rel), rel(md), txt ? rel(txt) : undefined);

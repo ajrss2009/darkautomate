@@ -625,5 +625,8 @@ main().catch((e) => { console.error(e); process.exit(1); });
     assert.equal(ex.h3PromptToQwen('Replace the man in <Picture 1> with the person from <Picture 2>.'), 'Replace the man in image 1 with the person from image 2.');
     assert.equal(ex.frameImageModel({ step: { params: { frameImageModel: 'qwen21' } } } as never), 'qwen21');
     assert.equal(ex.frameImageModel({ step: {} } as never), 'h3');
+    assert.ok(ex.hasJokeSection('# Análise\n\n## Piada / mecanismo da história\n- x')); assert.ok(!ex.hasJokeSection('# Análise\n## J01 · 0–15 s'));
+    const ra = require('../main/remix-analysis') as typeof import('../main/remix-analysis');
+    assert.ok(/Piada \/ mecanismo/.test(ra.analysisPrompt('M', 'reference/analysis.md')));
   }
 }
