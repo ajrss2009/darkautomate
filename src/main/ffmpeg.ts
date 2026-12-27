@@ -322,7 +322,8 @@ function xfadeGraph(segs: ConcatSeg[]): { graph: string; out: string } {
 }
 
 /* qualidade de entrega (séries de referência: 1080p a ~10 Mbps): CRF 17 no preset medium — antes veryfast/CRF 20 tirava textura */
-export const ENC_QUALITY = ['-preset', 'medium', '-crf', '17'];
+/* teto de taxa: a granulação e o ruído dos clipes de IA faziam o CRF estourar (60 Mbps num vídeo de 34 s) */
+export const ENC_QUALITY = ['-preset', 'medium', '-crf', '17', '-maxrate', '14M', '-bufsize', '28M'];
 const X264 = ['-c:v', 'libx264', ...ENC_QUALITY, '-pix_fmt', 'yuv420p'];
 
 /**
@@ -995,7 +996,7 @@ export async function thoughtVoice(ffmpeg: string, input: string, out: string, r
 export function cinemaFinishFilters(o: { grade: string[]; sharpen: boolean; grain: boolean; w: number; h: number; title?: { file: string; start: number; seconds: number } }): string[] {
   const out = [...o.grade];
   if (o.sharpen) out.push('unsharp=5:5:0.45:5:5:0');
-  if (o.grain) out.push('noise=alls=4:allf=t');
+  if (o.grain) out.push('noise=alls=3:allf=t');
   if (o.title) {
     const t0 = o.title.start, t1 = t0 + o.title.seconds, fi = 0.4, r = (n: number) => n.toFixed(2);
     const alpha = `if(lt(t,${r(t0)}),0,if(lt(t,${r(t0 + fi)}),(t-${r(t0)})/${fi},if(lt(t,${r(t1 - fi)}),1,if(lt(t,${r(t1)}),(${r(t1)}-t)/${fi},0))))`;
@@ -1012,5 +1013,5 @@ export function cinemaFinishFilters(o: { grade: string[]; sharpen: boolean; grai
   return out;
 }
 export async function cinemaFinish(ffmpeg: string, video: string, out: string, filters: string[], signal?: AbortSignal) {
-  await run(ffmpeg, ['-y', '-i', video, '-vf', [...filters, 'format=yuv420p'].join(','), '-c:v', 'libx264', '-preset', 'slow', '-crf', '16', '-c:a', 'copy', '-movflags', '+faststart', out], signal);
+  await run(ffmpeg, ['-y', '-i', video, '-vf', [...filters, 'format=yuv420p'].join(','), '-c:v', 'libx264', '-preset', 'slow', '-crf', '16', '-maxrate', '12M', '-bufsize', '24M', '-c:a', 'copy', '-movflags', '+faststart', out], signal);
 }
