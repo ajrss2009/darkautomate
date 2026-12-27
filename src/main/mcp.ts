@@ -87,6 +87,9 @@ export const MCP_TOOLS: McpTool[] = [
       remixMode: str('remix: same (mesma história e falas) | new-lines (mesma história, falas novas) | new-story (nova história, mesma forma)'),
       remixSimilarity: num('remix: semelhança com o original, 0–100 (100 = o mais próximo; 0 = o mais criativo; padrão 85)'),
       faceSheets: bool('folha de personagem em 2 imagens para o H3: close do rosto + corpo 3/4 frente e costas com o rosto borrado'),
+      harness: str('harness de IA de texto/revisão do projeto (ex.: antigravity, claude, codex) — vai primeiro em todas as etapas de harness e vira o revisor do projeto; o Claude sai da rota quando outro é escolhido'),
+      harnessModel: str('modelo do harness escolhido (opcional, ex.: gemini-4-hydrogen-medium)'),
+      videoGuru: str('vídeo no Guru Studio com o MiniMax H3 (hailuo-03) usando o 1º e o último quadro do storyboard (Qwen Image 2.1): conta do Guru, ex.: g1'),
       continueFrom: str('➕ Parte N: id do projeto anterior — a parte nova herda elenco (retratos e vozes), rota, estilo e configurações dele e continua a história'),
       cloneEngine: str('clonar vídeo: h3swap (MiniMax H3 Character Swap, PADRÃO) | viggle (Viggle 2, quadro a quadro, lento) | h3 (MiniMax H3 vídeo-para-vídeo) | guru (Guru Motion Control) | h3wan (só a troca no H3 do Wan2GP direto no vídeo original, sem Guru) | guruh3 (Guru Motion e depois a troca no H3 do Wan2GP) — escolhe a skill e a rota do clone'),
       attachments: arr('arquivos anexados ao projeto: {path, use: scene|reference|character|music, character?, note?} — páginas de HQ e quadros de storyboard usam "scene"', { type: 'object' }),
@@ -324,6 +327,24 @@ export function createMcpServer(deps: McpDeps) {
           else { try { await deps.prepareReferenceVideo(p.id, args.referenceVideo, typeof args.durationSec === 'number'); notes.push('vídeo de referência medido'); } catch (e) { notes.push(`vídeo de referência falhou (${(e as Error).message.slice(0, 120)})`); } }
         }
         if (args.faceSheets === true) { const q = ops.readProject(s, p.id); q.faceSheets = true; ops.saveProjectFile(s, q); notes.push('rosto em close + corpo 3/4'); }
+        /* harness escolhido (Antigravity no lugar do Claude sem cota, Knockout 27/12): primeiro em toda etapa de harness e revisor do projeto */
+        if (typeof args.harness === 'string' && args.harness.trim()) {
+          const q = ops.readProject(s, p.id); const h = args.harness.trim(); const m = typeof args.harnessModel === 'string' && args.harnessModel.trim() ? args.harnessModel.trim() : undefined;
+          const hb = { type: 'harness', harness: h, ...(m ? { model: m } : {}) } as never;
+          (q as unknown as { harness?: unknown }).harness = hb;
+          for (const st of q.route?.steps ?? []) if (st.bindings?.some((b) => b.type === 'harness')) st.bindings = [hb, ...st.bindings.filter((b) => b.type !== 'harness' || ((b as { harness?: string }).harness !== h && (h === 'claude' || (b as { harness?: string }).harness !== 'claude')))];
+          ops.saveProjectFile(s, q); notes.push(`harness: ${h}${m ? ' ' + m : ''}`);
+        }
+        /* vídeo no Guru (MiniMax H3) com 1º e último quadro do storyboard feitos no Qwen Image 2.1 */
+        if (typeof args.videoGuru === 'string' && args.videoGuru.trim()) {
+          const q = ops.readProject(s, p.id); const acc = args.videoGuru.trim();
+          const sb = q.route?.steps.find((st) => st.id === 'storyboard_frames');
+          if (sb) { sb.enabled = true; sb.params = { ...(sb.params ?? {}), frameImageModel: 'qwen21', storyboardBigFaceRef2v: false }; }
+          const vs = q.route?.steps.find((st) => st.kind === 'video');
+          if (vs) { vs.bindings = [{ type: 'flow', site: 'guru', account: acc, model: 'hailuo-03' } as never]; vs.label = 'Clipe no Guru Studio — MiniMax H3 com o 1º e o último quadro do storyboard'; if (sb && !vs.dependsOn.includes('storyboard_frames')) vs.dependsOn.push('storyboard_frames'); }
+          const th = q.route?.steps.find((st) => st.id === 'thumbnail'); if (th) th.bindings = [{ type: 'builtin', tool: 'frame-thumbnail' } as never];
+          ops.saveProjectFile(s, q); notes.push(`vídeo no Guru (${acc}, MiniMax H3) com quadro inicial e final${sb ? '' : ' — a rota não tem storyboard_frames'}`);
+        }
         if (typeof args.continueFrom === 'string' && args.continueFrom.trim()) {
           if (!deps.continuePart) notes.push('continuação: indisponível nesta versão');
           else { try { const c = deps.continuePart(args.continueFrom.trim(), p.id); notes.push(`parte ${c.part} de ${args.continueFrom.trim()}: ${c.characters} personagem(ns), ${c.copied} retrato(s)/cenário(s) copiados`); } catch (e) { notes.push(`continuação falhou (${(e as Error).message.slice(0, 120)})`); } }
