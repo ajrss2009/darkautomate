@@ -3234,8 +3234,26 @@ async function qwenFirstFrame(c: ExecContext, o: ExecutorOptions, gen: string, p
   if (!c.scene) return undefined;
   try {
       const refs = ref2vPictures(c.settings, c.project, c.projectDir, c.scene, { storyboard: false });
-      const cast = refs.pictures.map((p, i) => ({ p, f: refs.files[i] })).filter((x) => (x.p.role === 'character' || x.p.role === 'location') && x.f && fs.existsSync(x.f))
-        .sort((x, y) => (x.p.role === 'location' ? -1 : 0) - (y.p.role === 'location' ? -1 : 0)).slice(0, 5);
+      const sc0 = c.scene;
+      let cast = refs.pictures.map((p, i) => ({ p, f: refs.files[i] })).filter((x) => (x.p.role === 'character' || x.p.role === 'location') && x.f && fs.existsSync(x.f));
+      /* só quem a cena NOMEIA, nome mais longo primeiro: "Helena (cinco anos depois)" não traz também a Helena grávida
+         (Knockout ep1 s28/s29, 27/12: as duas lado a lado numa folha de estúdio) */
+      let intent = `${sc0.visualIntent ?? ''} ${sc0.title ?? ''} ${sc0.speaker ?? ''}`.toLowerCase();
+      const named = new Set<string>();
+      for (const x of cast.filter((y) => y.p.role === 'character').sort((a, b) => b.p.name.length - a.p.name.length)) {
+        const k = x.p.name.toLowerCase(); if (k && intent.includes(k)) { named.add(x.p.name); intent = intent.split(k).join(' '); }
+      }
+      if (named.size) cast = cast.filter((x) => x.p.role !== 'character' || named.has(x.p.name));
+      /* sem foto do cenário: o 1º quadro da cena anterior no MESMO lugar entra como cenário (a sala da mansão do s26) */
+      if (!cast.some((x) => x.p.role === 'location') && sc0.location) {
+        const idx = c.project.scenes.findIndex((x) => x.id === sc0.id);
+        for (let k = idx - 1; k >= 0; k--) {
+          const pv = c.project.scenes[k]!; if (pv.location !== sc0.location || !pv.firstFrame) continue;
+          const pf = path.isAbsolute(pv.firstFrame) ? pv.firstFrame : path.join(c.projectDir, pv.firstFrame);
+          if (fs.existsSync(pf)) { cast.unshift({ p: { role: 'location', name: sc0.location } as (typeof cast)[number]['p'], f: pf }); break; }
+        }
+      }
+      cast = cast.sort((x, y) => (x.p.role === 'location' ? -1 : 0) - (y.p.role === 'location' ? -1 : 0)).slice(0, 5);
       const res = ff.resolution(c.project.aspect);
       const sz = fitArea(res.w, res.h, 1, 16);
       const hasBg = cast[0]?.p.role === 'location';
@@ -3243,7 +3261,7 @@ async function qwenFirstFrame(c: ExecContext, o: ExecutorOptions, gen: string, p
       const wan = Wan2gpClient.get(c.settings.wan2gp!, path.join(o.toolsDir ?? path.resolve(__dirname, '../../tools'), 'wan2gp_bridge.py'));
       c.log(`sem quadro de abertura: gerando o 1º quadro no Qwen Image 2.1 com ${cast.length} referência(s)…`);
       const r = await wan.generate('qwen_image_21_turbo_7B', {
-        prompt: `${cast.length ? roles + '. Keep each character\'s exact face, hair and clothing. ' : ''}First frame of a live-action film shot: ${prompt.slice(0, 1500)}`,
+        prompt: `${cast.length ? roles + '. Keep each character\'s exact face, hair and clothing. ' : ''}A cinematic live-action film still${sc0.location ? ` in the ${sc0.location}` : ''}: the characters are inside the real environment, interacting naturally, in the poses of the action — NOT a character reference sheet, NOT a line-up of people standing side by side, NO plain or grey studio background.${sc0.setting ? ` Lighting and set: ${sc0.setting}.` : ''} Action: ${prompt.slice(0, 1400)}`,
         ...(cast.length ? { image_refs: cast.map((x) => x.f!), video_prompt_type: hasBg ? 'KI' : 'I' } : {}),
         image_mode: 1, resolution: `${sz.width}x${sz.height}`, num_inference_steps: 8, guidance_scale: 1, seed: seed || 1, batch_size: 1,
       }, c.signal, c.log);
@@ -3279,7 +3297,8 @@ async function remixStoryboardFrames(c: ExecContext, o: ExecutorOptions): Promis
     if (!orig) {
       c.log(`storyboard: sem o plano do original para o ${label}`);
       /* cena além do fim do original (Knockout ep1 s27–s29, 27/12): o 1º quadro sai do Qwen Image 2.1 com o elenco da cena */
-      if (!end) { const g = await qwenFirstFrame(c, o, auto, String(sc.prompt ?? sc.title ?? '')); if (g) { sc[key] = rel(g); files.push(g); c.log(`storyboard: ${label} gerado pelo Qwen Image 2.1 (${rel(g)})`); } }
+      /* 1º e último quadro (o último = o fim da ação, outra semente), para o vídeo ir com início e fim (Guru H3) */
+      { const act = String(sc.videoPrompt ?? sc.visualIntent ?? sc.title ?? ''); const g = await qwenFirstFrame(c, o, auto, end ? `The END of the shot, the action already completed: ${act}` : `The START of the shot: ${act}`, end ? 7 : 1); if (g) { sc[key] = rel(g); files.push(g); c.log(`storyboard: ${label} gerado pelo Qwen Image 2.1 (${rel(g)})`); } }
       continue;
     }
     let kf: string | undefined;
