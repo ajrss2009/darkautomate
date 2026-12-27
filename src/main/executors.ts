@@ -2845,24 +2845,27 @@ async function swapCropBox(c: ExecContext, seg: string, target: string, keep: st
   if (!dims.W || !dims.H || !dims.d) return undefined;
   const cache = path.join(dir, `recorte-${key.replace(/[^\d.+]/g, '')}.json`);
   let nb: number[] | undefined;
-  try { const j = JSON.parse(fs.readFileSync(cache, 'utf8')) as { target?: string; box?: number[] }; if (j.target === target) nb = j.box; } catch { /* perguntar */ }
+  try { const j = JSON.parse(fs.readFileSync(cache, 'utf8')) as { target?: string; box?: number[]; v?: number }; if (j.target === target && j.v === 2) nb = j.box; } catch { /* perguntar */ }
   if (!nb) {
     const frs: string[] = [];
-    for (const [j, t] of [0.05, 0.5, 0.95].entries()) {
+    /* 8 quadros: com 3 a caixa cortava a cabeça/cauda quando o gato se inclinava ou pulava entre eles (gatos v5, 27/12) */
+    for (const [j, t] of [0.03, 0.17, 0.31, 0.45, 0.59, 0.73, 0.87, 0.97].entries()) {
       const fr = path.join(dir, `recorte-${key.replace(/[^\d.+]/g, '')}-${j}.jpg`);
       await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-ss', (dims.d * t).toFixed(3), '-i', seg, '-frames:v', '1', fr], c.signal).catch(() => undefined);
       if (fs.existsSync(fr)) frs.push(fr);
     }
-    if (frs.length < 3) return undefined;
-    const out = await askProjectHarnessJson(c, `Images 1 to 3 are frames (${dims.W}x${dims.H}) of the same video shot, in time order.\nTarget character: ${target}.${keep ? `\nOther characters (NOT the target): ${keep}.` : ''}\nGive ONE bounding box that contains the whole target character in ALL three frames (the union of its positions), as tight as possible, and that leaves out the other characters as much as possible.\nAnswer ONLY with JSON: {"seen":"one short sentence describing where the target is","box":[x0,y0,x1,y1]} with coordinates normalized from 0 to 1 (x from the left, y from the top).`, frs, dir);
+    if (frs.length < 6) return undefined;
+    const out = await askProjectHarnessJson(c, `Images 1 to ${frs.length} are frames (${dims.W}x${dims.H}) of the same video shot, in time order.\nTarget character: ${target}.${keep ? `\nOther characters (NOT the target): ${keep}.` : ''}\nGive ONE bounding box that contains the whole target character in ALL these frames (the union of its positions), including head, ears, paws and the full tail, even when it leans, jumps or walks, and that leaves out the other characters as much as possible.\nAnswer ONLY with JSON: {"seen":"one short sentence describing where the target is","box":[x0,y0,x1,y1]} with coordinates normalized from 0 to 1 (x from the left, y from the top).`, frs, dir);
     try { const j = JSON.parse(out) as { box?: unknown; seen?: string }; if (Array.isArray(j.box) && j.box.length === 4 && j.box.every((v) => typeof v === 'number') && (j.seen ?? '').trim().length > 8) nb = j.box as number[]; } catch { /* sem resposta */ }
     if (!nb) { c.log('troca por recorte: o revisor não deu a caixa do personagem — janela inteira'); return undefined; }
-    fs.writeFileSync(cache, JSON.stringify({ target, box: nb }, null, 2));
+    fs.writeFileSync(cache, JSON.stringify({ target, box: nb, v: 2 }, null, 2));
   }
   let [x0, y0, x1, y1] = nb.map((v) => Math.max(0, Math.min(1, v > 1.5 ? v / 1000 : v))) as [number, number, number, number];
   if (x1 < x0) [x0, x1] = [x1, x0];
   if (y1 < y0) [y0, y1] = [y1, y0];
-  const m = 0.08; x0 = Math.max(0, x0 - m); y0 = Math.max(0, y0 - m); x1 = Math.min(1, x1 + m); y1 = Math.min(1, y1 + m);
+  const m = 0.12; x0 = Math.max(0, x0 - m); y0 = Math.max(0, y0 - m); x1 = Math.min(1, x1 + m); y1 = Math.min(1, y1 + m);
+  /* perto da moldura: vai até ela (sem faixa fina do original na borda) */
+  if (x0 < 0.1) x0 = 0; if (y0 < 0.1) y0 = 0; if (x1 > 0.9) x1 = 1; if (y1 > 0.9) y1 = 1;
   const area = (x1 - x0) * (y1 - y0);
   if (area > 0.8 || x1 - x0 < 0.15 || y1 - y0 < 0.15) { c.log(`troca por recorte: caixa de ${Math.round(area * 100)}% da área — janela inteira`); return undefined; }
   const x = Math.floor((x0 * dims.W) / 2) * 2, y = Math.floor((y0 * dims.H) / 2) * 2;
@@ -5879,11 +5882,15 @@ async function h3SwapRefine(c: ExecContext, o: ExecutorOptions): Promise<ExecRes
       const pick = res.files.find((f) => /\.(mp4|mov|webm|mkv)$/i.test(f) && fs.existsSync(f));
       if (!pick) throw new Error(`o H3 (troca de personagem) não gerou a janela ${i + 1}: ${res.files.join(', ')}`);
       if (box) {
-        /* cola o recorte trocado sobre a janela da passada anterior; borda suavizada só nos lados que não tocam a moldura */
+        /* cola o recorte trocado sobre a janela da passada anterior SÓ onde o H3 mudou algo (máscara pela diferença, dilatada e
+           desfocada) — o retângulo inteiro deixava a área delimitada visível (cor do fundo refeita, gatos v5 27/12); a borda
+           suavizada nos lados que não tocam a moldura continua */
         const F = Math.max(8, Math.round(Math.min(box.w, box.h) * 0.08));
         const dl = box.x > 0 ? 'X' : '99999', dr = box.x + box.w < box.W ? '(W-1-X)' : '99999', dt = box.y > 0 ? 'Y' : '99999', db = box.y + box.h < box.H ? '(H-1-Y)' : '99999';
         await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-i', seg, '-i', pick, '-filter_complex',
-          `[1:v]scale=${box.w}:${box.h},fps=24,setsar=1,format=rgba,geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a='255*clip(min(min(${dl},${dr}),min(${dt},${db}))/${F},0,1)'[fg];[0:v]fps=24,setsar=1[bg];[bg][fg]overlay=${box.x}:${box.y}:eof_action=pass,scale=${W}:${H}:force_original_aspect_ratio=decrease,pad=${W}:${H}:(ow-iw)/2:(oh-ih)/2,format=yuv420p[v]`,
+          `[1:v]scale=${box.w}:${box.h},fps=24,setsar=1,format=rgb24,split[fa][fb];[0:v]fps=24,setsar=1,format=rgb24,split[bg][b2];[b2]crop=${box.w}:${box.h}:${box.x}:${box.y}[oc];`
+          + `[fb][oc]blend=all_mode=difference:shortest=1,format=gray,lut=y='if(gt(val\\,26)\\,255\\,0)',dilation,dilation,dilation,dilation,dilation,dilation,dilation,dilation,gblur=sigma=7,geq=lum='lum(X\\,Y)*clip(min(min(${dl}\\,${dr})\\,min(${dt}\\,${db}))/${F}\\,0\\,1)'[m];[fa][m]alphamerge[fg];`
+          + `[bg][fg]overlay=${box.x}:${box.y}:eof_action=pass,scale=${W}:${H}:force_original_aspect_ratio=decrease,pad=${W}:${H}:(ow-iw)/2:(oh-ih)/2,format=yuv420p[v]`,
           '-map', '[v]', '-t', sg.d.toFixed(3), '-an', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18', part], c.signal);
       } else await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-i', pick, '-t', sg.d.toFixed(3), '-an', '-vf', `scale=${W}:${H}:force_original_aspect_ratio=decrease,pad=${W}:${H}:(ow-iw)/2:(oh-ih)/2,fps=24,setsar=1,format=yuv420p`, '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18', part], c.signal);
       fs.writeFileSync(sig, wantSig);
