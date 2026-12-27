@@ -2384,6 +2384,45 @@ function importStudioData(data){
     setObjSize(selectedObj,objSize(selectedObj)*(e.key===']'?1.1:1/1.1));showSz();genRender();e.preventDefault();e.stopImmediatePropagation();
   },true);
   syncUi();
+  /* ===== ALTURA EM METROS + BONECOS SALVOS PARA REUSO =====
+     A altura do boneco aparece em metros (100% = 1,75 m) e pode ser digitada. "Salvar boneco" guarda nome, cor, altura,
+     pose e fala padrão; os salvos ficam no app (todos os projetos) e entram em qualquer plano com um clique. */
+  var BASE_H=1.75,PKEY='sb-bonecos-salvos';
+  var hIn=document.createElement('input');hIn.id='dollHeight';hIn.type='number';hIn.step='0.01';hIn.min='0.35';hIn.max='7';hIn.title='altura em metros';hIn.style.cssText='width:62px';
+  szLab.appendChild(document.createTextNode(' '));szLab.appendChild(hIn);szLab.appendChild(document.createTextNode(' m'));
+  function showH(){if(selectedObj&&selectedObj.userData.doll&&document.activeElement!==hIn)hIn.value=(objSize(selectedObj)*BASE_H).toFixed(2);}
+  hIn.onchange=function(){var d=selectedObj;if(!d||!d.userData.doll)return;var m=Number(String(hIn.value).replace(',','.'));if(!(m>0))return;setObjSize(d,m/BASE_H);showSz();genRender();};
+  var oldShowSz=showSz;showSz=function(){oldShowSz();showH();};
+  var oldSzIn=$('dollSize').oninput;$('dollSize').oninput=function(){oldSzIn&&oldSzIn();showH();};
+  var oldSync4=syncUi;syncUi=function(){oldSync4();hIn.disabled=!(selectedObj&&selectedObj.userData.doll);showH();};
+  function presets(){try{return JSON.parse(localStorage.getItem(PKEY)||'[]');}catch(e){return [];}}
+  function savePresets(a){localStorage.setItem(PKEY,JSON.stringify(a));fillPresets();}
+  var pr=document.createElement('span');pr.style.cssText='display:inline-flex;gap:4px;align-items:center';
+  pr.innerHTML='<button id="dollSave" title="guarda o boneco selecionado (nome, cor, altura, pose, fala) para usar em outros planos e projetos">💾 Salvar boneco</button>'+
+    '<select id="dollPresets" title="bonecos salvos"></select><button id="dollUse" title="coloca o boneco salvo no plano">+ usar</button><button id="dollDelPreset" title="apaga o boneco salvo">×</button>';
+  row.insertBefore(pr,row.lastElementChild);
+  function fillPresets(){var a=presets(),sel=$('dollPresets');sel.innerHTML=a.length?a.map(function(p,i){return '<option value="'+i+'">'+esc(p.name)+' · '+(p.size*BASE_H).toFixed(2)+' m</option>';}).join(''):'<option value="">(nenhum salvo)</option>';$('dollUse').disabled=$('dollDelPreset').disabled=!a.length;}
+  fillPresets();
+  $('dollSave').onclick=function(){
+    var d=selectedObj;if(!d||!d.userData.doll){toast('Selecione um boneco para salvar.');return;}
+    var u=d.userData.doll,a=presets(),p={name:u.name,color:u.color,size:+objSize(d).toFixed(3),pose:u.pose,say:u.say||''};
+    var i=a.findIndex(function(x){return x.name===p.name;});if(i>=0)a[i]=p;else a.push(p);
+    savePresets(a);$('dollPresets').value=String(i>=0?i:a.length-1);toast('Boneco salvo: '+p.name+' ('+(p.size*BASE_H).toFixed(2)+' m)');
+  };
+  $('dollUse').onclick=function(){
+    var p=presets()[Number($('dollPresets').value)];if(!p)return;
+    var x=dolls.length%2?1:-1;x*=.6+.4*Math.floor(dolls.length/2);
+    addDoll({name:p.name,color:p.color,size:p.size,pose:p.pose,say:p.say,x:x+orbit.target.x,z:orbit.target.z}).then(function(r){if(r){selectObject(r);syncUi();toast('Boneco: '+p.name);}});
+  };
+  $('dollDelPreset').onclick=function(){var a=presets(),i=Number($('dollPresets').value);if(!a[i])return;var n=a[i].name;a.splice(i,1);savePresets(a);toast('Boneco salvo apagado: '+n);};
+  /* gerar pela cena / pré-visualizar: personagem com boneco salvo do mesmo nome usa a cor e a altura dele */
+  var oldAddDoll4=addDoll;
+  addDoll=async function(o){
+    o=o||{};var nm=String(o.name||'').toUpperCase(),p=presets().find(function(x){return String(x.name).toUpperCase()===nm;});
+    if(p&&o.silent&&o.kind!=='ator'){o=Object.assign({},o);if(o.color==null)o.color=p.color;if(!o.size||o.size===1)o.size=p.size;}
+    return oldAddDoll4(o);
+  };
+  syncUi();
   /* texto livre → plano: "NOME: fala" vira quem fala e o balão; o resto é a ação (enquadramento, ângulo, lugar, hora e
      poses saem das palavras, em português ou inglês). Nomes: o elenco do projeto, os que falam e palavras em MAIÚSCULAS. */
   /* prompt de vídeo pronto (formato MiniMax H3 / Guru): tira cabeçalhos e som, acha personagens apresentados como
