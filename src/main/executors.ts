@@ -5908,6 +5908,17 @@ async function h3SwapRefine(c: ExecContext, o: ExecutorOptions): Promise<ExecRes
      Ideia do usuário (gatos na cozinha, 27/12): as passadas com recorte deixavam a área delimitada visível e o H3 com a LoRA
      trocava sempre o gato do centro; o vídeo inteiro num pedido só quebra (2ª janela mostra as fotos, 3ª volta ao original).
      swapMode: 'passes' volta às passadas por personagem */
+  /* descrição CURTA do personagem novo: com a nota inteira ("Hyper-realistic … photorealistic …") o UltraFrame devolveu a
+     foto de referência num fundo de estúdio em vez da cozinha (gatos, trechos 2 e 3, 27/12) */
+  const shortSubject = (t: string) => t.replace(/^[^:]*?\b(?:entra|no lugar)\b[^:]*:\s*/i, '').replace(/\b(?:hyper-?realistic|photorealistic|ultra-?realistic|realistic)\b\s*/gi, '')
+    .split(/(?<=[.;])\s/)[0]!.replace(/[.;]\s*$/, '').slice(0, 170).trim();
+  /* o trecho gerado ainda é a MESMA cena? SSIM mínimo (2 quadros/s, cinza, 72x128) contra o trecho original: os bons deram
+     0,42–0,52; os que viraram a foto de estúdio, 0,08–0,14 */
+  const sceneKept = async (gen: string, orig: string): Promise<number> => {
+    const r = await ff.run(c.settings.ffmpeg, ['-v', 'error', '-i', gen, '-i', orig, '-lavfi', '[0]fps=2,scale=72:128,format=gray[a];[1]fps=2,scale=72:128,format=gray[b];[a][b]ssim=stats_file=-', '-f', 'null', '-'], c.signal).catch(() => ({ stdout: '', stderr: '' }));
+    const v = [...`${r.stdout}\n${r.stderr}`.matchAll(/All:([\d.]+)/g)].map((m) => Number(m[1]));
+    return v.length ? Math.min(...v) : 1;
+  };
   const runChunks = async (): Promise<string> => {
     const cdir = path.join(dir, 'trechos'); fs.mkdirSync(cdir, { recursive: true });
     const cmodel = String(prm['chunkModel'] ?? 'minimax_h3_ref2va_pruned_ultraframe');
@@ -5942,7 +5953,7 @@ async function h3SwapRefine(c: ExecContext, o: ExecutorOptions): Promise<ExecRes
       let gen = chunk;
       if (here.length) {
         const prompt = [here.length > 1 ? `Replace the ${here.length} characters in <Video 1>:` : 'Replace one character in <Video 1>:',
-          ...here.map((x, k) => `- the one who is ${x.target} becomes the character in <Picture ${k + 1}>: ${subjectOf(x.r)}.`),
+          ...here.map((x, k) => `- the one who is ${x.target} becomes the character in <Picture ${k + 1}>: ${shortSubject(subjectOf(x.r))}.`),
           `Take only the identity (face, fur or hair colour, markings, accessories) from ${here.length > 1 ? 'each picture' : '<Picture 1>'}. Each new character does exactly what the one it replaces does in <Video 1>, at every moment: same pose, gaze, expression, movement, entrances and exits, holding the same objects.`,
           'Every other person, animal and object in <Video 1> stays as it is; add no person, hand or animal that is not in <Video 1>.',
           'Same place, camera, framing, lighting, cuts and timing as <Video 1>, from its first frame to its last. Preserve the sound of <Video 1>. No caption or text anywhere.'].join('\n');
@@ -5950,12 +5961,21 @@ async function h3SwapRefine(c: ExecContext, o: ExecutorOptions): Promise<ExecRes
         const outF = path.join(cdir, `gerado-${String(i + 1).padStart(2, '0')}.mp4`), sigF = outF + '.sig';
         if (fs.existsSync(outF) && (() => { try { return fs.readFileSync(sigF, 'utf8') === sig; } catch { return false; } })()) { c.log(`${tag}: reaproveitado`); gen = outF; }
         else {
-          c.log(`${tag}: H3 ${cmodel} — ${here.map((x) => path.basename(x.r.f)).join(' + ')}…`);
-          const res = await client.generate(cmodel, { prompt, video_guide: chunk, image_refs: here.map((x) => x.r.f), video_prompt_type: 'IVU', audio_prompt_type: 'KS',
-            video_length: `${Math.max(2, Math.round(sg.d))}s`, resolution: `${size.width}x${size.height}`, seed }, c.signal, c.log);
-          const pick = res.files.find((x) => /\.(mp4|mov|webm|mkv)$/i.test(x) && fs.existsSync(x));
-          if (!pick) throw new Error(`o H3 não gerou o ${tag}: ${res.files.join(', ')}`);
-          fs.copyFileSync(pick, outF); fs.writeFileSync(sigF, sig); gen = outF;
+          const tries = clamp(Number(prm['chunkTries'] ?? 3) || 3, 1, 5);
+          let best = -1;
+          for (let k = 0; k < tries; k++) {
+            c.log(`${tag}: H3 ${cmodel} — ${here.map((x) => path.basename(x.r.f)).join(' + ')}${k ? ` (tentativa ${k + 1}, outra semente)` : ''}…`);
+            const res = await client.generate(cmodel, { prompt, video_guide: chunk, image_refs: here.map((x) => x.r.f), video_prompt_type: 'IVU', audio_prompt_type: 'KS',
+              video_length: `${Math.max(2, Math.round(sg.d))}s`, resolution: `${size.width}x${size.height}`, seed: (seed + k * 7919) % 2147483647 }, c.signal, c.log);
+            const pick = res.files.find((x) => /\.(mp4|mov|webm|mkv)$/i.test(x) && fs.existsSync(x));
+            if (!pick) throw new Error(`o H3 não gerou o ${tag}: ${res.files.join(', ')}`);
+            const sim = await sceneKept(pick, chunk);
+            c.log(`${tag}: semelhança com a cena original ${sim.toFixed(2)}${sim < 0.3 ? ' — a cena se perdeu' : ''}`);
+            if (sim > best) { best = sim; fs.copyFileSync(pick, outF); }
+            if (sim >= 0.3) break;
+          }
+          if (best < 0.3) c.log(`${tag}: nenhuma tentativa manteve a cena — fica a melhor (${best.toFixed(2)})`);
+          fs.writeFileSync(sigF, sig); gen = outF;
         }
       } else c.log(`${tag}: nenhum personagem a trocar — trecho copiado do original`);
       /* mesma medida, fps e duração exata do trecho (último quadro repetido se o H3 entregou um pouco menos) */
