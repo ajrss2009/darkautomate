@@ -1072,7 +1072,8 @@ export async function runRoute(opts: RunOptions): Promise<{ ok: boolean; error?:
       }
     }
     /* quadro inicial escolhido (storyboard) ou continuidade da cena anterior: vira a imagem da cena */
-    if (step.kind === 'image' && scene && (scene.firstFrame || scene.continuityFrom)) {
+    /* novo ângulo pedido (angleRefresh): a etapa roda mesmo com quadro escolhido — ela redesenha os quadros prontos */
+    if (step.kind === 'image' && scene && (scene.firstFrame || scene.continuityFrom) && !(step.params as Record<string, unknown> | undefined)?.['angleRefresh']) {
       const f = sceneFrameFile(project, scene, projectDir, 'first');
       if (f && fs.existsSync(f)) {
         const why = scene.firstFrame ? 'quadro inicial escolhido no storyboard' : `continuidade da cena ${scene.continuityFrom}`;
