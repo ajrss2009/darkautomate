@@ -2254,6 +2254,30 @@ const wan2gpExec = (o: ExecutorOptions): Executor => async (c) => {
   const firstFile = c.scene ? sceneFrameFile(c.project, c.scene, c.projectDir, 'first') : undefined;
   const firstImg = firstFile && fs.existsSync(firstFile) ? firstFile : prevImg;
   if (firstImg) vars['init_image'] = firstImg;                       // caminho absoluto local
+  /* imagem->vídeo SEM quadro de abertura (remix: cena além do fim do original, ou a troca no quadro falhou — Knockout ep1
+     s27–s29, 27/12): o 1º quadro sai do Qwen Image 2.1 Turbo no Wan2GP com o elenco da cena como referência */
+  if (!vars['init_image'] && c.step.kind === 'video' && c.scene && c.sceneDir && JSON.stringify(tpl.settings ?? {}).includes('{{init_image}}')) {
+    const gen = path.join(c.sceneDir, 'storyboard', 'gerado-inicio.png');
+    if (fs.existsSync(gen)) vars['init_image'] = gen;
+    else try {
+      const refs = ref2vPictures(c.settings, c.project, c.projectDir, c.scene, { storyboard: false });
+      const cast = refs.pictures.map((p, i) => ({ p, f: refs.files[i] })).filter((x) => (x.p.role === 'character' || x.p.role === 'location') && x.f && fs.existsSync(x.f))
+        .sort((x, y) => (x.p.role === 'location' ? -1 : 0) - (y.p.role === 'location' ? -1 : 0)).slice(0, 5);
+      const res = ff.resolution(c.project.aspect);
+      const sz = fitArea(res.w, res.h, 1, 16);
+      const hasBg = cast[0]?.p.role === 'location';
+      const roles = cast.map((x, i) => `image ${i + 1} is ${x.p.role === 'location' ? 'the setting' : x.p.name}`).join('; ');
+      const wan = Wan2gpClient.get(c.settings.wan2gp!, path.join(o.toolsDir ?? path.resolve(__dirname, '../../tools'), 'wan2gp_bridge.py'));
+      c.log(`sem quadro de abertura: gerando o 1º quadro no Qwen Image 2.1 com ${cast.length} referência(s)…`);
+      const r = await wan.generate('qwen_image_21_turbo_7B', {
+        prompt: `${cast.length ? roles + '. Keep each character\'s exact face, hair and clothing. ' : ''}First frame of a live-action film shot: ${String(vars['prompt'] ?? '').slice(0, 1500)}`,
+        ...(cast.length ? { image_refs: cast.map((x) => x.f!), video_prompt_type: hasBg ? 'KI' : 'I' } : {}),
+        image_mode: 1, resolution: `${sz.width}x${sz.height}`, num_inference_steps: 8, guidance_scale: 1, seed: Number(vars['seed']) || 1, batch_size: 1,
+      }, c.signal, c.log);
+      const out = r.files.find((x) => /\.(png|jpe?g|webp)$/i.test(x) && fs.existsSync(x));
+      if (out) { fs.mkdirSync(path.dirname(gen), { recursive: true }); fs.copyFileSync(out, gen); vars['init_image'] = gen; }
+    } catch (e) { if (c.signal.aborted) throw e; c.log(`⚠ 1º quadro pelo Qwen Image 2.1 falhou (${(e as Error).message.slice(0, 140)})`); }
+  }
   /* último quadro: só quando o template declara {{last_frame}} (primeiro/último); senão o loop repete o primeiro */
   if (c.scene && placeholders(tpl.settings).includes('last_frame')) {
     const lastFile = sceneFrameFile(c.project, c.scene, c.projectDir, 'last');
