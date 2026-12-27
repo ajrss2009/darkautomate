@@ -61,6 +61,16 @@
     [/lean|apoiad|encostad/, 'leaning'], [/recoil|flinch|scream|grita|shock|startl|assust/, 'hurt'],
     [/talk|speak|says|tells|answers|fala|diz|responde|pergunta/, 'talking'],
   ];
+  /* altura relativa pelo texto: criança, bebê, anão, gigante… (1 = adulto) */
+  function sizeFor(text) {
+    var t = low(text);
+    if (/\b(baby|bebê|toddler)\b/.test(t)) return 0.45;
+    if (/\b(child|kid|little (girl|boy)|criança|menin[oa]|garot[oa]|tiny|minúscul|small creature|pequenin)/.test(t)) return 0.62;
+    if (/\b(dwarf|anã|anão|short (man|woman)|baixinh)/.test(t)) return 0.8;
+    if (/\b(giant|gigante|colossal|towering|huge (man|woman|robot|creature)|enorme)/.test(t)) return 2.2;
+    if (/\b(tall|alt[oa] e|very tall|altíssim)/.test(t)) return 1.12;
+    return 1;
+  }
   function poseFor(text, speaking) { var p = pick(POSE_WORDS, text, ''); return p || (speaking ? 'talking' : 'standing'); }
 
   /* o trecho da ação que fala de UM personagem (a frase com o nome dele); sem frase própria, a ação inteira */
@@ -174,7 +184,7 @@
       var p = spots[i];
       if (hint !== null && names.length > 1) p = { x: hint * (vertical ? 0.45 : 0.9), z: p.z };
       var speaking = !!(shot.speaker && String(shot.speaker).toUpperCase() === n && shot.line);
-      return { name: n, pose: poseFor(about, speaking), x: +p.x.toFixed(3), z: +p.z.toFixed(3), ry: 0, speaking: speaking };
+      return { name: n, pose: poseFor(about, speaking), x: +p.x.toFixed(3), z: +p.z.toFixed(3), ry: 0, speaking: speaking, size: sizeFor(about) };
     });
     /* sem lado dito para ninguém e com dois: mantém a ordem de entrada (esquerda→direita); com lados ditos, quem não disse vai para o lado livre */
     if (actors.length === 2 && actors[0].x === actors[1].x) actors[1].x = -actors[0].x || (vertical ? 0.45 : 0.8);
@@ -198,6 +208,10 @@
       tz = actors.reduce(function (s, a) { return s + a.z; }, 0) / actors.length;
       theta = /profile|perfil|side view|lateral/.test(low(desc)) ? 1.2 : 0.18;
     }
+    /* personagens fora do tamanho adulto: o close mira na cabeça de quem está em foco; o plano aberto cabe o mais alto */
+    var tall = actors.reduce(function (m, a) { return Math.max(m, a.size || 1); }, 1);
+    if (focus && (size === 'close' || size === 'closeUp') && (focus.size || 1) !== 1) { cam.ty *= focus.size; cam.r *= Math.max(0.6, focus.size); }
+    else if (tall > 1) { cam.r *= tall; cam.ty = Math.min(cam.ty * tall, 0.9 * tall + 0.3); }
     var place = [ctx.location, ctx.setting].join(' ') || shot.action;
     /* insert (mão/objeto): mira baixa, nas mãos */
     if (/insert|detalhe/.test(low(desc)) || (size === 'closeUp' && /^[^.]{0,60}\b(hands?|mãos?)\b/.test(low(shot.action)))) cam.ty = 1.05;
@@ -238,7 +252,7 @@
       }).join('') + '</table></html>';
   }
 
-  var api = { parseSize: parseSize, parseAngle: parseAngle, parseMove: parseMove, poseFor: poseFor, namesIn: namesIn, castOffsets: castOffsets, envFor: envFor, moodFor: moodFor,
+  var api = { parseSize: parseSize, parseAngle: parseAngle, parseMove: parseMove, poseFor: poseFor, sizeFor: sizeFor, namesIn: namesIn, castOffsets: castOffsets, envFor: envFor, moodFor: moodFor,
     cameraFor: cameraFor, planShot: planShot, shotTableRows: shotTableRows, shotTableCsv: shotTableCsv, shotTableHtml: shotTableHtml, MOODS: MOODS, SIZE_PT: SIZE_PT };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.SBPrevis = api;
 })(typeof window !== 'undefined' ? window : this);

@@ -608,6 +608,9 @@ main().catch((e) => { console.error(e); process.exit(1); });
     assert.match(PV.shotTableCsv(rows), /S01·1;0;2;plano geral/); assert.match(PV.shotTableHtml('T', rows), /tabela de planos/);
     assert.equal(PV.moodFor('Green code rains around him, neon city'), 'noite'); assert.equal(PV.moodFor('heavy rain at night'), 'chuva');
     assert.equal(PV.poseFor('white gloves, stands between'), 'standing'); assert.equal(PV.poseFor('Amy reaches toward him'), 'pointing');
+    assert.equal(PV.sizeFor('a little girl'), 0.62); assert.equal(PV.sizeFor('a giant robot'), 2.2); assert.equal(PV.sizeFor('a man'), 1);
+    const pg = PV.planShot({ framing: 'wide shot', action: 'LUNA, a little girl, holds the hand of BORG, a giant robot.' }, { cast: ['LUNA', 'BORG'], aspect: 16 / 9 });
+    assert.ok(pg.cam.ty > 1.5 && pg.actors[1].size === 2.2);
     console.log('previs 3D: OK');
   }
 }

@@ -2332,6 +2332,58 @@ function importStudioData(data){
   syncUi=function(){oldSync2();var d=selectedObj&&selectedObj.userData.doll?selectedObj:null;sayIn.disabled=!d;if(d&&document.activeElement!==sayIn)sayIn.value=d.userData.doll.say||'';};
   syncUi();
 
+  /* ===== TAMANHO DE BONECOS E OBJETOS (criança, gigante, objeto em escala) =====
+     No boneco só o corpo cresce (nome e balão ficam legíveis, acompanhando a altura da cabeça); objeto/GLB escala inteiro. */
+  function objSize(o){return (o&&o.userData.sz)||1;}
+  function setObjSize(o,sz){
+    if(!o)return;sz=Math.max(.2,Math.min(4,Number(sz)||1));o.userData.sz=sz;
+    if(o.userData.doll){
+      var model=o.children[0];if(model){if(model.userData.base==null)model.userData.base=model.scale.x;model.scale.setScalar(model.userData.base*sz);}
+      if(o.userData.label)o.userData.label.position.y=2.0*sz+(sz<1?.08:0);
+      if(o.userData.sayS)o.userData.sayS.position.y=1.98*sz+(sz<1?.1:0);
+      o.userData.doll.size=sz;
+    }else o.scale.setScalar(sz);
+    if(selectionHelper)selectionHelper.update();
+  }
+  window.__sbSetSize=setObjSize;
+  var oldAddDoll3=addDoll;
+  addDoll=async function(o){var r=await oldAddDoll3(o);if(r&&o&&o.size&&o.size!==1)setObjSize(r,o.size);return r;};
+  var oldSay=setDollSay;
+  setDollSay=function(d,t){oldSay(d,t);if(d&&d.userData.sayS&&objSize(d)!==1)d.userData.sayS.position.y=1.98*objSize(d)+(objSize(d)<1?.1:0);};
+  var oldSer3=serialize;
+  serialize=function(){var a=oldSer3();objects3d.forEach(function(o,i){var z=objSize(o);if(z!==1&&a[i])a[i].size=+z.toFixed(2);});return a;};
+  var oldRestore2=restore;
+  restore=async function(b){
+    await oldRestore2(b);
+    var list=(b&&b.scene3d)||[];
+    list.forEach(function(it,i){if(it.size&&objects3d[i]&&!it.glb&&it.kind!=='ator')setObjSize(objects3d[i],it.size);});
+    genRender();
+  };
+  var oldGlbObj=loadGlbObject;
+  loadGlbObject=async function(name,o){var m=await oldGlbObj(name,o);if(m&&o&&o.size)setObjSize(m,o.size);return m;};
+  /* o tamanho vai na descrição de posições para o gerador */
+  var oldLayout=layoutText;
+  layoutText=function(){
+    var t=oldLayout();if(!t)return t;
+    dolls.forEach(function(d){var z=objSize(d);if(z===1)return;var w=z<.75?'child-sized, much smaller than the others':z<.92?'shorter than the others':z>1.6?'giant, towering over everything':'taller than the others';
+      t=t.replace(new RegExp('(^|; )('+d.userData.doll.name.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+': [^;]*)'),function(m0,a,b2){return a+b2+', '+w;});});
+    return t;
+  };
+  window.__sbLayout=layoutText;
+  /* controle: deslizante "tamanho" (boneco ou objeto selecionado) + teclas [ e ] */
+  var szLab=document.createElement('label');szLab.innerHTML='tamanho <input id="dollSize" type="range" min="20" max="300" value="100"> <span id="dollSizeV" style="font-size:10px">100%</span>';
+  row.insertBefore(szLab,row.querySelector('span'));
+  function showSz(){var z=objSize(selectedObj);$('dollSize').value=Math.round(z*100);$('dollSizeV').textContent=Math.round(z*100)+'%';}
+  $('dollSize').oninput=function(){if(selectedObj){setObjSize(selectedObj,Number($('dollSize').value)/100);$('dollSizeV').textContent=$('dollSize').value+'%';genRender();}};
+  var oldSync3=syncUi;
+  syncUi=function(){oldSync3();$('dollSize').disabled=!selectedObj;if(selectedObj)showSz();};
+  document.addEventListener('keydown',function(e){
+    if(!$('genPanel').classList.contains('open')||!selectedObj)return;
+    var tag=(e.target&&e.target.tagName||'').toLowerCase();if(tag==='input'||tag==='textarea'||tag==='select')return;
+    if(e.key!=='['&&e.key!==']')return;
+    setObjSize(selectedObj,objSize(selectedObj)*(e.key===']'?1.1:1/1.1));showSz();genRender();e.preventDefault();e.stopImmediatePropagation();
+  },true);
+  syncUi();
   /* texto livre → plano: "NOME: fala" vira quem fala e o balão; o resto é a ação (enquadramento, ângulo, lugar, hora e
      poses saem das palavras, em português ou inglês). Nomes: o elenco do projeto, os que falam e palavras em MAIÚSCULAS. */
   /* prompt de vídeo pronto (formato MiniMax H3 / Guru): tira cabeçalhos e som, acha personagens apresentados como
@@ -2376,7 +2428,7 @@ function importStudioData(data){
     for(var k=0;k<plan.actors.length;k++){
       var a=plan.actors[k],t=(talk||[]).filter(function(x){return x.who===a.name;}).map(function(x){return x.line;}).join(' ');
       if(!talk&&a.speaking&&b.src&&b.src.line)t=b.src.line;
-      await addDoll({name:a.name,pose:a.pose,x:a.x,z:a.z,ry:a.ry,say:t,silent:true});
+      await addDoll({name:a.name,pose:a.pose,x:a.x,z:a.z,ry:a.ry,say:t,size:a.size||1,silent:true});
     }
     orbit.theta=plan.cam.theta;orbit.phi=plan.cam.phi;orbit.r=plan.cam.r;orbit.tilt=plan.cam.tilt;orbit.target.set(plan.cam.tx,plan.cam.ty,plan.cam.tz);
     camera.fov=plan.cam.fov;camera.updateProjectionMatrix();
