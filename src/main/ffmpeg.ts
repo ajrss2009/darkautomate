@@ -281,7 +281,7 @@ export async function applyWatermark(ffmpeg: string, video: string, wm: Watermar
   const g = watermarkGraph({ ...wm, image: img }, tf, videoW);
   if (!g) return false;
   try {
-    await run(ffmpeg, ['-y', '-i', video, ...(img ? ['-loop', '1', '-i', img] : []), '-filter_complex', g, '-map', '[wm]', '-map', '0:a?', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-c:a', 'copy', '-shortest', out], signal);
+    await run(ffmpeg, ['-y', '-i', video, ...(img ? ['-loop', '1', '-i', img] : []), '-filter_complex', g, '-map', '[wm]', '-map', '0:a?', '-c:v', 'libx264', ...ENC_QUALITY, '-c:a', 'copy', '-shortest', out], signal);
   } finally { if (tf) fs.rmSync(tf, { force: true }); }
   return true;
 }
@@ -321,7 +321,9 @@ function xfadeGraph(segs: ConcatSeg[]): { graph: string; out: string } {
   return { graph: parts.join(';'), out: cur };
 }
 
-const X264 = ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-pix_fmt', 'yuv420p'];
+/* qualidade de entrega (séries de referência: 1080p a ~10 Mbps): CRF 17 no preset medium — antes veryfast/CRF 20 tirava textura */
+export const ENC_QUALITY = ['-preset', 'medium', '-crf', '17'];
+const X264 = ['-c:v', 'libx264', ...ENC_QUALITY, '-pix_fmt', 'yuv420p'];
 
 /**
  * Áudio contínuo de todas as cenas (a transição é só visual: a duração total não muda).
@@ -440,7 +442,7 @@ export async function makeSegment(ffmpeg: string, seg: SegmentInput, out: string
   const fps = seg.fps && seg.fps > 0 ? seg.fps : 30;
   const frames = seg.frames && seg.frames > 0 ? Math.round(seg.frames) : Math.max(1, Math.round(seg.seconds * fps));
   const seconds = frames / fps, dur = seconds.toFixed(6);
-  const vf = [`scale=${w}:${h}:force_original_aspect_ratio=decrease,pad=${w}:${h}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=${fps}`, ...effectFilters(seg.effects, seconds, w, h), ...(seg.mirror ? ['hflip'] : []), ...(seg.nameCard ? nameCardFilters(seg.nameCard, seconds, w, h) : []), 'format=yuv420p'].join(',');
+  const vf = [`scale=${w}:${h}:force_original_aspect_ratio=decrease:flags=lanczos,pad=${w}:${h}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=${fps}`, ...effectFilters(seg.effects, seconds, w, h), ...(seg.mirror ? ['hflip'] : []), ...(seg.nameCard ? nameCardFilters(seg.nameCard, seconds, w, h) : []), 'format=yuv420p'].join(',');
   const af = audioFades(seg.effects, seconds);
   /* mudo da cena: silencia só esta fala; o clipe e a legenda continuam */
   const mute = seg.muted ? ['volume=0'] : [];
@@ -474,7 +476,7 @@ export async function makeSegment(ffmpeg: string, seg: SegmentInput, out: string
     ? ['-filter_complex', `[1:a]aformat=channel_layouts=stereo${nvf ? ',' + nvf : ''},apad[n];[2:a]aformat=channel_layouts=stereo,volume=${sfxVol.toFixed(2)}[x];[n][x]amix=inputs=2:duration=first:normalize=0${af.length ? ',' + af.join(',') : ''}${mute.length ? ',' + mute.join(',') : ''},${pad.join(',')}[a]`, '-map', '0:v:0', '-map', '[a]']
     : ['-map', '0:v:0', '-map', '1:a:0', '-af', [nvf, ...af, ...mute, ...pad].filter(Boolean).join(',')];
   args.push(...audioArgs, '-frames:v', String(frames), '-t', dur, '-vf', vf,
-    '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-c:a', 'aac', '-ar', '44100', '-ac', '2', out);
+    '-c:v', 'libx264', ...ENC_QUALITY, '-c:a', 'aac', '-ar', '44100', '-ac', '2', out);
   await run(ffmpeg, args, signal);
 }
 
@@ -523,7 +525,7 @@ export function subtitleForceStyle(st: SubtitleStyle): string {
     st.box ? 'BorderStyle=3,Outline=1,BackColour=&H80000000' : 'BorderStyle=1,Outline=2,Shadow=0'].join(',');
 }
 export async function burnSubtitles(ffmpeg: string, video: string, srt: string, st: SubtitleStyle, out: string, signal?: AbortSignal) {
-  await run(ffmpeg, ['-y', '-i', video, '-vf', `subtitles='${filterPath(srt)}':force_style='${subtitleForceStyle(st)}'`, '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-c:a', 'copy', out], signal);
+  await run(ffmpeg, ['-y', '-i', video, '-vf', `subtitles='${filterPath(srt)}':force_style='${subtitleForceStyle(st)}'`, '-c:v', 'libx264', ...ENC_QUALITY, '-c:a', 'copy', out], signal);
 }
 
 /* ── legendas estilizadas (.ass): posição embaixo/meio/em cima + tipo (classic, box, bold, karaoke, word, neon, minimal) ── */
@@ -883,7 +885,7 @@ export function buildAss(words: SubWord[], st: SubtitleStyle, size: { w: number;
 
 /** Grava a legenda no vídeo a partir do .ass (estilo completo: tipo, posição, palavra em destaque). */
 export async function burnAss(ffmpeg: string, video: string, ass: string, out: string, signal?: AbortSignal) {
-  await run(ffmpeg, ['-y', '-i', video, '-vf', `subtitles='${filterPath(ass)}'`, '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-c:a', 'copy', out], signal);
+  await run(ffmpeg, ['-y', '-i', video, '-vf', `subtitles='${filterPath(ass)}'`, '-c:v', 'libx264', ...ENC_QUALITY, '-c:a', 'copy', out], signal);
 }
 
 /** .srt com os mesmos blocos do .ass (para YouTube e players): usa os tempos das palavras quando houver. */
@@ -986,4 +988,29 @@ export async function thoughtVoice(ffmpeg: string, input: string, out: string, r
     if (gain < 0.5) { fs.copyFileSync(wet, out); return; }
     await run(ffmpeg, ['-y', '-v', 'error', '-i', wet, '-af', `volume='if(gt(${cond},0),${Math.pow(10, gain / 20).toFixed(4)},1)':eval=frame,alimiter=limit=0.89:level=false`, '-c:a', 'pcm_s16le', out], signal);
   } finally { fs.rmSync(wet, { force: true }); }
+}
+
+/* ACABAMENTO DE CINEMA do vídeo final (cinema.ts): cor, nitidez leve, granulação e cartela de título, codificado em alta
+   qualidade (preset slow, CRF 16). Vem antes das legendas (que ficam por cima, sem a cor). */
+export function cinemaFinishFilters(o: { grade: string[]; sharpen: boolean; grain: boolean; w: number; h: number; title?: { file: string; start: number; seconds: number } }): string[] {
+  const out = [...o.grade];
+  if (o.sharpen) out.push('unsharp=5:5:0.45:5:5:0');
+  if (o.grain) out.push('noise=alls=4:allf=t');
+  if (o.title) {
+    const t0 = o.title.start, t1 = t0 + o.title.seconds, fi = 0.4, r = (n: number) => n.toFixed(2);
+    const alpha = `if(lt(t,${r(t0)}),0,if(lt(t,${r(t0 + fi)}),(t-${r(t0)})/${fi},if(lt(t,${r(t1 - fi)}),1,if(lt(t,${r(t1)}),(${r(t1)}-t)/${fi},0))))`;
+    const serif = 'C:/Windows/Fonts/georgiab.ttf';
+    const font = process.platform === 'win32' && fs.existsSync(serif) ? `fontfile='${filterPath(serif)}':` : wmFont();
+    /* cabe na largura: ~0,62 da altura da letra por caractere na serifada em caixa alta, 86% da largura útil */
+    let chars = 12; try { chars = Math.max(4, fs.readFileSync(o.title.file, 'utf8').trim().length); } catch { /* padrão */ }
+    const size = Math.round(Math.min(Math.min(o.w, o.h) * 0.11, (o.w * 0.86) / (chars * 0.66)));
+    const lw = Math.round(o.w * (o.h > o.w ? 0.5 : 0.28));
+    out.push(`drawbox=x=0:y=0:w=iw:h=ih:color=black@0.35:t=fill:enable='between(t,${r(t0)},${r(t1)})'`);
+    out.push(`drawtext=${font}textfile='${filterPath(o.title.file)}':expansion=none:fontsize=${size}:fontcolor=white:shadowx=0:shadowy=0:borderw=${Math.max(1, Math.round(size / 40))}:bordercolor=black@0.4:x=(w-text_w)/2:y=(h-text_h)/2:alpha='${alpha}'`);
+    for (const dy of [-1, 1]) out.push(`drawbox=x=(iw-${lw})/2:y=ih/2${dy < 0 ? '-' : '+'}${Math.round(size * 0.85)}:w=${lw}:h=${Math.max(2, Math.round(size / 28))}:color=0xD4AF37@0.9:t=fill:enable='between(t,${r(t0 + 0.15)},${r(t1 - 0.15)})'`);
+  }
+  return out;
+}
+export async function cinemaFinish(ffmpeg: string, video: string, out: string, filters: string[], signal?: AbortSignal) {
+  await run(ffmpeg, ['-y', '-i', video, '-vf', [...filters, 'format=yuv420p'].join(','), '-c:v', 'libx264', '-preset', 'slow', '-crf', '16', '-c:a', 'copy', '-movflags', '+faststart', out], signal);
 }

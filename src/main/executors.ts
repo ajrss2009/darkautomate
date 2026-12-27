@@ -79,6 +79,7 @@ import { originalShotFrame, cleanFrameClause } from './story-refs';
 import { remixByDescription } from './story-refs';
 import { libPortrait, libImage } from './story-refs';
 import { sceneGuide3d, guide3dClause, guideLayout } from './storyboard-guides';
+import { cinemaOf, gradeFilters, episodeTitle, titleCardAt } from './cinema';
 import { castInShots, cloneCharacterRef, libraryRefsTool, nameTheBody, projectSeed, ref2vPictures, sceneSettingText, speechScore, storyStyle, voiceRefFile } from './story-refs';
 import { singleViewOf } from './sheet-crop';
 import * as libChars from './characters';
@@ -4741,6 +4742,23 @@ const builtinExec = (o: ExecutorOptions): Executor => async (c) => {
     if (env) c.log(`trilha reativa: ${env.changes} mudança(s) de intensidade, ${env.peaks} pico(s) de tensão`);
     if (music && musicVol > 0) await ff.mixMusic(c.settings.ffmpeg, raw, path.join(c.outDir, music), final, c.signal, musicVol, env?.expr);
     else { if (music) c.log('trilha sonora no mudo'); fs.copyFileSync(raw, final); }
+    /* ACABAMENTO DE CINEMA (cinema.ts): cor, nitidez leve, granulação e cartela de título — antes das legendas */
+    { const cm = cinemaOf(c.project);
+      if (cm.on && (cm.grade !== 'none' || cm.titleCard || cm.grain || cm.sharpen)) {
+        try {
+          const { w: fw, h: fh } = ff.resolution(c.project.aspect);
+          let title: { file: string; start: number; seconds: number } | undefined;
+          if (cm.titleCard) {
+            let md = ''; try { md = fs.readFileSync(path.join(c.projectDir, 'script.md'), 'utf8'); } catch { /* sem roteiro */ }
+            const at = titleCardAt(timeline.scenes[0]?.seconds ?? 0, timeline.total);
+            if (at) { const tf = path.join(c.outDir, 'title-card.txt'); fs.writeFileSync(tf, episodeTitle(md, c.project.name).toUpperCase()); title = { file: tf, ...at }; }
+          }
+          const tmp = path.join(c.outDir, 'final.cine.mp4');
+          await ff.cinemaFinish(c.settings.ffmpeg, final, tmp, ff.cinemaFinishFilters({ grade: gradeFilters(cm.grade), sharpen: cm.sharpen, grain: cm.grain, w: fw, h: fh, title }), c.signal);
+          try { fs.renameSync(tmp, final); } catch { fs.copyFileSync(tmp, final); fs.rmSync(tmp, { force: true }); }
+          c.log(`🎬 acabamento de cinema: cor "${cm.grade}"${cm.sharpen ? ', nitidez' : ''}${cm.grain ? ', granulação' : ''}${title ? `, cartela de título em ${title.start.toFixed(1)} s` : ''} (CRF 16)`);
+        } catch (e) { if (c.signal.aborted) throw e; c.log(`⚠ acabamento de cinema ignorado: ${(e as Error).message.slice(0, 200)}`); }
+      } }
     const srt = primaryFile('subtitles', c);
     /* 'burn' no projeto já pede legenda gravada (antes exigia também subtitleStyle.burn e o .srt ficava de fora) */
     if ((c.project.subtitleStyle?.burn || c.project.subtitles === 'burn') && c.project.subtitles !== 'off' && c.project.subtitles !== 'srt' && fs.existsSync(srt)) {

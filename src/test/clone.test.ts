@@ -1,5 +1,6 @@
 import { wordsEnd } from "../main/timeline";
 import { speechGainDb } from "../main/ffmpeg";
+import { cinemaOf, capShotLengths, withCinemaLook, cinemaPlanText, episodeTitle, titleCardAt, gradeFilters } from '../main/cinema';
 import { cleanShots, saveGuides, sceneGuide3d, removeGuide, guideLayout, guide3dClause } from '../main/storyboard-guides';
 import { byEntityPriority } from "../main/characters";
 import { innerShots, snapToShotMap, remixTargets, onScreenIssues, offscreenSpeakers } from "../main/remix-long";
@@ -560,4 +561,23 @@ main().catch((e) => { console.error(e); process.exit(1); });
   assert.equal(sceneGuide3d(tmp, 's02'), undefined);
   assert.equal(removeGuide(tmp, 's01', 1), true); assert.equal(sceneGuide3d(tmp, 's01'), undefined);
   console.log('storyboard editor: OK');
+}
+
+/* acabamento de cinema */
+{
+  assert.equal(cinemaOf({ skillId: 'drama-serie-cinematografica' }).on, true);
+  assert.equal(cinemaOf({ skillId: 'remix-video-referencia' }).on, false);
+  assert.equal(cinemaOf({ skillId: 'drama-x', videoStyle: 'anime' }).grade, 'none');
+  assert.equal(cinemaOf({ skillId: 'drama-x', cinema: { maxShotSec: 2 } }).maxShotSec, 2);
+  const st = withCinemaLook('Cinematic live-action film still, photorealistic, low contrast, subtle film grain, muted natural color palette', { skillId: 'drama-x' });
+  assert.match(st, /low-key/); assert.doesNotMatch(st, /low contrast/);
+  assert.equal(withCinemaLook('anime style', { skillId: 'drama-x' }), 'anime style');
+  assert.match(cinemaPlanText({ skillId: 'drama-x', cinema: { maxShotSec: 2 } }, 'scene_plan'), /passa de 2 s/);
+  assert.equal(cinemaPlanText({ skillId: 'remix-x' }, 'scene_plan'), '');
+  const r = capShotLengths([{ id: 's01', durationSec: 6, shots: [{ t: 0 }, { t: 1 }] }, { id: 's02', durationSec: 4, shots: [{ t: 0 }, { t: 2 }] }], 2);
+  assert.equal(r.scenes[0]!.durationSec, 4); assert.deepEqual(r.scenes[0]!.shots!.map((x) => x.t), [0, 2]); assert.equal(r.fixed.length, 1);
+  assert.equal(episodeTitle('TITULO: O Rei do Abacaxi\n', 'x'), 'O Rei do Abacaxi');
+  assert.equal(titleCardAt(3, 5), undefined); assert.equal(titleCardAt(3.5, 30)!.start, 3.5);
+  assert.ok(gradeFilters('cinema').length >= 3); assert.equal(gradeFilters('none').length, 0);
+  console.log('cinema finish: OK');
 }

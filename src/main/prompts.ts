@@ -1,5 +1,6 @@
 import * as fs from 'node:fs';
 import { BUILTIN_AGENTS } from './agents-builtin';
+import { cinemaPlanText } from './cinema';
 import { analysisMdPath, measuresText, readAnalysis } from './remix-analysis';
 import * as path from 'node:path';
 import type { Project, Scene, Skill, StepKind } from '../shared/types';
@@ -225,6 +226,7 @@ export function referenceText(p: Project, kind: string): string {
       ? `CLIP DE VENDA: o vídeo final tem um clip curto do produto${p.productClip.name ? ` "${p.productClip.name}"` : ''} ${pos}. Mencione o produto na descrição em uma frase natural${p.productClip.link ? ' (o app coloca o link no topo da descrição — não repita o link)' : ''} e inclua um capítulo para ele.`
       : `CLIP DE VENDA: um clip do produto${p.productClip.name ? ` "${p.productClip.name}"` : ''} entra ${pos} do vídeo na montagem. Se ficar natural, prepare a entrada dele com uma frase de transição curta; não descreva o anúncio no roteiro.`);
   }
+  { const ci = cinemaPlanText(p, kind); if (ci) out.push(ci); }
   { const rm = remixModeText(p, kind); if (rm) out.push(rm); }
   { const ra = remixAnalysisText(p, kind); if (ra) out.push(ra); }
   if (p.refVideo && VISUAL_KINDS.has(kind)) {

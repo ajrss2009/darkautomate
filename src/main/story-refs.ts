@@ -23,6 +23,7 @@ import * as os from 'node:os';
 import { spawnSync } from 'node:child_process';
 import { resolveBin } from './ffmpeg';
 import { sceneGuide3d, guideLayout } from './storyboard-guides';
+import { withCinemaLook } from './cinema';
 
 const IMG = /\.(png|jpe?g|webp)$/i;
 const norm = (t: string) => t.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
@@ -65,7 +66,12 @@ export function sceneSettingText(p: { characters?: Array<{ name?: string; look?:
 }
 
 /** Estilo visual do projeto em inglês (abre o [Shot 1] e as referências). */
-export function storyStyle(p: Pick<Project, 'videoStyle' | 'skill' | 'idea'> & Partial<Pick<Project, 'period' | 'scenes'>>, o: { video?: boolean } = {}): string {
+export function storyStyle(p: Pick<Project, 'videoStyle' | 'skill' | 'idea'> & Partial<Pick<Project, 'period' | 'scenes' | 'skillId' | 'routeId' | 'nameCards' | 'cinema'>>, o: { video?: boolean } = {}): string {
+  /* vídeo com ACABAMENTO DE CINEMA: luz low-key, luz prática, névoa, contraluz, profundidade (cinema.ts) */
+  if (o.video) return withCinemaLook(storyStyle0(p, o), p);
+  return storyStyle0(p, o);
+}
+function storyStyle0(p: Pick<Project, 'videoStyle' | 'skill' | 'idea'> & Partial<Pick<Project, 'period' | 'scenes'>>, o: { video?: boolean } = {}): string {
   /* vídeo do H3: estilo curto do The Boss (o texto de época fica só nos retratos) */
   const per = o.video ? undefined : projectPeriod(p);
   const base = storyStyleBase(p);

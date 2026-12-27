@@ -1,5 +1,6 @@
 import { providerNeedsKey } from './providers';
 import { isEpisodesSkill, seriesTargetSec } from './episodes';
+import { cinemaOf, capShotLengths } from './cinema';
 import { ensureCutTimes } from './references';
 import { remixPace, remixTargets } from './remix-long';
 import { musicKey, writeMusicSource } from './soundtrack';
@@ -921,6 +922,13 @@ export async function runRoute(opts: RunOptions): Promise<{ ok: boolean; error?:
         artifacts: {},
       };
     });
+    /* ACABAMENTO DE CINEMA: nenhum plano acima do limite (cinema.maxShotSec) — o modelo às vezes estica um plano */
+    { const cm = cinemaOf(project);
+      if (cm.maxShotSec) {
+        const r = capShotLengths(project.scenes, cm.maxShotSec);
+        project.scenes = r.scenes;
+        if (r.fixed.length) emit({ t: 'log', line: `planos de no máximo ${cm.maxShotSec} s: ${r.fixed.length} cena(s) ajustada(s) — ${r.fixed.slice(0, 6).join(' · ')}` });
+      } }
     /* opções/escolhas do storyboard sobrevivem ao recarregar o plano (mesma cena, mesmo visual) */
     for (const sc of project.scenes) {
       const pv = prevScenes.get(sc.id);

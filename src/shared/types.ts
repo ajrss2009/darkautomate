@@ -680,6 +680,8 @@ export interface Project {
   prompt_format?: PromptFormat;
   /** pós-processamento do vídeo final pelo Wan2GP: upscale (flashvsr*2, seedvr2*2, lanczos*2) e fluidez (rife*2) */
   wan2gpPost?: Wan2gpPost;
+  /** acabamento de cinema (cinema.ts): cor, fotografia no prompt, cartela de título, duração máxima do plano; vazio = padrão (histórias com elenco) */
+  cinema?: { on?: boolean; grade?: 'cinema' | 'noir' | 'warm' | 'cold' | 'none'; look?: boolean; titleCard?: boolean; maxShotSec?: number; grain?: boolean; sharpen?: boolean };
   /** trechos de filtro e vinheta na timeline (arrastáveis) */
   fxSegments?: FxSegment[];
   /** volume da trilha (0 = mudo, 1 = 100%); vazio = o da rota */
