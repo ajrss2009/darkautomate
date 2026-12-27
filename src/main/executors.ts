@@ -5795,34 +5795,39 @@ async function h3SwapRefine(c: ExecContext, o: ExecutorOptions): Promise<ExecRes
        só nesse trecho; o resto é copiado — gatos na cozinha (27/12): o gato rajado sai aos ~10 s e, na 2ª passada, o H3
        trocou o FRAJOLA do close final pela gata branca */
     let lsegs: Array<{ s: number; d: number; copy?: boolean }> = segs;
+    /* VÁRIAS passadas num plano contínuo (sem cortes): o revisor olha 1 quadro por segundo do vídeo INTEIRO e o H3 só entra
+       de onde o personagem desta passada aparece até onde some (com margem), em janelas de até ${win} s; o resto é copiado.
+       Gatos na cozinha (27/12): com 4 quadros por janela fixa o revisor perdeu o gato rajado trazendo a caixa (7,5–10 s) e a
+       gata branca sumia de repente aos 6,3 s */
     if (P > 1 && !byCuts && !aligned) {
-      lsegs = [];
-      for (const sg of segs) {
-        const key = `${sg.s.toFixed(2)}+${sg.d.toFixed(2)}|${sw.target}|4`;
-        let vis = (pres as unknown as Record<string, boolean[] | boolean>)[key] as boolean[] | undefined;
-        if (!Array.isArray(vis)) {
-          const frs: string[] = [];
-          for (let j = 0; j < 4; j++) {
-            const fr = path.join(pdir, `presenca-${sg.s.toFixed(2)}-${j}.jpg`);
-            await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-ss', Math.min(sg.s + sg.d - 0.1, sg.s + (sg.d * j) / 3).toFixed(3), '-i', base, '-frames:v', '1', '-vf', 'scale=-2:540', fr], c.signal).catch(() => undefined);
-            if (fs.existsSync(fr)) frs.push(fr);
-          }
-          if (frs.length === 4) {
-            const out = await askProjectHarnessJson(c, `Images 1 to 4 are frames of a video, in time order. For EACH image, is this character visible in it (even partially): ${sw.target}?\nAnswer ONLY with JSON: {"seen":"one short sentence describing what the images show","visible":[true|false, true|false, true|false, true|false]}`, frs, pdir);
-            try { const j = JSON.parse(out) as { seen?: string; visible?: unknown }; if (Array.isArray(j.visible) && j.visible.length === 4 && j.visible.every((x) => typeof x === 'boolean') && (j.seen ?? '').trim().length > 12) { vis = j.visible as boolean[]; (pres as unknown as Record<string, boolean[]>)[key] = vis; fs.writeFileSync(presFile, JSON.stringify(pres, null, 2)); } } catch { /* sem resposta */ }
-          }
+      const key = `timeline|${total.toFixed(2)}|${sw.target}`;
+      let vis = (pres as unknown as Record<string, boolean[] | boolean>)[key] as boolean[] | undefined;
+      const step = total / Math.min(20, Math.max(4, Math.round(total)));
+      const times: number[] = []; for (let t = step / 2; t < total; t += step) times.push(t);
+      if (!Array.isArray(vis) || vis.length !== times.length) {
+        vis = undefined;
+        const frs: string[] = [];
+        for (const [j, t] of times.entries()) {
+          const fr = path.join(pdir, `presenca-${String(j).padStart(2, '0')}.jpg`);
+          await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-ss', t.toFixed(3), '-i', base, '-frames:v', '1', '-vf', 'scale=-2:360', fr], c.signal).catch(() => undefined);
+          if (fs.existsSync(fr)) frs.push(fr);
         }
-        if (!vis || vis.every(Boolean)) { lsegs.push(sg); continue; }
-        if (!vis.some(Boolean)) { lsegs.push({ ...sg, copy: true }); c.log(`${tag}${sg.s.toFixed(1)}–${(sg.s + sg.d).toFixed(1)} s: ${sw.target} não aparece — trecho copiado`); continue; }
-        const first = vis.indexOf(true), last = vis.lastIndexOf(true);
-        let b = first === 0 ? sg.s : sg.s + (sg.d * (first - 0.5)) / 3, e = last === 3 ? sg.s + sg.d : sg.s + (sg.d * (last + 0.5)) / 3;
-        if (e - b < 2) { e = Math.min(sg.s + sg.d, b + 2); b = Math.max(sg.s, e - 2); }
-        if (b - sg.s >= 0.5) lsegs.push({ s: sg.s, d: b - sg.s, copy: true }); else b = sg.s;
-        const tail = sg.s + sg.d - e; if (tail < 0.5) e = sg.s + sg.d;
-        lsegs.push({ s: b, d: e - b });
-        if (tail >= 0.5) lsegs.push({ s: e, d: sg.s + sg.d - e, copy: true });
-        c.log(`${tag}${sg.s.toFixed(1)}–${(sg.s + sg.d).toFixed(1)} s: ${sw.target} só em ${b.toFixed(1)}–${e.toFixed(1)} s — H3 só nesse trecho, o resto copiado`);
+        if (frs.length === times.length) {
+          const out = await askProjectHarnessJson(c, `Images 1 to ${frs.length} are frames of ONE continuous video shot, in time order (one every ${step.toFixed(1)} s). For EACH image, is this character visible in it, even partially or only an ear, paw or tail at the edge: ${sw.target}?\nAnswer ONLY with JSON: {"seen":"one short sentence on when the character enters and leaves","visible":[${frs.map(() => 'true|false').join(', ')}]}`, frs, pdir);
+          try { const j = JSON.parse(out) as { seen?: string; visible?: unknown }; if (Array.isArray(j.visible) && j.visible.length === frs.length && j.visible.every((x) => typeof x === 'boolean')) { vis = j.visible as boolean[]; c.log(`${tag}revisor: ${(j.seen ?? '').slice(0, 160)}`); (pres as unknown as Record<string, boolean[]>)[key] = vis; fs.writeFileSync(presFile, JSON.stringify(pres, null, 2)); } } catch { /* sem resposta */ }
+        }
       }
+      if (vis && vis.some(Boolean) && !vis.every(Boolean)) {
+        const first = vis.indexOf(true), last = vis.lastIndexOf(true);
+        let b0 = Math.max(0, times[first]! - step), e0 = Math.min(total, times[last]! + step);
+        if (b0 < 0.6) b0 = 0; if (total - e0 < 0.6) e0 = total;
+        const k = Math.max(1, Math.ceil((e0 - b0) / win)), dd = (e0 - b0) / k;
+        lsegs = [];
+        if (b0 > 0) lsegs.push({ s: 0, d: b0, copy: true });
+        for (let q = 0; q < k; q++) lsegs.push({ s: b0 + q * dd, d: dd });
+        if (e0 < total) lsegs.push({ s: e0, d: total - e0, copy: true });
+        c.log(`${tag}${sw.target.slice(0, 60)} aparece de ${b0.toFixed(1)} a ${e0.toFixed(1)} s — H3 só nesse trecho (${k} janela(s)), o resto copiado`);
+      } else if (vis && !vis.some(Boolean)) { lsegs = [{ s: 0, d: total, copy: true }]; c.log(`${tag}o revisor não viu ${sw.target.slice(0, 60)} no vídeo — passada copiada`); }
     }
     const n = lsegs.length;
     const split = lsegs.length !== segs.length || lsegs.some((x) => x.copy);
