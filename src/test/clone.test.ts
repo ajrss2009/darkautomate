@@ -594,4 +594,18 @@ main().catch((e) => { console.error(e); process.exit(1); });
     assert.match(fidelityPrompt('x.jpg', { mode: 'new-story', similarity: 65 }), /NÃO aponte diferença de conteúdo/);
     console.log('remix fidelity: OK');
   }
+  {
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    const PV = require('../vila/previs.js');
+    assert.equal(PV.parseSize('medium close-up'), 'close'); assert.equal(PV.parseSize('close-up'), 'closeUp'); assert.equal(PV.parseSize('wide shot'), 'wide'); assert.equal(PV.parseSize('plano médio'), 'medium');
+    assert.equal(PV.parseAngle('low angle'), 'low'); assert.equal(PV.parseMove('pushes in slowly'), 'push'); assert.equal(PV.parseMove('tracks right'), 'follow');
+    assert.equal(PV.envFor('Kitchen at night'), 'cozinha'); assert.equal(PV.moodFor('wet avenue at night, neon'), 'noite'); assert.equal(PV.moodFor('sunset traffic'), 'tarde');
+    const p = PV.planShot({ framing: 'wide shot', camera: 'static', action: 'TIAGO stands on the left holding a tray while CAMILA drives the sedan on the right.' }, { cast: ['TIAGO', 'CAMILA'], setting: 'avenue at dusk', aspect: 16 / 9 });
+    assert.deepEqual(p.actors.map((a: { name: string }) => a.name), ['TIAGO', 'CAMILA']);
+    assert.equal(p.actors[0].pose, 'holding'); assert.equal(p.actors[1].pose, 'driving'); assert.ok(p.actors[0].x < 0 && p.actors[1].x > 0);
+    assert.equal(p.env, 'rua'); assert.equal(p.mood, 'tarde');
+    const rows = PV.shotTableRows([{ shot: 'S01·1', duration: 2000, previs: p, action: 'x' }]);
+    assert.match(PV.shotTableCsv(rows), /S01·1;0;2;plano geral/); assert.match(PV.shotTableHtml('T', rows), /tabela de planos/);
+    console.log('previs 3D: OK');
+  }
 }

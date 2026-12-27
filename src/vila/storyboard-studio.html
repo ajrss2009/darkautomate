@@ -330,6 +330,7 @@
 
 <script src="three.min.js"></script>
 <script src="GLTFLoader.js"></script>
+<script src="previs.js"></script>
 <input id="glbFile" type="file" accept=".glb,.gltf" style="display:none" />
 <script>
 (function(){
@@ -1963,7 +1964,8 @@ function importStudioData(data){
           dialogue:b.dialogue||'',action:b.action||'',notes:b.notes||'',
           draw:b.draw||'',ref3d:b.ref3d||'',cam:b.cam||null,
           bubbles:Array.isArray(b.bubbles)?b.bubbles:[],expression:b.expression||'neutro',
-          bubble3d:b.bubble3d||'',bodyType:b.bodyType||'biped',env:b.env||'sala',createdAt:b.createdAt||Date.now()
+          bubble3d:b.bubble3d||'',bodyType:b.bodyType||'biped',env:b.env||'sala',createdAt:b.createdAt||Date.now(),
+          src:b.src||null,ctx:b.ctx||null,scene3d:b.scene3d||null,layout3d:b.layout3d||'',mood:b.mood||'',previs:b.previs||null,previsAuto:!!b.previsAuto,envGlb:b.envGlb||''
         }))
       };
       imported.boards.forEach(normalizeBoard);
@@ -2190,6 +2192,229 @@ function importStudioData(data){
   $('dollTurn').oninput=function(){if(selectedObj){selectedObj.rotation.y=Number($('dollTurn').value)*Math.PI/180;if(selectionHelper)selectionHelper.update();genRender();}};
   var oldSelect=selectObject;selectObject=function(o){oldSelect(o);try{syncUi();}catch(err){}};
   syncUi();
+  /* ===== GLB COMO OBJETO OU CENÁRIO: o arquivo fica no projeto (assets/3d), volta ao reabrir o plano e serve à pré-visualização ===== */
+  var glbCache={},glbNames=[],curScenery='',sceneryRoot=null;
+  function b64of(buf){var u=new Uint8Array(buf),s='',CH=0x8000;for(var i=0;i<u.length;i+=CH)s+=String.fromCharCode.apply(null,u.subarray(i,i+CH));return btoa(s);}
+  async function glbStore(name,buf){
+    name=String(name).replace(/\.(glb|gltf)$/i,'');glbCache[name]=buf;
+    var pid=window.__sbProjectId;
+    if(pid&&window.forge&&forge.storyboard3dGlbSave){try{name=await forge.storyboard3dGlbSave(pid,name,b64of(buf));glbCache[name]=buf;}catch(e){toast('GLB não foi salvo no projeto: '+e.message);}}
+    if(glbNames.indexOf(name)<0)glbNames.push(name);
+    return name;
+  }
+  async function glbGet(name){
+    if(glbCache[name])return glbCache[name];
+    var pid=window.__sbProjectId;
+    if(pid&&window.forge&&forge.storyboard3dGlbLoad){glbCache[name]=b64buf(await forge.storyboard3dGlbLoad(pid,name));return glbCache[name];}
+    throw new Error('GLB '+name+' não está neste projeto');
+  }
+  async function loadGlbObject(name,o){
+    o=o||{};var g=await parse(await glbGet(name)),m=g.scene||g.scenes[0];
+    var bx=new THREE.Box3().setFromObject(m),sz=new THREE.Vector3();bx.getSize(sz);var max=Math.max(sz.x,sz.y,sz.z)||1;if(max>3.2)m.scale.multiplyScalar(3.2/max);
+    m.traverse(function(n){if(n.isMesh){n.castShadow=true;n.receiveShadow=true;}});
+    m.position.set(o.x!=null?o.x:0,o.y!=null?o.y:0,o.z!=null?o.z:-2.2);m.rotation.y=o.ry||0;
+    m.userData.name=name;m.userData.kind='glb';m.userData.glb=name;
+    scene.add(m);objects3d.push(m);if(!o.silent)selectObject(m);updateObjList();genRender();return m;
+  }
+  /* cenário: tamanho real (só encolhe se passar de 80 m), apoiado no chão, centrado, fixo (não pega clique) */
+  async function addScenery(name){
+    if(!name||!threeReady)return;
+    var g=await parse(await glbGet(name)),m=g.scene||g.scenes[0];
+    var bx=new THREE.Box3().setFromObject(m),sz=new THREE.Vector3();bx.getSize(sz);var max=Math.max(sz.x,sz.y,sz.z)||1;
+    if(max>80){m.scale.multiplyScalar(80/max);bx.setFromObject(m);}
+    var c=new THREE.Vector3();bx.getCenter(c);m.position.x-=c.x;m.position.z-=c.z;m.position.y-=bx.min.y;
+    m.traverse(function(n){if(n.isMesh){n.castShadow=true;n.receiveShadow=true;}});
+    if(curScenery!==name)return;
+    if(sceneryRoot&&sceneryRoot.parent)sceneryRoot.parent.remove(sceneryRoot);
+    sceneryRoot=m;envGroup.add(m);roomMesh.visible=false;gridHelper.visible=false;genRender();
+  }
+  function setScenery(name,save){
+    curScenery=name||'';
+    if(sceneryRoot&&sceneryRoot.parent)sceneryRoot.parent.remove(sceneryRoot);sceneryRoot=null;
+    if(save!==false&&board()){board().envGlb=curScenery;persist();}
+    if(curScenery)return addScenery(curScenery).catch(function(e){toast('Cenário GLB: '+e.message);});
+    setEnvironment(envKind,false);
+  }
+  var oldSetEnv2=setEnvironment;
+  setEnvironment=function(kind,updateBoard){sceneryRoot=null;oldSetEnv2(kind,updateBoard);if(curScenery)addScenery(curScenery).catch(function(){});};
+  var oldPrep3=prepareGeneratorForBoard;
+  prepareGeneratorForBoard=function(b){if(b)curScenery=b.envGlb||'';oldPrep3(b);};
+  serialize=function(){
+    return objects3d.map(function(o){
+      var base={kind:o.userData.kind||'box',x:+o.position.x.toFixed(3),z:+o.position.z.toFixed(3),ry:+o.rotation.y.toFixed(3)};
+      if(o.userData.doll){base.kind='ator';base.name=o.userData.doll.name;base.color=o.userData.doll.color;base.pose=o.userData.doll.pose;}
+      else{base.y=+o.position.y.toFixed(3);if(o.userData.glb)base.glb=o.userData.glb;}
+      return base;
+    });
+  };
+  restore=async function(b){
+    clearScene3d();
+    var list=(b&&b.scene3d)||[];
+    for(var i=0;i<list.length;i++){
+      var it=list[i];
+      try{
+        if(it.kind==='ator')await addDoll(Object.assign({silent:true},it));
+        else if(it.glb)await loadGlbObject(it.glb,Object.assign({silent:true},it));
+        else{addPrimitive(it.kind);var o=objects3d[objects3d.length-1];if(o){o.position.set(it.x,it.y!=null?it.y:o.position.y,it.z);o.rotation.y=it.ry||0;}}
+      }catch(e){toast('Objeto '+(it.glb||it.kind)+': '+e.message);}
+    }
+    selectObject(null);syncUi();genRender();
+  };
+  var asScenery=false;
+  $('glbFile').onchange=function(e){
+    var f=e.target.files&&e.target.files[0];e.target.value='';if(!f)return;
+    var scen=asScenery;asScenery=false;
+    f.arrayBuffer().then(function(buf){return glbStore(f.name,buf);}).then(function(name){
+      if(scen){setMode('3d');return setScenery(name,true).then(function(){toast('Cenário GLB: '+name+' (fica neste plano; a pré-visualização usa nos planos desse lugar)');});}
+      return loadGlbObject(name).then(function(){toast('GLB importado como objeto: '+name);});
+    }).catch(function(err){toast('Falha no GLB: '+(err.message||err));});
+  };
+  var tg=$('t3glb');
+  if(tg){
+    tg.textContent='Importar GLB (objeto)';tg.onclick=function(){asScenery=false;$('glbFile').click();};
+    var sb=document.createElement('button');sb.id='t3glbSet';sb.textContent='GLB como cenário';sb.title='Um modelo GLB vira o cenário inteiro do plano (tamanho real, fixo no fundo)';
+    sb.onclick=function(){asScenery=true;$('glbFile').click();};
+    var sr=document.createElement('button');sr.id='t3glbSetOff';sr.textContent='× cenário GLB';sr.title='Tira o cenário GLB deste plano';
+    sr.onclick=function(){setScenery('',true);toast('Cenário GLB removido do plano');};
+    tg.parentNode.insertBefore(sr,tg.nextSibling);tg.parentNode.insertBefore(sb,tg.nextSibling);
+  }
+  /* cenário GLB do projeto cujo nome lembra o lugar da cena (cozinha.glb, escritorio-central.glb…) */
+  function sceneryFor(plan,ctx){
+    var t=String((ctx&&ctx.location)||'')+' '+String((ctx&&ctx.setting)||'').slice(0,120)+' '+plan.env;
+    var norm=function(s){return String(s).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');};
+    var nt=norm(t);
+    return glbNames.find(function(n){return norm(n).split(/[^a-z0-9]+/).filter(function(w){return w.length>=4;}).some(function(w){return nt.indexOf(w)>=0;});})||'';
+  }
+  window.__sbSceneryFor=sceneryFor;
+  window.__sbLoadGlbList=async function(){var pid=window.__sbProjectId;if(pid&&window.forge&&forge.storyboard3dGlbList){try{glbNames=await forge.storyboard3dGlbList(pid);}catch(e){}}return glbNames;};
+  /* ===== PRÉ-VISUALIZAÇÃO AUTOMÁTICA, CENÁRIOS PRONTOS, LUZ POR HORA/CLIMA E TABELA DE PLANOS (ideias do Toonflow TrumanMap, MIT) ===== */
+  var PV=window.SBPrevis;
+  var curMood='dia',rainGroup=null;
+  function mat(c,r){return new THREE.MeshStandardMaterial({color:c,roughness:r==null?.85:r,metalness:.03});}
+  function box(w,h,d,c,x,y,z,parent){var m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),mat(c));m.position.set(x,y,z);m.castShadow=true;m.receiveShadow=true;(parent||envGroup).add(m);return m;}
+  function cyl(rt,rb,h,c,x,y,z){var m=new THREE.Mesh(new THREE.CylinderGeometry(rt,rb,h,16),mat(c));m.position.set(x,y,z);m.castShadow=true;envGroup.add(m);return m;}
+  /* cenários prontos, procedurais (nada baixado): cada um com piso, fundo e a mobília que define o lugar */
+  var SETS={
+    cozinha:function(){
+      box(6,.9,.65,0xd8dde3,0,.45,-1.6);box(6,.04,.7,0xeef0f2,0,.92,-1.6);
+      box(.8,.06,.5,0xb8c2cc,-.6,.9,-1.6);cyl(.02,.02,.45,0xc0c6cc,-.6,1.15,-1.82);
+      for(var i=0;i<5;i++)box(1.1,.8,.4,0xe9ecef,-2.4+i*1.2,2.1,-1.75);
+      box(.7,.5,.5,0x9aa3ad,2.2,1.2,-1.65);box(1.4,1.9,.7,0xcfd5db,3.6,.95,-1.5);
+    },
+    escritorio:function(){
+      box(1.8,.06,.8,0x8b6b4a,0,.75,-1.2);[-.8,.8].forEach(function(x){box(.05,.72,.7,0x5b4632,x,.37,-1.2);});
+      box(.6,.4,.05,0x1f2937,0,1.0,-1.45);box(.5,.9,.5,0x374151,0,.45,-.4);
+      for(var i=0;i<3;i++)box(.9,2.1,.35,0x6b5a48,-2.6+i*.95,1.05,-2.2);box(1.6,1,.04,0x9fc3e6,2.2,1.6,-2.45);
+    },
+    quarto:function(){
+      box(1.6,.45,2.1,0xcbd5e1,0,.23,-1.2);box(1.6,.25,.5,0xf8fafc,0,.55,-2.0);box(1.7,1.0,.08,0x7c5c46,0,.8,-2.3);
+      box(.5,.5,.4,0x8b6b4a,1.2,.25,-2.0);box(.25,.3,.25,0xfde68a,1.2,.65,-2.0);box(1.0,1.9,.55,0x9a7b61,-2.4,.95,-2.0);
+    },
+    restaurante:function(){
+      [[-1.4,-.8],[1.4,-.8],[0,-2.3]].forEach(function(p){cyl(.5,.5,.05,0xf3f4f6,p[0],.75,p[1]);cyl(.06,.06,.72,0x374151,p[0],.37,p[1]);});
+      box(5,1.05,.6,0x6b4f3a,0,.53,-3.4);for(var i=0;i<6;i++)cyl(.22,.22,.05,0x1f2937,-2+i*.8,.78,-2.9);
+      for(var j=0;j<6;j++)box(.12,.35,.12,[0x16a34a,0x9333ea,0xd97706][j%3],-2.2+j*.9,1.6,-3.55);
+    },
+    carro:function(){
+      var shell=box(1.9,1.15,3.6,0x1f2937,0,.85,0);shell.material.side=THREE.BackSide;
+      [[-.45,.3],[.45,.3],[-.45,1.4],[.45,1.4]].forEach(function(p){box(.6,.45,.6,0x4b5563,p[0],.55,p[1]);box(.6,.65,.15,0x4b5563,p[0],.95,p[1]+.3);});
+      cyl(.2,.2,.04,0x111827,-.45,1.05,-.15).rotation.x=1.1;box(1.8,.5,.06,0x93c5fd,0,1.25,-1.55).material.transparent=true;
+    },
+    parque:function(){
+      floorMesh.material.color.set(0x6b9b4a);
+      for(var i=0;i<9;i++){var x=(i%2?1:-1)*(2.5+(i*1.3)%4),z=-2-i*1.6;cyl(.12,.18,1.8,0x6b4f3a,x,.9,z);var c=new THREE.Mesh(new THREE.SphereGeometry(.9,14,10),mat(0x3f7d3a));c.position.set(x,2.2,z);c.castShadow=true;envGroup.add(c);}
+      box(1.6,.08,.45,0x8b6b4a,-1.6,.45,-1.2);box(1.6,.45,.06,0x8b6b4a,-1.6,.7,-1.42);cyl(.05,.05,3,0x334155,1.8,1.5,-1.5);
+    }
+  };
+  var INDOOR={cozinha:1,escritorio:1,quarto:1,restaurante:1};
+  var oldSetEnv=setEnvironment;
+  setEnvironment=function(kind,updateBoard){
+    oldSetEnv(kind,updateBoard);
+    if(!threeReady||!scene)return;
+    if(SETS[kind]){roomMesh.visible=!!INDOOR[kind];gridHelper.visible=false;if(INDOOR[kind]){floorMesh.material.color.set(0xb9a48a);}SETS[kind]();}
+    applyMood(curMood,false);genRender();
+  };
+  function applyMood(name,save){
+    var m=(PV&&PV.MOODS[name])||PV.MOODS.dia;curMood=PV.MOODS[name]?name:'dia';
+    if(!threeReady||!scene)return;
+    if(envKind!=='sala'||curMood!=='dia'){scene.background.set(m.sky);scene.fog.color.set(m.sky);scene.fog.near=m.fog[0];scene.fog.far=m.fog[1];}
+    if(genHemiLight){genHemiLight.color.set(m.hemi[0]);genHemiLight.groundColor.set(m.hemi[1]);genHemiLight.intensity=m.hemi[2];}
+    if(genKeyLight){genKeyLight.color.set(m.key[0]);genKeyLight.intensity=m.key[1];genKeyLight.position.set(m.keyPos[0],m.keyPos[1],m.keyPos[2]);}
+    if(rainGroup){scene.remove(rainGroup);rainGroup=null;}
+    if(m.rain){
+      var pts=[];for(var i=0;i<900;i++){var x=(Math.random()-.5)*16,y=Math.random()*7,z=-Math.random()*14+3;pts.push(x,y,z,x+.03,y-.35,z);}
+      var g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(pts,3));
+      rainGroup=new THREE.LineSegments(g,new THREE.LineBasicMaterial({color:0xaabbdd,transparent:true,opacity:.55}));scene.add(rainGroup);
+    }
+    var sel=$('moodSel');if(sel)sel.value=curMood;
+    if(save!==false&&board()){board().mood=curMood;persist();}
+    genRender();
+  }
+  /* câmera com alvo fora do centro (tx/tz) e luz do board ao abrir */
+  var oldPrep2=prepareGeneratorForBoard;
+  prepareGeneratorForBoard=function(b){
+    if(b)curMood=b.mood||'dia';
+    oldPrep2(b);
+    if(!threeReady||!b)return;
+    orbit.target.x=b.cam&&b.cam.tx!=null?Number(b.cam.tx):0;orbit.target.z=b.cam&&b.cam.tz!=null?Number(b.cam.tz):0;
+    applyMood(curMood,false);
+  };
+  /* controles: cenários e luz */
+  var envRow=document.createElement('span');envRow.className='tgroup';
+  envRow.innerHTML='<span class="divider"></span>'+Object.keys(SETS).map(function(k){return '<button data-env2="'+k+'">'+({cozinha:'Cozinha',escritorio:'Escritório',quarto:'Quarto',restaurante:'Restaurante',carro:'Carro',parque:'Parque'})[k]+'</button>';}).join('');
+  var t2=$('tools2d');if(t2)t2.appendChild(envRow);
+  envRow.querySelectorAll('[data-env2]').forEach(function(b){b.onclick=function(){setMode('3d');setEnvironment(b.dataset.env2,true);};});
+  var ms=document.createElement('label');ms.innerHTML='luz <select id="moodSel" title="hora do dia e clima">'+Object.keys(PV.MOODS).map(function(k){return '<option value="'+k+'">'+PV.MOODS[k].label+'</option>';}).join('')+'</select>';
+  row.appendChild(ms);
+  $('moodSel').onchange=function(){applyMood($('moodSel').value,true);};
+
+  /* PRÉ-VISUALIZAR TUDO: cada plano do projeto vira bonecos (pose pela ação, posição em arco, olhares), câmera (enquadramento,
+     ângulo, lente), cenário e luz; captura o guia e guarda a cena 3D no board. Plano que você montou à mão fica, a não ser com Shift. */
+  async function previsAll(force){
+    if(!PV){toast('módulo de pré-visualização não carregou');return;}
+    if(!threeReady)initThree();
+    await ensure();
+    await window.__sbLoadGlbList();
+    var boards=project.boards||[],aspect=(window.__sbCapW||1280)/(window.__sbCapH||720),done=0,kept=0;
+    for(var i=0;i<boards.length;i++){
+      var b=boards[i];if(!b.src)continue;
+      if(b.scene3d&&b.scene3d.length&&!b.previsAuto&&!force){kept++;continue;}
+      var plan=PV.planShot(b.src,{cast:window.__sbCast||[],setting:b.ctx&&b.ctx.setting,location:b.ctx&&b.ctx.location,aspect:aspect});
+      clearScene3d();curMood=plan.mood;curScenery=b.envGlb||sceneryFor(plan,b.ctx);setEnvironment(plan.env,false);
+      if(curScenery){try{await addScenery(curScenery);}catch(e){curScenery='';}}
+      for(var k=0;k<plan.actors.length;k++){var a=plan.actors[k];await addDoll({name:a.name,pose:a.pose,x:a.x,z:a.z,ry:a.ry,silent:true});}
+      orbit.theta=plan.cam.theta;orbit.phi=plan.cam.phi;orbit.r=plan.cam.r;orbit.tilt=plan.cam.tilt;orbit.target.set(plan.cam.tx,plan.cam.ty,plan.cam.tz);
+      camera.fov=plan.cam.fov;camera.updateProjectionMatrix();
+      b.ref3d=genCapture(window.__sbCapW||1280,window.__sbCapH||720);
+      b.cam=Object.assign({},plan.cam,{light:genKeyLight?genKeyLight.intensity:2.1,pose:getPose()});
+      b.scene3d=serialize();b.layout3d=layoutText();b.env=plan.env;b.mood=plan.mood;b.envGlb=curScenery;b.previs=plan;b.previsAuto=true;
+      done++;
+      if(i===project.current){refImg.src=b.ref3d;refImg.style.display='block';}
+      try{scheduleThumb(i);}catch(e){}
+      if(done%3===0)toast('pré-visualização: '+done+' plano(s)…');
+      await new Promise(function(r){setTimeout(r,0);});
+    }
+    project.view.ref=true;saveNow();try{renderBoard();renderThumbs();}catch(e){}
+    prepareGeneratorForBoard(board());
+    toast('Pré-visualização pronta: '+done+' plano(s)'+(kept?' · '+kept+' montado(s) à mão mantido(s) (Shift+clique refaz tudo)':''));
+    return done;
+  }
+  window.__sbPrevisAll=previsAll;
+  function shotTable(){
+    var rows=PV.shotTableRows(project.boards||[]),title=project.name||'Storyboard';
+    var html=PV.shotTableHtml(title,rows),csv=PV.shotTableCsv(rows),pid=window.__sbProjectId;
+    if(pid&&window.forge&&forge.storyboard3dShotTable){forge.storyboard3dShotTable({projectId:pid,html:html,csv:csv}).then(function(r){toast('Tabela de planos: '+r.html);}).catch(function(e){toast('Falha: '+e.message);});return;}
+    [['tabela-de-planos.html',html,'text/html'],['tabela-de-planos.csv','\ufeff'+csv,'text/csv']].forEach(function(f){var a=document.createElement('a');a.href=URL.createObjectURL(new Blob([f[1]],{type:f[2]}));a.download=f[0];a.click();});
+  }
+  window.__sbShotTable=shotTable;
+  var hdr=document.querySelector('header');
+  if(hdr){
+    var pb=document.createElement('button');pb.id='btnPrevis';pb.className='green';pb.textContent='🎬 Pré-visualizar tudo';pb.title='Monta sozinho bonecos, câmera, cenário e luz de cada plano a partir do plano de cenas (Shift+clique refaz também os montados à mão)';
+    pb.onclick=function(e){previsAll(!!e.shiftKey).then(function(n){var s=$('btnSendProj');if(n&&s&&s.style.display!=='none')s.click();});};
+    var tb=document.createElement('button');tb.id='btnShotTable';tb.textContent='📋 Tabela de planos';tb.title='Exporta a lista de planos (quadro, tempo, enquadramento, ângulo, lente, movimento, fala) em HTML e CSV';
+    tb.onclick=shotTable;
+    hdr.appendChild(pb);hdr.appendChild(tb);
+  }
 })();
 })();
 </script>
@@ -2211,6 +2436,7 @@ function importStudioData(data){
       var pj=data&&data.project?data.project:data;
       var scenes=(data&&data.scenes)||(pj&&pj.scenes)||[];
       if(!scenes.length){badge('Projeto '+id+': sem cenas');return;}
+      window.__sbProjectId=id;
       window.__sbCast=((pj&&pj.characters)||[]).filter(function(c){return c&&c.name&&(!c.entity||c.entity==='character');}).map(function(c){return String(c.name).toUpperCase();});
       if(window.__sbFillCast)window.__sbFillCast();
       if(pj&&pj.aspect==='9:16'){window.__sbCapW=720;window.__sbCapH=1280;}
@@ -2226,6 +2452,8 @@ function importStudioData(data){
             duration:Math.max(300,Math.round((t1-t0)*1000)),
             dialogue:sh.line?((sh.speaker?sh.speaker+(sh.offscreen?' (off)':'')+': ':'')+sh.line):'',
             action:[sh.framing,sh.camera,sh.action].filter(Boolean).join(' — '),notes:'',
+            src:{framing:sh.framing||'',camera:sh.camera||'',action:sh.action||'',speaker:sh.speaker||'',line:sh.line||'',offscreen:!!sh.offscreen},
+            ctx:{setting:String(sc.setting||'').slice(0,600),location:String(sc.location||'').slice(0,200)},
             draw:'',ref3d:'',bubbles:[],expression:'neutro',bodyType:'biped',env:'sala'});
         });
       });

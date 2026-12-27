@@ -678,6 +678,28 @@ function registerVilaIpc(): void {
     win?.webContents.send('run:event', { t: 'storyboard.guides', projectId: x.projectId, files });
     return { saved: files.length };
   });
+  /* TABELA DE PLANOS do estúdio 3D: grava out/tabela-de-planos.html (com o quadro de cada plano) e .csv no projeto */
+  hv('sb3d:shot-table', (o) => {
+    const x = (o && typeof o === 'object' ? o : {}) as { projectId?: string; html?: string; csv?: string };
+    if (!x.projectId) throw new Error('sem projeto');
+    const out = path.join(projectDirOf(settings, String(x.projectId)), 'out');
+    fs.mkdirSync(out, { recursive: true });
+    const html = path.join(out, 'tabela-de-planos.html'), csv = path.join(out, 'tabela-de-planos.csv');
+    fs.writeFileSync(html, String(x.html ?? ''));
+    fs.writeFileSync(csv, '\ufeff' + String(x.csv ?? ''));
+    void shell.openPath(html);
+    return { html, csv };
+  });
+  /* GLB do estúdio 3D (objetos e cenários) guardados no projeto: assets/3d/<nome>.glb */
+  const glbDir = (id: unknown) => path.join(projectDirOf(settings, String(id)), 'assets', '3d');
+  const glbName = (n: unknown) => path.basename(String(n ?? '')).replace(/\.(glb|gltf)$/i, '').replace(/[^\p{L}\p{N} _.-]+/gu, '_').slice(0, 80) || 'modelo';
+  hv('sb3d:glb-save', (id, name, b64) => {
+    const d = glbDir(id); fs.mkdirSync(d, { recursive: true });
+    const n = glbName(name); fs.writeFileSync(path.join(d, n + '.glb'), Buffer.from(String(b64 ?? ''), 'base64'));
+    return n;
+  });
+  hv('sb3d:glb-load', (id, name) => fs.readFileSync(path.join(glbDir(id), glbName(name) + '.glb')).toString('base64'));
+  hv('sb3d:glb-list', (id) => { try { return fs.readdirSync(glbDir(id)).filter((f) => /\.glb$/i.test(f)).map((f) => f.replace(/\.glb$/i, '')); } catch { return []; } });
   hv('storyboard:remove-guide', (id, sceneId, shot) => sbGuides.removeGuide(projectDirOf(settings, String(id)), String(sceneId), Number(shot) || 1));
   hv('storyboard:save-shots', (id, sceneId, shots) => {
     const p = ops.readProject(settings, String(id));
