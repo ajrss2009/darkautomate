@@ -5939,7 +5939,7 @@ async function h3SwapRefine(c: ExecContext, o: ExecutorOptions): Promise<ExecRes
       let vis = pres[pkey];
       /* o que ACONTECE no trecho, com os objetos ("traz a caixa do iPhone, acha a esponja"): vai no pedido — sem isso o H3
          trocou a caixa do iPhone por um prato e a piada sumiu (gatos, 27/12) */
-      let seen = String((pres as unknown as Record<string, unknown>)[pkey + '#seen'] ?? '');
+      let seen = String((pres as unknown as Record<string, unknown>)[pkey + '#seen2'] ?? '');
       if (!Array.isArray(vis) || vis.length !== swaps.length || !seen) {
         vis = swaps.map(() => true);
         const frs: string[] = [];
@@ -5949,43 +5949,58 @@ async function h3SwapRefine(c: ExecContext, o: ExecutorOptions): Promise<ExecRes
           if (fs.existsSync(fr)) frs.push(fr);
         }
         if (frs.length) {
-          const out = await askProjectHarnessJson(c, `Images 1 to ${frs.length} are frames of ONE short video clip, in time order.\nFor EACH of these characters, say if it is visible in ANY of the images (even partially, only a head, paw or tail at the edge):\n${swaps.map((x, j) => `${j + 1}. ${x.target}`).join('\n')}\nAnswer ONLY with JSON: {"seen":"one or two short sentences on what happens in the clip, naming every object that is handled or matters (e.g. a white iPhone box, a sponge)","visible":[${swaps.map(() => 'true|false').join(', ')}]}`, frs, cdir);
-          try { const j = JSON.parse(out) as { seen?: string; visible?: unknown }; if (Array.isArray(j.visible) && j.visible.length === swaps.length && j.visible.every((x) => typeof x === 'boolean')) { vis = j.visible as boolean[]; pres[pkey] = vis; seen = (j.seen ?? '').trim(); (pres as unknown as Record<string, unknown>)[pkey + '#seen'] = seen; fs.writeFileSync(presFile, JSON.stringify(pres, null, 2)); c.log(`${tag} · revisor: ${(j.seen ?? '').slice(0, 140)}`); } } catch { /* sem resposta: manda todos */ }
+          const out = await askProjectHarnessJson(c, `Images 1 to ${frs.length} are frames of ONE short video clip, in time order.\nFor EACH of these characters, say if it is visible in ANY of the images (even partially, only a head, paw or tail at the edge):\n${swaps.map((x, j) => `${j + 1}. ${x.target}`).join('\n')}\nAnswer ONLY with JSON: {"seen":"one or two short sentences on what happens in the clip, naming every object that is handled or matters (e.g. a white iPhone box, a sponge); call the listed characters ONLY [1], [2]… (never describe their look)","visible":[${swaps.map(() => 'true|false').join(', ')}]}`, frs, cdir);
+          try { const j = JSON.parse(out) as { seen?: string; visible?: unknown }; if (Array.isArray(j.visible) && j.visible.length === swaps.length && j.visible.every((x) => typeof x === 'boolean')) { vis = j.visible as boolean[]; pres[pkey] = vis; seen = (j.seen ?? '').trim(); (pres as unknown as Record<string, unknown>)[pkey + '#seen2'] = seen; fs.writeFileSync(presFile, JSON.stringify(pres, null, 2)); c.log(`${tag} · revisor: ${(j.seen ?? '').slice(0, 140)}`); } } catch { /* sem resposta: manda todos */ }
         }
       }
       const here = swaps.filter((_, j) => vis![j]);
+      /* a ação com os personagens NOVOS ("[1] traz a caixa" → "o da <Picture 1> traz a caixa"): descrita com o gato laranja e o
+         rajado, o H3 copiou o vídeo sem trocar ninguém (gatos v8, 27/12) */
+      const act = /\[\d\]/.test(seen) ? seen.replace(/\[(\d)\]/g, (_m, d: string) => { const j = here.indexOf(swaps[Number(d) - 1]!); return j >= 0 ? `the new character from <Picture ${j + 1}>` : 'someone'; }) : '';
       const part = path.join(cdir, `parte-${String(i + 1).padStart(2, '0')}.mp4`);
       let gen = chunk;
       if (here.length) {
         const prompt = [here.length > 1 ? `Replace the ${here.length} characters in <Video 1>:` : 'Replace one character in <Video 1>:',
           ...here.map((x, k) => `- the one who is ${x.target} becomes the character in <Picture ${k + 1}>: ${shortSubject(subjectOf(x.r))}.`),
           `Take only the identity (face, fur or hair colour, markings, accessories) from ${here.length > 1 ? 'each picture' : '<Picture 1>'}. Each new character does exactly what the one it replaces does in <Video 1>, at every moment: same pose, gaze, expression, movement, entrances and exits, holding the same objects.`,
-          ...(seen ? [`What happens in <Video 1>, to keep exactly, with the same objects: ${seen}`] : []),
+          ...(act ? [`What happens, with the same objects as in <Video 1>: ${act}`] : []),
           'Every other person, animal and object in <Video 1> stays as it is (no object becomes another one); add no person, hand or animal that is not in <Video 1>.',
           'Same place, camera, framing, lighting, cuts and timing as <Video 1>, from its first frame to its last. Preserve the sound of <Video 1>. No caption or text anywhere.'].join('\n');
         const sig = crypto.createHash('sha1').update(`${cmodel}|${prompt}|${here.map((x) => x.r.f + ':' + fs.statSync(x.r.f).size).join('|')}|${fs.statSync(chunk).size}|${size.width}x${size.height}|${seed}`).digest('hex');
         const outF = path.join(cdir, `gerado-${String(i + 1).padStart(2, '0')}.mp4`), sigF = outF + '.sig';
         if (fs.existsSync(outF) && (() => { try { return fs.readFileSync(sigF, 'utf8') === sig; } catch { return false; } })()) { c.log(`${tag}: reaproveitado`); gen = outF; }
         else {
-          const tries = clamp(Number(prm['chunkTries'] ?? 2) || 2, 1, 5);
+          const tries = clamp(Number(prm['chunkTries'] ?? 3) || 3, 1, 5);
           let best = -1;
           for (let k = 0; k < tries; k++) {
             /* nova tentativa: mesma semente, pedido mais curto e com a cena primeiro (sem as descrições, só as fotos) */
-            const pk = k === 0 ? prompt : [`Keep <Video 1> exactly: the same place, camera, framing, lighting and action, from its first frame to its last.`,
-              ...(seen ? [`What happens, with the same objects: ${seen}`] : []),
+            const pk = k === 0 ? prompt : k === 2 ? prompt.split('\n').filter((l) => !l.startsWith('What happens')).join('\n') : [`Keep <Video 1> exactly: the same place, camera, framing, lighting and action, from its first frame to its last.`,
+              ...(act ? [`What happens, with the same objects: ${act}`] : []),
               ...here.map((x, j) => `The one who is ${x.target} is replaced by the character in <Picture ${j + 1}>, doing exactly the same.`),
               'Never show the pictures themselves or a plain studio background. Everything else stays as in <Video 1>. Preserve the sound of <Video 1>. No text.'].join('\n');
-            c.log(`${tag}: H3 ${cmodel} — ${here.map((x) => path.basename(x.r.f)).join(' + ')}${k ? ` (tentativa ${k + 1}, mesma semente, pedido curto)` : ''}…`);
+            c.log(`${tag}: H3 ${cmodel} — ${here.map((x) => path.basename(x.r.f)).join(' + ')}${k ? ` (tentativa ${k + 1}, mesma semente, ${k === 1 ? 'pedido curto' : 'sem a descrição da ação'})` : ''}…`);
             const res = await client.generate(cmodel, { prompt: pk, video_guide: chunk, image_refs: here.map((x) => x.r.f), video_prompt_type: 'IVU', audio_prompt_type: 'KS',
               video_length: `${Math.max(2, Math.round(sg.d))}s`, resolution: `${size.width}x${size.height}`, seed }, c.signal, c.log);
             const pick = res.files.find((x) => /\.(mp4|mov|webm|mkv)$/i.test(x) && fs.existsSync(x));
             if (!pick) throw new Error(`o H3 não gerou o ${tag}: ${res.files.join(', ')}`);
             const sim = await sceneKept(pick, chunk);
+            /* a troca ACONTECEU? o revisor olha o quadro do meio e as fotos — com o pedido longo o H3 só copiou o vídeo (SSIM alto) */
+            let swapped = true;
+            if (sim >= 0.3) {
+              const fr = path.join(cdir, `confere-${String(i + 1).padStart(2, '0')}-${k}.jpg`);
+              await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-ss', (sg.d * 0.35).toFixed(3), '-i', pick, '-frames:v', '1', '-vf', 'scale=-2:480', fr], c.signal).catch(() => undefined);
+              if (fs.existsSync(fr)) {
+                const lr = here.map((x, j) => { const d = path.join(cdir, `foto-${j + 1}${path.extname(x.r.f)}`); try { fs.copyFileSync(x.r.f, d); } catch { /* sem cópia */ } return d; });
+                const out = await askProjectHarnessJson(c, `Image 1 is a frame of a generated video. Images 2 to ${here.length + 1} are the NEW characters that must appear in it, in place of these old ones:\n${here.map((x, j) => `image ${j + 2} replaces ${x.target}`).join('\n')}\nFor each pair: is the OLD character still visible in image 1 (not replaced)?\nAnswer ONLY with JSON: {"seen":"one short sentence on the characters in image 1","old_still_there":[${here.map(() => 'true|false').join(', ')}]}`, [fr, ...lr], cdir);
+                try { const j = JSON.parse(out) as { seen?: string; old_still_there?: unknown }; if (Array.isArray(j.old_still_there) && j.old_still_there.length === here.length) { swapped = !j.old_still_there.some((v) => v === true); c.log(`${tag}: conferência — ${(j.seen ?? '').slice(0, 120)}${swapped ? '' : ' → a troca NÃO aconteceu'}`); } } catch { /* sem resposta: aceita */ }
+              }
+            }
             c.log(`${tag}: semelhança com a cena original ${sim.toFixed(2)}${sim < 0.3 ? ' — a cena se perdeu' : ''}`);
-            if (sim > best) { best = sim; fs.copyFileSync(pick, outF); }
-            if (sim >= 0.3) break;
+            const score = sim + (swapped ? 1 : 0);
+            if (score > best) { best = score; fs.copyFileSync(pick, outF); }
+            if (sim >= 0.3 && swapped) break;
           }
-          if (best < 0.3) c.log(`${tag}: nenhuma tentativa manteve a cena — fica a melhor (${best.toFixed(2)})`);
+          if (best < 1.3) c.log(`${tag}: nenhuma tentativa trocou e manteve a cena — fica a melhor`);
           fs.writeFileSync(sigF, sig); gen = outF;
         }
       } else c.log(`${tag}: nenhum personagem a trocar — trecho copiado do original`);
