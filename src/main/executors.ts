@@ -3229,6 +3229,30 @@ async function originalOpeningFrame(c: ExecContext, end = false): Promise<string
   return fs.existsSync(f) ? f : undefined;
 }
 
+/** NOVO ÂNGULO (Qwen Image 2.1 + LoRA QMA camera angles, gribbliest): renderiza o quadro de novo com a câmera levemente
+ *  deslocada — a cena inteira é redesenhada, então borrões da legenda apagada e marcas somem (Knockout ep2, 27/12).
+ *  Sobrescreve o arquivo; marca <arquivo>.angulo para não refazer. Sem a LoRA no disco ou com falha: mantém o quadro. */
+async function qwenAngleRefresh(c: ExecContext, o: ExecutorOptions, file: string, prompt: string, strength: number): Promise<boolean> {
+  const root = c.settings.wan2gp?.root; if (!root) return false;
+  const lora = path.join(root, 'loras', 'qwen21', 'qwen-image-2.1-qma-camera-angles.safetensors');
+  if (!fs.existsSync(lora)) { c.log('novo ângulo: LoRA QMA não encontrada em loras/qwen21 — quadro mantido'); return false; }
+  try {
+    const dims = await ff.run(c.settings.ffprobe, ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', file], c.signal).then((r) => r.stdout.trim().split(',').map(Number));
+    const sz = fitArea(dims[0] || 720, dims[1] || 1280, 1, 16);
+    const wan = Wan2gpClient.get(c.settings.wan2gp!, path.join(o.toolsDir ?? path.resolve(__dirname, '../../tools'), 'wan2gp_bridge.py'));
+    const r = await wan.generate('qwen_image_21_7B', {
+      prompt, image_refs: [file], video_prompt_type: 'KI', image_mode: 1, resolution: `${sz.width}x${sz.height}`,
+      activated_loras: [lora], loras_multipliers: String(strength), num_inference_steps: 30, guidance_scale: 3, seed: 1, batch_size: 1,
+    }, c.signal, c.log);
+    const out = r.files.find((x) => /\.(png|jpe?g|webp)$/i.test(x) && fs.existsSync(x));
+    if (!out) return false;
+    await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-i', out, '-vf', `scale=${dims[0]}:${dims[1]}`, file.replace(/\.png$/i, '.angulo-tmp.png')], c.signal);
+    fs.renameSync(file.replace(/\.png$/i, '.angulo-tmp.png'), file);
+    fs.writeFileSync(file + '.angulo', prompt);
+    return true;
+  } catch (e) { if (c.signal.aborted) throw e; c.log(`⚠ novo ângulo falhou (${(e as Error).message.slice(0, 140)}) — quadro mantido`); return false; }
+}
+
 /** 1º quadro sem plano do original (cena do remix além do fim do original): Qwen Image 2.1 Turbo com o elenco/cenário da cena */
 async function qwenFirstFrame(c: ExecContext, o: ExecutorOptions, gen: string, prompt: string, seed?: number): Promise<string | undefined> {
   if (!c.scene) return undefined;
@@ -3292,6 +3316,16 @@ async function remixStoryboardFrames(c: ExecContext, o: ExecutorOptions): Promis
     const label = end ? 'último quadro' : '1º quadro';
     const auto = path.join(board, `${sc.id}-${end ? 'fim' : 'inicio'}.png`);
     const cur = abs(sc[key]);
+    /* NOVO ÂNGULO nos quadros já prontos (param angleRefresh): só redesenha, sem refazer a troca do elenco */
+    const ang = (c.step.params as Record<string, unknown> | undefined) ?? {};
+    if (ang['angleRefresh'] && cur && fs.existsSync(cur)) {
+      if (!fs.existsSync(cur + '.angulo')) {
+        const pr = String(ang['anglePrompt'] ?? '<qma> front view elevated shot medium shot');
+        c.log(`storyboard: novo ângulo no ${label} (Qwen 2.1 + QMA: ${pr})…`);
+        if (await qwenAngleRefresh(c, o, cur, pr, Number(ang['angleStrength'] ?? 0.8) || 0.8)) c.log(`storyboard: ${label} redesenhado em novo ângulo`);
+      }
+      files.push(cur); continue;
+    }
     if (cur && fs.existsSync(cur) && path.resolve(cur) !== path.resolve(auto)) { files.push(cur); c.log(`storyboard: ${label} escolhido por você — mantido`); continue; }
     const orig = await originalOpeningFrame(c, end);
     if (!orig) {
