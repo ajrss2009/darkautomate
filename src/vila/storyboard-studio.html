@@ -1965,7 +1965,7 @@ function importStudioData(data){
           draw:b.draw||'',ref3d:b.ref3d||'',cam:b.cam||null,
           bubbles:Array.isArray(b.bubbles)?b.bubbles:[],expression:b.expression||'neutro',
           bubble3d:b.bubble3d||'',bodyType:b.bodyType||'biped',env:b.env||'sala',createdAt:b.createdAt||Date.now(),
-          src:b.src||null,ctx:b.ctx||null,scene3d:b.scene3d||null,layout3d:b.layout3d||'',mood:b.mood||'',previs:b.previs||null,previsAuto:!!b.previsAuto,envGlb:b.envGlb||''
+          src:b.src||null,ctx:b.ctx||null,scene3d:b.scene3d||null,layout3d:b.layout3d||'',mood:b.mood||'',previs:b.previs||null,previsAuto:!!b.previsAuto,envGlb:b.envGlb||'',sceneText:b.sceneText||''
         }))
       };
       imported.boards.forEach(normalizeBoard);
@@ -2287,9 +2287,113 @@ function importStudioData(data){
   }
   window.__sbSceneryFor=sceneryFor;
   window.__sbLoadGlbList=async function(){var pid=window.__sbProjectId;if(pid&&window.forge&&forge.storyboard3dGlbList){try{glbNames=await forge.storyboard3dGlbList(pid);}catch(e){}}return glbNames;};
+  var PV=window.SBPrevis,curMood='dia',rainGroup=null;
+  /* ===== BALÕES DE FALA NOS BONECOS + ESCREVER A CENA E GERAR A VISTA 3D =====
+     O balão aparece no viewport (sprite em cima do boneco) e vira balão 2D no quadro do storyboard; o guia que vai ao
+     gerador de vídeo sai SEM balão (texto no guia vira texto no vídeo). */
+  function setDollSay(d,text){
+    if(!d||!d.userData.doll)return;
+    text=String(text||'').trim();d.userData.doll.say=text;
+    if(d.userData.sayS){d.remove(d.userData.sayS);d.userData.sayS=null;}
+    if(!text)return;
+    var sp=new THREE.Sprite(new THREE.SpriteMaterial({map:make3DBubbleTexture(text),transparent:true,depthTest:false,depthWrite:false}));
+    /* ao lado da cabeça, para fora do quadro (cabe também no plano médio) */var side=d.position.x<0?-1:1;sp.position.set(side*.55,1.98,0);sp.scale.set(.9,.45,1);sp.renderOrder=999;d.add(sp);d.userData.sayS=sp;
+  }
+  var oldAddDoll=addDoll;
+  addDoll=async function(o){var r=await oldAddDoll(o);if(r&&o&&o.say)setDollSay(r,o.say);return r;};
+  var oldSer2=serialize;
+  serialize=function(){var a=oldSer2(),k=0;objects3d.forEach(function(o,i){if(o.userData.doll&&o.userData.doll.say&&a[i])a[i].say=o.userData.doll.say;});return a;};
+  var oldCap2=genCapture;
+  genCapture=function(w,h){
+    var hid=[];dolls.forEach(function(d){if(d.userData.sayS&&d.userData.sayS.visible){d.userData.sayS.visible=false;hid.push(d.userData.sayS);}});
+    var leg=bubble3dSprite&&bubble3dSprite.visible?bubble3dSprite:null;if(leg)leg.visible=false;
+    try{return oldCap2(w,h);}finally{hid.forEach(function(s){s.visible=true;});if(leg)leg.visible=true;}
+  };
+  /* balões 2D do quadro a partir das falas dos bonecos: rabicho na boca de quem fala */
+  function bubblesFromDolls(){
+    updateCam();
+    var out=[];
+    dolls.forEach(function(d){
+      var say=d.userData.doll.say;if(!say)return;
+      var p=new THREE.Vector3();d.getWorldPosition(p);p.y+=1.55;var n=p.project(camera);
+      var tx=Math.max(4,Math.min(96,(n.x+1)*50)),ty=Math.max(6,Math.min(94,(1-n.y)*50));
+      var w=Math.min(46,Math.max(22,say.length*1.1)),h=Math.min(22,10+Math.ceil(say.length/26)*4);
+      var x=Math.max(2,Math.min(98-w,tx-w/2+(tx<50?6:-6))),y=Math.max(2,ty-h-14);
+      out.push({id:uid(),x:x,y:y,w:w,h:h,text:say,tx:tx,ty:ty,auto:true});
+    });
+    return out;
+  }
+  window.__sbBubblesFromDolls=bubblesFromDolls;
+  /* campo de fala do boneco selecionado */
+  var sayIn=document.createElement('input');sayIn.id='dollSay';sayIn.placeholder='fala do boneco (balão)';sayIn.style.cssText='min-width:180px';
+  row.insertBefore(sayIn,row.querySelector('label'));
+  sayIn.oninput=function(){var d=selectedObj;if(d&&d.userData.doll){setDollSay(d,sayIn.value);genRender();}};
+  var oldSync2=syncUi;
+  syncUi=function(){oldSync2();var d=selectedObj&&selectedObj.userData.doll?selectedObj:null;sayIn.disabled=!d;if(d&&document.activeElement!==sayIn)sayIn.value=d.userData.doll.say||'';};
+  syncUi();
+
+  /* texto livre → plano: "NOME: fala" vira quem fala e o balão; o resto é a ação (enquadramento, ângulo, lugar, hora e
+     poses saem das palavras, em português ou inglês). Nomes: o elenco do projeto, os que falam e palavras em MAIÚSCULAS. */
+  function parseSceneText(text,cast){
+    var lines=String(text||'').split(/\n+/).map(function(l){return l.trim();}).filter(Boolean),talk=[],act=[];
+    lines.forEach(function(l){
+      var m=/^([A-ZÀ-Ý][\wÀ-ÿ .'-]{0,30}?)\s*(?:\(([^)]*)\))?\s*:\s*(.+)$/.exec(l);
+      if(m&&!/^(plano|cena|câmera|camera|lugar|local|luz|shot|int|ext)\b/i.test(m[1]))talk.push({who:m[1].trim().toUpperCase(),how:m[2]||'',line:m[3].replace(/^["“]|["”]$/g,'').trim()});
+      else act.push(l);
+    });
+    var names=(cast||[]).map(function(c){return String(c).toUpperCase();});
+    talk.forEach(function(t){if(names.indexOf(t.who)<0)names.push(t.who);});
+    (act.join(' ').match(/\b[A-ZÀ-Ý]{3,}(?:\s[A-ZÀ-Ý]{3,})?\b/g)||[]).forEach(function(w){
+      if(!/^(INT|EXT|OTS|POV|CLOSE|UP|DIA|NOITE|CENA|PLANO)$/.test(w)&&names.indexOf(w)<0)names.push(w);});
+    var action=act.join(' ');
+    /* quem fala e não foi citado na ação entra no plano */
+    talk.forEach(function(t){if(action.toUpperCase().indexOf(t.who)<0)action+=' '+t.who+' '+(t.how||'talks')+'.';});
+    var first=talk[0]||null;
+    return {src:{framing:action,camera:action,action:action,speaker:first?first.who:'',line:first?first.line:''},talk:talk,cast:names,ctx:{setting:action,location:''}};
+  }
+  window.__sbParseScene=parseSceneText;
+  async function buildBoard(b,i,plan,talk){
+    clearScene3d();curMood=plan.mood;curScenery=b.envGlb||sceneryFor(plan,b.ctx);setEnvironment(plan.env,false);
+    if(curScenery){try{await addScenery(curScenery);}catch(e){curScenery='';}}
+    for(var k=0;k<plan.actors.length;k++){
+      var a=plan.actors[k],t=(talk||[]).filter(function(x){return x.who===a.name;}).map(function(x){return x.line;}).join(' ');
+      if(!talk&&a.speaking&&b.src&&b.src.line)t=b.src.line;
+      await addDoll({name:a.name,pose:a.pose,x:a.x,z:a.z,ry:a.ry,say:t,silent:true});
+    }
+    orbit.theta=plan.cam.theta;orbit.phi=plan.cam.phi;orbit.r=plan.cam.r;orbit.tilt=plan.cam.tilt;orbit.target.set(plan.cam.tx,plan.cam.ty,plan.cam.tz);
+    camera.fov=plan.cam.fov;camera.updateProjectionMatrix();
+    b.ref3d=genCapture(window.__sbCapW||1280,window.__sbCapH||720);
+    b.cam=Object.assign({},plan.cam,{light:genKeyLight?genKeyLight.intensity:2.1,pose:getPose()});
+    b.scene3d=serialize();b.layout3d=layoutText();b.env=plan.env;b.mood=plan.mood;b.envGlb=curScenery;b.previs=plan;b.previsAuto=true;
+    b.bubbles=(b.bubbles||[]).filter(function(x){return !x.auto;}).concat(bubblesFromDolls());
+    if(i===project.current){refImg.src=b.ref3d;refImg.style.display='block';try{renderBubbles();drawTails();}catch(e){}}
+    try{scheduleThumb(i);}catch(e){}
+  }
+  window.__sbBuildBoard=buildBoard;
+  async function writeScene(text){
+    if(!threeReady)initThree();await ensure();
+    var b=board();if(!b){toast('sem board');return;}
+    var ps=parseSceneText(text,window.__sbCast||[]);
+    var aspect=(window.__sbCapW||1280)/(window.__sbCapH||720);
+    var plan=PV.planShot(ps.src,{cast:ps.cast,setting:ps.ctx.setting,aspect:aspect});
+    b.sceneText=String(text);b.src=ps.src;b.ctx=ps.ctx;
+    if(!b.action)b.action=ps.src.action;
+    if(ps.talk.length&&!b.dialogue)b.dialogue=ps.talk.map(function(t){return t.who+': '+t.line;}).join('\n');
+    await buildBoard(b,project.current,plan,ps.talk);
+    project.view.ref=true;saveNow();try{renderBoard();renderThumbs();}catch(e){}
+    selectObject(null);syncUi();genRender();
+    toast('Vista 3D gerada: '+plan.actors.length+' pessoa(s) · '+(PV.SIZE_PT[plan.size]||plan.size)+' · '+plan.env+' · '+(PV.MOODS[plan.mood]||{}).label);
+    return plan;
+  }
+  window.__sbWriteScene=writeScene;
+  var wbox=document.createElement('div');wbox.className='grow';wbox.id='writeRow';wbox.style.cssText='align-items:flex-start';
+  wbox.innerHTML='<textarea id="sceneText" rows="3" style="flex:1;min-width:260px;resize:vertical;font:12px system-ui" placeholder="Escreva a cena e gere a vista 3D. Ex.:\nPlano médio, fim de tarde na rua. TIAGO à esquerda segurando a bandeja; CAMILA dirigindo à direita.\nCAMILA: Sério que você ainda tá aqui?\nTIAGO (sorrindo): Todo dia."></textarea>'+
+    '<button id="sceneGen" class="pri" title="Monta bonecos, poses, balões, câmera, cenário e luz a partir do texto">✍️ Gerar vista 3D</button>';
+  row.parentNode.insertBefore(wbox,row);
+  $('sceneGen').onclick=function(){var t=$('sceneText').value.trim();if(!t){toast('Escreva a cena primeiro.');return;}writeScene(t);};
+  var oldPrep4=prepareGeneratorForBoard;
+  prepareGeneratorForBoard=function(b){oldPrep4(b);var ta=$('sceneText');if(ta&&b)ta.value=b.sceneText||'';};
   /* ===== PRÉ-VISUALIZAÇÃO AUTOMÁTICA, CENÁRIOS PRONTOS, LUZ POR HORA/CLIMA E TABELA DE PLANOS (ideias do Toonflow TrumanMap, MIT) ===== */
-  var PV=window.SBPrevis;
-  var curMood='dia',rainGroup=null;
   function mat(c,r){return new THREE.MeshStandardMaterial({color:c,roughness:r==null?.85:r,metalness:.03});}
   function box(w,h,d,c,x,y,z,parent){var m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),mat(c));m.position.set(x,y,z);m.castShadow=true;m.receiveShadow=true;(parent||envGroup).add(m);return m;}
   function cyl(rt,rb,h,c,x,y,z){var m=new THREE.Mesh(new THREE.CylinderGeometry(rt,rb,h,16),mat(c));m.position.set(x,y,z);m.castShadow=true;envGroup.add(m);return m;}
@@ -2380,14 +2484,7 @@ function importStudioData(data){
       var b=boards[i];if(!b.src)continue;
       if(b.scene3d&&b.scene3d.length&&!b.previsAuto&&!force){kept++;continue;}
       var plan=PV.planShot(b.src,{cast:window.__sbCast||[],setting:b.ctx&&b.ctx.setting,location:b.ctx&&b.ctx.location,aspect:aspect});
-      clearScene3d();curMood=plan.mood;curScenery=b.envGlb||sceneryFor(plan,b.ctx);setEnvironment(plan.env,false);
-      if(curScenery){try{await addScenery(curScenery);}catch(e){curScenery='';}}
-      for(var k=0;k<plan.actors.length;k++){var a=plan.actors[k];await addDoll({name:a.name,pose:a.pose,x:a.x,z:a.z,ry:a.ry,silent:true});}
-      orbit.theta=plan.cam.theta;orbit.phi=plan.cam.phi;orbit.r=plan.cam.r;orbit.tilt=plan.cam.tilt;orbit.target.set(plan.cam.tx,plan.cam.ty,plan.cam.tz);
-      camera.fov=plan.cam.fov;camera.updateProjectionMatrix();
-      b.ref3d=genCapture(window.__sbCapW||1280,window.__sbCapH||720);
-      b.cam=Object.assign({},plan.cam,{light:genKeyLight?genKeyLight.intensity:2.1,pose:getPose()});
-      b.scene3d=serialize();b.layout3d=layoutText();b.env=plan.env;b.mood=plan.mood;b.envGlb=curScenery;b.previs=plan;b.previsAuto=true;
+      await buildBoard(b,i,plan,null);
       done++;
       if(i===project.current){refImg.src=b.ref3d;refImg.style.display='block';}
       try{scheduleThumb(i);}catch(e){}
