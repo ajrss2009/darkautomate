@@ -2334,6 +2334,16 @@ const wan2gpExec = (o: ExecutorOptions): Executor => async (c) => {
     });
     if (!subj.length) throw new Error(`${b.template}: nenhum retrato do elenco nesta cena (o MSR precisa de 1 a 4 personagens) — usando o próximo provedor`);
     for (const r of subj) r.file = await singleViewOf(c.settings.ffmpeg, r.file, path.join(c.projectDir, 'cache', 'ref-vista-unica'), c.log);
+    /* retrato de corpo inteiro (alto e estreito): o rosto fica pequeno e o MSR inventa um rosto genérico/animado. Vai o
+       BUSTO (cabeça ao quadril, ~55% de cima) — rosto maior, ainda com a roupa e o cabelo */
+    const bustDir = path.join(c.projectDir, 'cache', 'msr-busto'); fs.mkdirSync(bustDir, { recursive: true });
+    for (const r of subj) {
+      const out = path.join(bustDir, path.basename(r.file).replace(/\.[^.]+$/, '') + '.png');
+      try {
+        if (!fs.existsSync(out)) await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-i', r.file, '-vf', "crop=iw:'if(gt(ih/iw,1.5),ih*0.55,ih)':0:0", '-frames:v', '1', out], c.signal);
+        r.file = out;
+      } catch { /* fica o retrato inteiro */ }
+    }
     /* no modo KI o Wan2GP tira a PROPORÇÃO do vídeo da imagem de cenário (vem antes da resolução pedida): cenário 16:9 num
        projeto 9:16 dava clipe deitado (HQ Love for Granted p1). O cenário vai recortado no centro para a proporção do projeto. */
     let bg = loc >= 0 ? refs.files[loc] : undefined;
@@ -2347,7 +2357,14 @@ const wan2gpExec = (o: ExecutorOptions): Executor => async (c) => {
     const imgs = [...(bg ? [bg] : []), ...subj.map((r) => r.file)];
     (vars as Record<string, unknown>)['msr_images'] = imgs;
     vars['msr_vpt'] = bg ? 'KI' : 'I';
+    /* o LTX MSR escorrega para animação 3D (olhos grandes, pele lisa de Pixar) mesmo com retratos fotográficos — HQ Love for
+       Granted p1, 2º take da cena 1. O estilo do projeto vai na frente; em projeto realista, com a proibição explícita */
+    const msrStyle = storyStyle(c.project, { video: true });
+    const msrLook = photoRealStyle(msrStyle)
+      ? 'Photorealistic live-action film footage of real human actors: natural skin texture and pores, realistic human proportions and normal-sized eyes, real fabric; not animated, not a cartoon, not 3D CGI, not Pixar or Disney style.'
+      : `${msrStyle}.`;
     vars['msr_prompt'] = [
+      msrLook,
       ...(bg ? [`Reference image 1 is the background environment (${c.scene.location || 'the scene location'}): keep its layout, architecture, colors and lighting.`] : []),
       ...subj.map((r, i) => `Reference image ${i + 1 + (bg ? 1 : 0)} is ${r.name}: keep ${r.name}'s exact face, hair, body and clothing; ${r.name} appears only once.`),
       String(vars['prompt'] ?? ''),
