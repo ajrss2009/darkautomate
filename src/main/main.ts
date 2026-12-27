@@ -903,6 +903,7 @@ function mcpDeps() {
       ops.saveProjectFile(settings, p);
       return { characters: (p.characters ?? []).length, copied, part: p.continuationOf?.part ?? 2 };
     },
+    downloadVideo: (url: string) => downloadVideo(settings, url, path.join(app.getPath('userData'), 'downloads'), undefined, (l) => send({ t: 'log', projectId: '', line: l } as EngineEvent)),
     prepareReferenceVideo: async (id: string, videoFile: string, explicitDuration = false) => {
       const p = ops.readProject(settings, id);
       await prepareReferences(settings, p, projectDirOf(settings, id), { videoFile }, toolsDir(), AbortSignal.timeout(20 * 60_000));
@@ -3542,7 +3543,7 @@ function registerIpc() {
   h('project:set-clone-engine', (id: string, engine: Project['cloneEngine']) => {
     idle(id);
     const p = ops.readProject(settings, id);
-    if (!engine || !cloneEng.CLONE_ENGINES[engine]) throw new Error('motor inválido (viggle | h3 | h3swap | guru | guruh3 | h3wan)');
+    if (!engine || !cloneEng.CLONE_ENGINES[engine]) throw new Error('motor inválido (viggle | h3 | h3swap | guru | guruh3 | h3wan | h3trechos)');
     cloneEng.setCloneEngine(settings, p, engine);
     ops.saveProjectFile(settings, p);
     return p;
