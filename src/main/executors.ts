@@ -5903,8 +5903,73 @@ async function h3SwapRefine(c: ExecContext, o: ExecutorOptions): Promise<ExecRes
     await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-f', 'concat', '-safe', '0', '-i', list, '-c', 'copy', out], c.signal);
     return out;
   };
+  /* DOIS OU MAIS personagens: trechos de ~5 s, cada um num pedido SEPARADO ao H3 Ref2VA (UltraFrame) com a foto de TODOS os
+     que aparecem nele ("o gato laranja vira o da foto 1, o rajado o da foto 2"), depois emendados com o som original.
+     Ideia do usuário (gatos na cozinha, 27/12): as passadas com recorte deixavam a área delimitada visível e o H3 com a LoRA
+     trocava sempre o gato do centro; o vídeo inteiro num pedido só quebra (2ª janela mostra as fotos, 3ª volta ao original).
+     swapMode: 'passes' volta às passadas por personagem */
+  const runChunks = async (): Promise<string> => {
+    const cdir = path.join(dir, 'trechos'); fs.mkdirSync(cdir, { recursive: true });
+    const cmodel = String(prm['chunkModel'] ?? 'minimax_h3_ref2va_pruned_ultraframe');
+    const chunks = h3Segments(total, clamp(Number(prm['chunkSec'] ?? 5) || 5, 3, 8), cuts);
+    c.log(`troca em trechos: ${chunks.length} trecho(s) de ~${(total / chunks.length).toFixed(1)} s no ${cmodel}, todos os personagens de cada trecho no mesmo pedido`);
+    const presFile = path.join(cdir, 'presenca.json');
+    let pres: Record<string, boolean[]> = {}; try { pres = JSON.parse(fs.readFileSync(presFile, 'utf8')) as Record<string, boolean[]>; } catch { /* novo */ }
+    const seed = parseInt(crypto.createHash('md5').update(c.project.id).digest('hex').slice(0, 8), 16) % 2147483647;
+    const parts: string[] = [];
+    for (const [i, sg] of chunks.entries()) {
+      const tag = `trecho ${i + 1}/${chunks.length} (${sg.s.toFixed(1)}–${(sg.s + sg.d).toFixed(1)} s)`;
+      const chunk = path.join(cdir, `origem-${String(i + 1).padStart(2, '0')}.mp4`);
+      if (!fs.existsSync(chunk)) await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-ss', sg.s.toFixed(3), '-t', sg.d.toFixed(3), '-i', base, '-c:v', 'libx264', '-crf', '16', '-pix_fmt', 'yuv420p', '-c:a', 'aac', chunk], c.signal);
+      /* quem aparece no trecho: o revisor olha 4 quadros dele */
+      const pkey = `${sg.s.toFixed(2)}+${sg.d.toFixed(2)}|${swaps.map((x) => x.target).join('|')}`;
+      let vis = pres[pkey];
+      if (!Array.isArray(vis) || vis.length !== swaps.length) {
+        vis = swaps.map(() => true);
+        const frs: string[] = [];
+        for (const [j, t] of [0.12, 0.38, 0.62, 0.88].entries()) {
+          const fr = path.join(cdir, `presenca-${String(i + 1).padStart(2, '0')}-${j}.jpg`);
+          await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-ss', (sg.d * t).toFixed(3), '-i', chunk, '-frames:v', '1', '-vf', 'scale=-2:480', fr], c.signal).catch(() => undefined);
+          if (fs.existsSync(fr)) frs.push(fr);
+        }
+        if (frs.length) {
+          const out = await askProjectHarnessJson(c, `Images 1 to ${frs.length} are frames of ONE short video clip, in time order.\nFor EACH of these characters, say if it is visible in ANY of the images (even partially, only a head, paw or tail at the edge):\n${swaps.map((x, j) => `${j + 1}. ${x.target}`).join('\n')}\nAnswer ONLY with JSON: {"seen":"one short sentence on what the clip shows","visible":[${swaps.map(() => 'true|false').join(', ')}]}`, frs, cdir);
+          try { const j = JSON.parse(out) as { seen?: string; visible?: unknown }; if (Array.isArray(j.visible) && j.visible.length === swaps.length && j.visible.every((x) => typeof x === 'boolean')) { vis = j.visible as boolean[]; pres[pkey] = vis; fs.writeFileSync(presFile, JSON.stringify(pres, null, 2)); c.log(`${tag} · revisor: ${(j.seen ?? '').slice(0, 140)}`); } } catch { /* sem resposta: manda todos */ }
+        }
+      }
+      const here = swaps.filter((_, j) => vis![j]);
+      const part = path.join(cdir, `parte-${String(i + 1).padStart(2, '0')}.mp4`);
+      let gen = chunk;
+      if (here.length) {
+        const prompt = [here.length > 1 ? `Replace the ${here.length} characters in <Video 1>:` : 'Replace one character in <Video 1>:',
+          ...here.map((x, k) => `- the one who is ${x.target} becomes the character in <Picture ${k + 1}>: ${subjectOf(x.r)}.`),
+          `Take only the identity (face, fur or hair colour, markings, accessories) from ${here.length > 1 ? 'each picture' : '<Picture 1>'}. Each new character does exactly what the one it replaces does in <Video 1>, at every moment: same pose, gaze, expression, movement, entrances and exits, holding the same objects.`,
+          'Every other person, animal and object in <Video 1> stays as it is; add no person, hand or animal that is not in <Video 1>.',
+          'Same place, camera, framing, lighting, cuts and timing as <Video 1>, from its first frame to its last. Preserve the sound of <Video 1>. No caption or text anywhere.'].join('\n');
+        const sig = crypto.createHash('sha1').update(`${cmodel}|${prompt}|${here.map((x) => x.r.f + ':' + fs.statSync(x.r.f).size).join('|')}|${fs.statSync(chunk).size}|${size.width}x${size.height}|${seed}`).digest('hex');
+        const outF = path.join(cdir, `gerado-${String(i + 1).padStart(2, '0')}.mp4`), sigF = outF + '.sig';
+        if (fs.existsSync(outF) && (() => { try { return fs.readFileSync(sigF, 'utf8') === sig; } catch { return false; } })()) { c.log(`${tag}: reaproveitado`); gen = outF; }
+        else {
+          c.log(`${tag}: H3 ${cmodel} — ${here.map((x) => path.basename(x.r.f)).join(' + ')}…`);
+          const res = await client.generate(cmodel, { prompt, video_guide: chunk, image_refs: here.map((x) => x.r.f), video_prompt_type: 'IVU', audio_prompt_type: 'KS',
+            video_length: `${Math.max(2, Math.round(sg.d))}s`, resolution: `${size.width}x${size.height}`, seed }, c.signal, c.log);
+          const pick = res.files.find((x) => /\.(mp4|mov|webm|mkv)$/i.test(x) && fs.existsSync(x));
+          if (!pick) throw new Error(`o H3 não gerou o ${tag}: ${res.files.join(', ')}`);
+          fs.copyFileSync(pick, outF); fs.writeFileSync(sigF, sig); gen = outF;
+        }
+      } else c.log(`${tag}: nenhum personagem a trocar — trecho copiado do original`);
+      /* mesma medida, fps e duração exata do trecho (último quadro repetido se o H3 entregou um pouco menos) */
+      await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-i', gen, '-vf', `fps=24,scale=${W}:${H}:flags=lanczos,setsar=1,tpad=stop_mode=clone:stop_duration=1`, '-t', sg.d.toFixed(3), '-an', '-c:v', 'libx264', '-crf', '17', '-pix_fmt', 'yuv420p', part], c.signal);
+      parts.push(part);
+    }
+    const list = path.join(cdir, 'lista.txt'); fs.writeFileSync(list, parts.map((p) => `file '${p.replace(/\\/g, '/').replace(/'/g, "'\\''")}'`).join('\n'));
+    const out = path.join(cdir, 'juntado.mp4');
+    await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-f', 'concat', '-safe', '0', '-i', list, '-c', 'copy', out], c.signal);
+    return out;
+  };
   let joined = base;
-  for (let p = 0; p < P; p++) {
+  if (prm['swapMode'] === 'chunks' || (P > 1 && !aligned && prm['swapMode'] !== 'passes')) joined = await runChunks();
+  else for (let p = 0; p < P; p++) {
     if (P > 1) c.log(`passada ${p + 1}/${P}: ${path.basename(swaps[p]!.r.f)} no lugar de ${swaps[p]!.target}`);
     joined = await runPass(joined, swaps[p]!, p === 0 ? dir : path.join(dir, `passada-${p + 1}`), P > 1 ? `passada ${p + 1}/${P} · ` : '', p > 0 && !aligned && prm['cropSwap'] !== false);
   }

@@ -2416,6 +2416,27 @@ if (!NS_ROUTES.some((r) => r.id === 'clonar-video-h3-wan2gp')) {
   } as unknown as (typeof NS_ROUTES)[number]);
 }
 
+/* CLONAR VÍDEO em trechos de 5 s no MiniMax H3 Ref2VA UltraFrame (Wan2GP): cada trecho é um pedido separado com a foto de
+   TODOS os personagens que aparecem nele, e os trechos são emendados com o som original — ideia do usuário (gatos na
+   cozinha, 27/12): troca dois ou mais personagens sem LoRA, sem passadas e sem colagem por recorte */
+if (!NS_ROUTES.some((r) => r.id === 'clonar-video-h3-ultraframe-trechos')) {
+  NS_ROUTES.push({
+    id: 'clonar-video-h3-ultraframe-trechos',
+    name: 'Clonar vídeo: MiniMax H3 Ref2VA UltraFrame em trechos de 5 s (Wan2GP, vários personagens)',
+    description: 'O vídeo anexado é cortado em trechos de ~5 s (sem atravessar cortes). Para cada trecho, o revisor (harness do projeto) diz quais personagens aparecem e o MiniMax H3 Ref2VA Pruned DWD UltraFrame do Wan2GP refaz o trecho com a foto anexada de cada um deles no mesmo pedido ("o gato laranja vira o da foto 1, o rajado o da foto 2"). Os trechos são emendados com o som original. Anexe uma foto por personagem novo, com a nota "Nome, no lugar do …".',
+    videoTypes: ['custom'],
+    steps: [
+      { id: 'edit', kind: 'edit', label: 'Troca dos personagens em trechos de 5 s (MiniMax H3 Ref2VA UltraFrame no Wan2GP)', scope: 'project', dependsOn: [], enabled: true,
+        params: { source: 'original', swapMode: 'chunks', chunkSec: 5, chunkModel: 'minimax_h3_ref2va_pruned_ultraframe' },
+        retry: { max: 2, backoffMs: 30000 }, timeoutSec: 21600, bindings: [{ type: 'builtin', tool: 'h3-character-swap' }] },
+      { id: 'metadata', kind: 'metadata', label: 'Título, descrição e tags', scope: 'project', dependsOn: ['edit'], enabled: true, params: {}, retry: { max: 1, backoffMs: 1000 }, timeoutSec: 900, optional: true, onFail: 'skip',
+        bindings: [{ type: 'harness', harness: 'antigravity', model: 'gemini-4-hydrogen-low' }, { type: 'harness', harness: 'auto' }] },
+      { id: 'thumbnail', kind: 'thumbnail', label: 'Thumbnail (quadro do clone)', scope: 'project', dependsOn: ['edit', 'metadata'], enabled: true, params: {}, retry: { max: 1, backoffMs: 1000 }, timeoutSec: 900, optional: true, onFail: 'skip',
+        bindings: [{ type: 'builtin', tool: 'frame-thumbnail' }] },
+    ],
+  } as unknown as (typeof NS_ROUTES)[number]);
+}
+
 if (!NS_ROUTES.some((r) => r.id === 'clonar-video-guru-h3')) {
   NS_ROUTES.push({
     id: 'clonar-video-guru-h3',
