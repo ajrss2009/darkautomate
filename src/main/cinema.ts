@@ -36,7 +36,7 @@ export function cinemaOf(p: P): CinemaSettings {
 }
 
 /** Bloco de fotografia (inglês) somado ao estilo do vídeo. */
-export const CINEMA_LOOK = 'low-key dramatic lighting with deep rich blacks and controlled highlights, motivated practical lights inside the set (lamps, screens, neon, windows, headlights), light atmospheric haze catching the light, a rim light separating the people from the background, rich layered production design with foreground, midground and background depth, anamorphic lens character; never a plain studio backdrop, never flat even lighting, never an empty background';
+export const CINEMA_LOOK = 'cinematic contrast with deep rich blacks but faces always clearly lit and readable by a soft key light, motivated practical lights inside the set (lamps, screens, neon, windows, headlights), light atmospheric haze catching the light, a rim light separating the people from the background, rich layered production design with foreground, midground and background depth, anamorphic lens character; never a plain studio backdrop, never flat even lighting, never an empty background';
 
 /** Estilo do vídeo com o bloco de fotografia (tira o "low contrast/muted" do estilo base, que achatava a imagem). Função pura. */
 export function withCinemaLook(style: string, p: P): string {
@@ -52,7 +52,7 @@ export function cinemaPlanText(p: P, kind: string): string {
   const max = c.maxShotSec;
   const cut = max ? `NENHUM plano (shot) passa de ${max} s: o corte vem a cada ${max <= 2 ? '1 a 2' : `2 a ${max}`} s; um clipe tem quantos planos couberem (${max <= 2 ? '2 a 4' : '2 a 3'}).` : 'Corte a cada 2 a 4 s; um clipe tem 2 a 4 planos.';
   return `LINGUAGEM DE CINEMA (séries de drama de alto desempenho): ${cut} Varie SEMPRE o tipo de plano em sequência — plano de situação (aéreo ou geral, a pessoa pequena no cenário), insert/macro de objeto ou mão, close de reação, plano e contraplano por cima do ombro, ponto de vista, contra-plongée — e nunca repita o mesmo enquadramento em planos seguidos. ` +
-    'Cada cenário com luz MOTIVADA e paleta própria no "setting" (ex.: semáforo à noite com neon e faróis, interior com abajur âmbar): luz low-key com pretos profundos, névoa e contraluz; nunca fundo liso de estúdio. Cenários cheios de detalhe e profundidade (primeiro plano, meio e fundo).';
+    'Cada cenário com luz MOTIVADA e paleta própria no "setting" (ex.: semáforo à noite com neon e faróis, interior com abajur âmbar): contraste de cinema com pretos profundos, mas ROSTOS SEMPRE BEM ILUMINADOS por uma luz principal suave, névoa e contraluz; nunca fundo liso de estúdio. Cenários cheios de detalhe e profundidade (primeiro plano, meio e fundo).';
 }
 
 /** Corrige planos acima do limite (função pura): redistribui os inícios e, se preciso, encurta a cena. */
@@ -76,17 +76,23 @@ export function capShotLengths<T extends { durationSec?: number; manualDuration?
 /** Filtros de cor do acabamento (ffmpeg). Função pura. */
 export function gradeFilters(g: CinemaGrade): string[] {
   switch (g) {
+    /* sem vinheta: a do ffmpeg escurecia 14% sozinha e o abacaxi saiu com quase metade do brilho dos clipes (78 → 43) */
     case 'cinema': return [
-      "curves=master='0/0 0.10/0.05 0.50/0.48 0.90/0.93 1/1'",
-      'colorbalance=rs=-0.04:gs=0.0:bs=0.05:rh=0.04:gh=0.01:bh=-0.04',
-      'eq=contrast=1.06:saturation=0.94',
-      'vignette=angle=PI/5',
+      "curves=master='0/0.01 0.10/0.085 0.50/0.51 0.90/0.92 1/1'",
+      'colorbalance=rs=-0.03:bs=0.04:rh=0.03:gh=0.01:bh=-0.03',
+      'eq=contrast=1.03:saturation=0.95',
     ];
-    case 'noir': return ["curves=master='0/0 0.12/0.04 0.5/0.47 0.88/0.94 1/1'", 'colorbalance=bs=0.06:bm=0.03', 'eq=contrast=1.12:saturation=0.70', 'vignette=angle=PI/4'];
-    case 'warm': return ["curves=master='0/0 0.10/0.06 0.5/0.5 0.9/0.94 1/1'", 'colorbalance=rs=0.03:rm=0.04:bh=-0.05', 'eq=contrast=1.05:saturation=1.02', 'vignette=angle=PI/5'];
-    case 'cold': return ["curves=master='0/0 0.10/0.05 0.5/0.48 0.9/0.93 1/1'", 'colorbalance=bs=0.07:bm=0.04:rh=-0.02', 'eq=contrast=1.07:saturation=0.85', 'vignette=angle=PI/5'];
+    case 'noir': return ["curves=master='0/0 0.12/0.08 0.5/0.5 0.88/0.93 1/1'", 'colorbalance=bs=0.05:bm=0.02', 'eq=contrast=1.08:saturation=0.70', 'vignette=angle=PI/9'];
+    case 'warm': return ["curves=master='0/0.01 0.10/0.09 0.5/0.52 0.9/0.93 1/1'", 'colorbalance=rs=0.03:rm=0.03:bh=-0.04', 'eq=contrast=1.03:saturation=1.02'];
+    case 'cold': return ["curves=master='0/0.01 0.10/0.085 0.5/0.5 0.9/0.92 1/1'", 'colorbalance=bs=0.06:bm=0.03:rh=-0.02', 'eq=contrast=1.04:saturation=0.86'];
     default: return [];
   }
+}
+
+/** Trava de brilho: o acabamento não escurece mais que 8% (gamma de correção; 1 = nada a fazer). Função pura. */
+export function exposureFix(before: number, after: number): number {
+  if (!(before > 0) || !(after > 0) || after >= before * 0.92) return 1;
+  return Math.min(1.45, Math.round(Math.pow(before / after, 1.15) * 100) / 100);
 }
 
 /** Título do episódio: linha "TITULO" do script.md, senão o nome do projeto. Função pura. */

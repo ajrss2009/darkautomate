@@ -68,10 +68,11 @@ import { styleNegative } from './style-ref';
 import * as pyFilm from './python-film';
 import { longToShorts } from './long-shorts-run';
 import * as sceneReview from './scene-review';
+import * as fidelity from './remix-fidelity';
 import * as reviewFacts from './review-facts';
 import { thumbStyleImage } from './thumb-ref';
 import { editParamsFromRef, ensureCutTimes } from './references';
-import { REMIX_SINGLE_PASS_MAX, linesIn, remixBlocks, remixPace, remixTargets, remixWords, targetFrames, targetsText } from './remix-long';
+import { REMIX_SINGLE_PASS_MAX, continuousJoins, linesIn, remixBlocks, remixPace, remixTargets, remixWords, targetFrames, targetsText } from './remix-long';
 import { analysisMdPath, analysisPrompt, measureReference, measuresText, readAnalysis } from './remix-analysis';
 import { innerShots, innerFrames, snapToShotMap, onScreenIssues, offscreenSpeakers, type InnerShot, type OnScreenRow } from './remix-long';
 import { buildRef2vPrompt, distantShot, closeShotsForBody, shotAddressees, type H3Shot } from './h3-ref2v';
@@ -79,7 +80,7 @@ import { originalShotFrame, cleanFrameClause } from './story-refs';
 import { remixByDescription } from './story-refs';
 import { libPortrait, libImage } from './story-refs';
 import { sceneGuide3d, guide3dClause, guideLayout } from './storyboard-guides';
-import { cinemaOf, gradeFilters, episodeTitle, titleCardAt } from './cinema';
+import { cinemaOf, gradeFilters, episodeTitle, titleCardAt, exposureFix } from './cinema';
 import { castInShots, cloneCharacterRef, libraryRefsTool, nameTheBody, projectSeed, ref2vPictures, sceneSettingText, speechScore, storyStyle, voiceRefFile } from './story-refs';
 import { singleViewOf } from './sheet-crop';
 import * as libChars from './characters';
@@ -3542,14 +3543,18 @@ async function guruExec(c: ExecContext): Promise<ExecResult> {
         const plan = guruPlan(spec, haveM);
         if (i > 0 || plan.mode !== want) c.log(`Guru Studio: ${m.name} — ${plan.why}`);
         const mapped = plan.mode === 'elements' && plan.refs.every((r, k) => r === images[k]);
-        await guruGenerate({ port, prompt: mapped || !promptNoPics ? sent : guruPrompt(promptNoPics), images: plan.refs, frames: plan.first ? { first: plan.first, last: plan.last } : undefined, aspect: c.project.aspect ?? '16:9', seconds, model: b.model, modelId: id === preferred && GURU_MODELS[b.model ?? GURU_VIDEO_DEFAULT] ? undefined : id,
+        const gen = (pr: string) => guruGenerate({ port, prompt: pr, images: plan.refs, frames: plan.first ? { first: plan.first, last: plan.last } : undefined, aspect: c.project.aspect ?? '16:9', seconds, model: b.model, modelId: id === preferred && GURU_MODELS[b.model ?? GURU_VIDEO_DEFAULT] ? undefined : id,
           /* modelo principal escolhido pelo id da página (ex.: akool-pixverse-v6): vai com a ficha dele, não a do Seedance */
           spec: id === preferred && GURU_MODELS[b.model ?? GURU_VIDEO_DEFAULT] ? undefined : { durations: m.durations, maxRefs: spec.maxRefs ?? 0, name: m.name }, dest, log: c.log, signal: c.signal, relogin });
+        const basePrompt = mapped || !promptNoPics ? sent : guruPrompt(promptNoPics);
+        await gen(basePrompt);
         /* clipe deitado ou mudo não entra na história: conta como falha deste modelo e passa ao próximo */
         const dim = (await ff.run(c.settings.ffprobe, ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height', '-of', 'csv=p=0:s=x', dest], c.signal)).stdout.trim().split('x').map(Number);
         const defect = guruClipDefect(c.project.aspect, dim[0] ?? 0, dim[1] ?? 0, await ff.hasAudioStream(c.settings.ffprobe, dest, c.signal), scene.shots?.some((s) => !!s.line) ?? false);
         if (defect) { fs.rmSync(dest, { force: true }); throw new Error(`Guru Studio: ${m.name} entregou ${defect}`); }
         guruNote(id, true);
+        /* REVISOR DE FIDELIDADE DO REMIX: câmera, enquadramento, posição, luz e energia contra o plano do original; desvio → refaz 1 vez */
+        await remixFidelityPass(c, scene, dest, async (extra) => { await gen(guruPrompt(basePrompt + extra)); });
         if (id !== preferred) c.log(`Guru Studio: cena gerada com ${m.name} (${m.provider ?? 'Guru Studio'}) — o modelo pedido falhou`);
         return { files: [dest] };
       } catch (e) {
@@ -3588,6 +3593,42 @@ export function openingShotNote(visualIntent: string | undefined, shots: Array<{
     : intent.split(/,?\s*\b(?:cutting to|cuts? to|corta(?:ndo)? para|then cut(?: to)?)\b/i)[0]!.trim();
   return ` ONE single full-frame image of ONLY the opening shot: ${first.slice(0, 400)}. Not a split screen, not a collage, not stacked or side-by-side panels, no borders — the later shots are NOT in this image.`;
 }
+/** Remix: compara o clipe com o plano do original (remix-fidelity.ts). Reprovado → um take novo com as correções; se o take
+ *  novo falhar, o primeiro fica. Desliga com project.remixReview === false. */
+async function remixFidelityPass(c: ExecContext, scene: Scene, clip: string, regen: (extra: string) => Promise<void>): Promise<void> {
+  const p = c.project;
+  if (!/remix/i.test(p.skillId ?? '') || (p as { remixReview?: boolean }).remixReview === false || !p.refVideo?.file || !(Number(p.refVideo.durationSec) > 0) || !c.sceneDir) return;
+  const i = p.scenes.findIndex((s) => s.id === scene.id);
+  ensureCutTimes(p);
+  const t = remixTargets(p.refVideo.edit, Number(p.refVideo.durationSec))[i];
+  if (!t) return;
+  const ref = path.resolve(c.projectDir, p.refVideo.file);
+  const dir = path.join(c.sceneDir, 'review');
+  const desc = (scene.shots ?? []).map((s) => [s.framing, s.camera, s.action].filter(Boolean).join(', ')).join(' | ') || String(scene.visualIntent ?? '');
+  const chain = pyFilm.textBindingsOf(p.route);
+  const check = async (tag: string): Promise<string[] | undefined> => {
+    const sheet = await fidelity.fidelitySheet(c.settings.ffmpeg, c.settings.ffprobe, ref, t.start, t.dur, clip, path.join(dir, `fidelidade${tag}.jpg`), c.signal).catch(() => undefined);
+    if (!sheet) return undefined;
+    return fidelity.reviewFidelity(c.settings, chain, sheet, fidelity.fidelityPrompt(sheet, { mode: p.remixMode, similarity: p.remixSimilarity, idea: p.idea, scene: desc }), c.signal, c.log);
+  };
+  const issues = await check('');
+  if (!issues) { c.log(`revisor de fidelidade: cena ${scene.id} não revisada (nenhum harness com visão respondeu)`); return; }
+  if (!issues.length) { c.log(`revisor de fidelidade: cena ${scene.id} fiel ao original`); return; }
+  c.log(`revisor de fidelidade: cena ${scene.id} desviou — ${issues.join(' · ').slice(0, 400)} — refazendo 1 vez`);
+  const keep = clip.replace(/\.mp4$/i, '.take1.mp4');
+  fs.copyFileSync(clip, keep);
+  try {
+    await regen(fidelity.fidelityCorrection(issues));
+    const again = await check('-2');
+    c.log(`revisor de fidelidade: take 2 da cena ${scene.id} ${again && !again.length ? 'fiel ao original' : again ? `ainda com: ${again.join(' · ').slice(0, 300)}` : 'não revisado'}`);
+    if (again && again.length > issues.length) { fs.copyFileSync(keep, clip); c.log(`revisor de fidelidade: o 1º take estava mais fiel — fica ele`); }
+  } catch (e) {
+    if (c.signal.aborted) throw e;
+    fs.copyFileSync(keep, clip);
+    c.log(`revisor de fidelidade: o take novo falhou (${(e as Error).message.slice(0, 120)}) — fica o 1º`);
+  } finally { fs.rmSync(keep, { force: true }); }
+}
+
 /** 1º quadro da cena feito no Google Flow com os retratos de quem aparece (para modelo de vídeo de poucas referências). Fica em
  *  scenes/<id>/storyboard/flow-inicio.png: nova tentativa da cena reaproveita. Usa a fila do Flow da conta. */
 async function guruFlowFrame(c: ExecContext, accId: string, port: number, scene: Scene): Promise<string> {
@@ -4635,6 +4676,7 @@ const builtinExec = (o: ExecutorOptions): Executor => async (c) => {
       : fromScript.length ? scriptCardPlan(fromScript, plannedStarts(scenes))
         : nameCardPlan(c.project, scenes);
     if (cards.size) c.log(`nome na tela: ${[...cards.values()].map((x) => x.name).join(', ')}`);
+    const contJoins = /remix/i.test(c.project.skillId ?? '') && c.project.refVideo?.edit && remixTargets(c.project.refVideo.edit, Number(c.project.refVideo.durationSec)).length === c.project.scenes.length ? continuousJoins(c.project.refVideo.edit, Number(c.project.refVideo.durationSec)) : [];
     for (const s of scenes) {
       const dir = dirOf(s);
       /* a montagem usa os QUADROS da timeline: o arquivo fecha na mesma duração que a legenda lê */
@@ -4676,6 +4718,9 @@ const builtinExec = (o: ExecutorOptions): Executor => async (c) => {
       }
       /* vídeo de referência: o ritmo medido nele (corte seco / fade / fusão) vira a transição padrão da montagem */
       const effects = autoMotion(s, editParamsFromRef(c.project, params));
+      /* REMIX: duas cenas que são partes do MESMO plano do original (plano longo dividido) se juntam com corte seco — a fusão
+         deixava uma imagem fantasma no meio do plano (gatos na cozinha, 7,5 s) */
+      if (effects && contJoins[c.project.scenes.indexOf(s)]) { effects.transition = 'none'; effects.transitionSec = 0; }
       /* cena sem fala: o audio tem de vir do PROPRIO CLIPE (narration.wav pode nao existir e a cena ficava muda) */
       /* cena COM texto mas SEM arquivo de narração (drama de vídeo com fala nativa: Guru/H3/PixVerse com áudio):
          a fala está DENTRO do clipe — usar o som dele. Antes o segmento saía mudo e o vídeo ficava só com a música. */
@@ -4754,7 +4799,15 @@ const builtinExec = (o: ExecutorOptions): Executor => async (c) => {
             if (at) { const tf = path.join(c.outDir, 'title-card.txt'); fs.writeFileSync(tf, episodeTitle(md, c.project.name).toUpperCase()); title = { file: tf, ...at }; }
           }
           const tmp = path.join(c.outDir, 'final.cine.mp4');
-          await ff.cinemaFinish(c.settings.ffmpeg, final, tmp, ff.cinemaFinishFilters({ grade: gradeFilters(cm.grade), sharpen: cm.sharpen, grain: cm.grain, w: fw, h: fh, title }), c.signal);
+          const filters = ff.cinemaFinishFilters({ grade: gradeFilters(cm.grade), sharpen: cm.sharpen, grain: cm.grain, w: fw, h: fh, title });
+          await ff.cinemaFinish(c.settings.ffmpeg, final, tmp, filters, c.signal);
+          /* TRAVA DE BRILHO: o acabamento não pode escurecer o vídeo (o abacaxi caiu de Y 78 para 43) */
+          const yIn = await ff.meanLuma(c.settings.ffmpeg, final, c.signal), yOut = await ff.meanLuma(c.settings.ffmpeg, tmp, c.signal);
+          const g = exposureFix(yIn, yOut);
+          if (g > 1) {
+            c.log(`acabamento escureceu (Y ${yIn.toFixed(0)} → ${yOut.toFixed(0)}): refazendo com gamma ${g}`);
+            await ff.cinemaFinish(c.settings.ffmpeg, final, tmp, [...filters.slice(0, gradeFilters(cm.grade).length), `eq=gamma=${g}`, ...filters.slice(gradeFilters(cm.grade).length)], c.signal);
+          }
           try { fs.renameSync(tmp, final); } catch { fs.copyFileSync(tmp, final); fs.rmSync(tmp, { force: true }); }
           c.log(`🎬 acabamento de cinema: cor "${cm.grade}"${cm.sharpen ? ', nitidez' : ''}${cm.grain ? ', granulação' : ''}${title ? `, cartela de título em ${title.start.toFixed(1)} s` : ''} (CRF 16)`);
         } catch (e) { if (c.signal.aborted) throw e; c.log(`⚠ acabamento de cinema ignorado: ${(e as Error).message.slice(0, 200)}`); }

@@ -131,7 +131,7 @@ export function editRhythm(cutTimes: number[], durationSec: number, blacks: numb
   const shotSec = Math.round((durationSec / (cuts + 1)) * 10) / 10;
   const cutsPerMin = Math.round((cuts / durationSec) * 60 * 10) / 10;
   /* muitos pretos entre planos = fade para o preto; planos longos sem preto = fusão suave; o resto = corte seco */
-  const transition: FxTransition = blacks >= 2 && blacks >= (cuts + 1) * 0.2 ? 'fadeblack' : shotSec >= 6 ? 'fade' : 'none';
+  const transition: FxTransition = blacks >= 2 && blacks >= (cuts + 1) * 0.2 ? 'fadeblack' : shotSec >= 6 && cuts > 0 ? 'fade' : 'none';
   /* tempos dos cortes e duração de CADA plano: o remix usa uma cena por plano, com a mesma duração (mesmo ritmo) */
   const times = [...cutTimes].filter((t) => t > 0.2 && t < durationSec - 0.2).sort((a, b) => a - b).map((t) => Math.round(t * 100) / 100);
   const edges = [0, ...times, Math.round(durationSec * 100) / 100];

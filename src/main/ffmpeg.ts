@@ -1015,3 +1015,12 @@ export function cinemaFinishFilters(o: { grade: string[]; sharpen: boolean; grai
 export async function cinemaFinish(ffmpeg: string, video: string, out: string, filters: string[], signal?: AbortSignal) {
   await run(ffmpeg, ['-y', '-i', video, '-vf', [...filters, 'format=yuv420p'].join(','), '-c:v', 'libx264', '-preset', 'slow', '-crf', '16', '-maxrate', '12M', '-bufsize', '24M', '-c:a', 'copy', '-movflags', '+faststart', out], signal);
 }
+
+/** Brilho médio (Y 0–255) de um vídeo, amostrado a 1 quadro/s em 320 px. 0 se não der para medir. */
+export async function meanLuma(ffmpeg: string, video: string, signal?: AbortSignal): Promise<number> {
+  try {
+    const r = await run(ffmpeg, ['-hide_banner', '-i', video, '-vf', 'fps=1,scale=320:-2,signalstats,metadata=print:key=lavfi.signalstats.YAVG', '-an', '-f', 'null', '-'], signal);
+    const v = [...`${r.stderr}${r.stdout}`.matchAll(/YAVG=([\d.]+)/g)].map((m) => Number(m[1]));
+    return v.length ? v.reduce((a, b) => a + b, 0) / v.length : 0;
+  } catch { return 0; }
+}

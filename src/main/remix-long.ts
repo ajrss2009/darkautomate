@@ -229,3 +229,10 @@ export function offscreenSpeakers(scenes: Array<Record<string, unknown>>, cast: 
   }
   return n;
 }
+
+/** Para cada plano-alvo: true se o FIM dele não é um corte do original (o próximo continua o mesmo plano). Função pura. */
+export function continuousJoins(edit: RefEditRhythm | undefined, durationSec: number): boolean[] {
+  const t = remixTargets(edit, durationSec);
+  const cuts = (edit?.times ?? []);
+  return t.map((x, i) => i < t.length - 1 && !cuts.some((c) => Math.abs(c - (x.start + x.dur)) < 0.15));
+}

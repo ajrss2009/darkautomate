@@ -1,6 +1,6 @@
 import { wordsEnd } from "../main/timeline";
 import { speechGainDb } from "../main/ffmpeg";
-import { cinemaOf, capShotLengths, withCinemaLook, cinemaPlanText, episodeTitle, titleCardAt, gradeFilters } from '../main/cinema';
+import { cinemaOf, capShotLengths, withCinemaLook, cinemaPlanText, episodeTitle, titleCardAt, gradeFilters, exposureFix } from '../main/cinema';
 import { cleanShots, saveGuides, sceneGuide3d, removeGuide, guideLayout, guide3dClause } from '../main/storyboard-guides';
 import { byEntityPriority } from "../main/characters";
 import { innerShots, snapToShotMap, remixTargets, onScreenIssues, offscreenSpeakers } from "../main/remix-long";
@@ -570,7 +570,7 @@ main().catch((e) => { console.error(e); process.exit(1); });
   assert.equal(cinemaOf({ skillId: 'drama-x', videoStyle: 'anime' }).grade, 'none');
   assert.equal(cinemaOf({ skillId: 'drama-x', cinema: { maxShotSec: 2 } }).maxShotSec, 2);
   const st = withCinemaLook('Cinematic live-action film still, photorealistic, low contrast, subtle film grain, muted natural color palette', { skillId: 'drama-x' });
-  assert.match(st, /low-key/); assert.doesNotMatch(st, /low contrast/);
+  assert.match(st, /deep rich blacks/); assert.match(st, /faces always clearly lit/); assert.doesNotMatch(st, /low contrast/);
   assert.equal(withCinemaLook('anime style', { skillId: 'drama-x' }), 'anime style');
   assert.match(cinemaPlanText({ skillId: 'drama-x', cinema: { maxShotSec: 2 } }, 'scene_plan'), /passa de 2 s/);
   assert.equal(cinemaPlanText({ skillId: 'remix-x' }, 'scene_plan'), '');
@@ -579,5 +579,19 @@ main().catch((e) => { console.error(e); process.exit(1); });
   assert.equal(episodeTitle('TITULO: O Rei do Abacaxi\n', 'x'), 'O Rei do Abacaxi');
   assert.equal(titleCardAt(3, 5), undefined); assert.equal(titleCardAt(3.5, 30)!.start, 3.5);
   assert.ok(gradeFilters('cinema').length >= 3); assert.equal(gradeFilters('none').length, 0);
+  assert.equal(exposureFix(78, 75), 1); assert.ok(exposureFix(78, 43) > 1.3); assert.ok(exposureFix(78, 43) <= 1.45);
+  assert.ok(!gradeFilters('cinema').some((x) => x.startsWith('vignette')));
   console.log('cinema finish: OK');
+  {
+    const { continuousJoins } = require('../main/remix-long');
+    const { fidelityCorrection, fidelityPrompt } = require('../main/remix-fidelity');
+    const { editRhythm } = require('../main/references');
+    assert.deepEqual(continuousJoins({ times: [], shots: [15.2] } as never, 15.2), [true, false]);
+    assert.deepEqual(continuousJoins({ times: [4] } as never, 9), [false, false]);
+    assert.equal(editRhythm([], 15.2, 0)!.transition, 'none');
+    assert.match(fidelityCorrection(['t≈1.0s: câmera alta → eye-level static camera']), /CORRECTIONS.*eye-level static camera/);
+    assert.equal(fidelityCorrection([]), '');
+    assert.match(fidelityPrompt('x.jpg', { mode: 'new-story', similarity: 65 }), /NÃO aponte diferença de conteúdo/);
+    console.log('remix fidelity: OK');
+  }
 }
