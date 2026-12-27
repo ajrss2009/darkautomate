@@ -5926,7 +5926,9 @@ async function h3SwapRefine(c: ExecContext, o: ExecutorOptions): Promise<ExecRes
     c.log(`troca em trechos: ${chunks.length} trecho(s) de ~${(total / chunks.length).toFixed(1)} s no ${cmodel}, todos os personagens de cada trecho no mesmo pedido`);
     const presFile = path.join(cdir, 'presenca.json');
     let pres: Record<string, boolean[]> = {}; try { pres = JSON.parse(fs.readFileSync(presFile, 'utf8')) as Record<string, boolean[]>; } catch { /* novo */ }
-    const seed = parseInt(crypto.createHash('md5').update(c.project.id).digest('hex').slice(0, 8), 16) % 2147483647;
+    /* a MESMA semente em todos os trechos e tentativas (pedido do usuário, 27/12): o visual dos personagens não muda de um trecho
+       para o outro; param seed fixa outra */
+    const seed = Number.isFinite(Number(prm['seed'])) && prm['seed'] !== undefined ? Number(prm['seed']) : parseInt(crypto.createHash('md5').update(c.project.id).digest('hex').slice(0, 8), 16) % 2147483647;
     const parts: string[] = [];
     for (const [i, sg] of chunks.entries()) {
       const tag = `trecho ${i + 1}/${chunks.length} (${sg.s.toFixed(1)}–${(sg.s + sg.d).toFixed(1)} s)`;
@@ -5961,12 +5963,16 @@ async function h3SwapRefine(c: ExecContext, o: ExecutorOptions): Promise<ExecRes
         const outF = path.join(cdir, `gerado-${String(i + 1).padStart(2, '0')}.mp4`), sigF = outF + '.sig';
         if (fs.existsSync(outF) && (() => { try { return fs.readFileSync(sigF, 'utf8') === sig; } catch { return false; } })()) { c.log(`${tag}: reaproveitado`); gen = outF; }
         else {
-          const tries = clamp(Number(prm['chunkTries'] ?? 3) || 3, 1, 5);
+          const tries = clamp(Number(prm['chunkTries'] ?? 2) || 2, 1, 5);
           let best = -1;
           for (let k = 0; k < tries; k++) {
-            c.log(`${tag}: H3 ${cmodel} — ${here.map((x) => path.basename(x.r.f)).join(' + ')}${k ? ` (tentativa ${k + 1}, outra semente)` : ''}…`);
-            const res = await client.generate(cmodel, { prompt, video_guide: chunk, image_refs: here.map((x) => x.r.f), video_prompt_type: 'IVU', audio_prompt_type: 'KS',
-              video_length: `${Math.max(2, Math.round(sg.d))}s`, resolution: `${size.width}x${size.height}`, seed: (seed + k * 7919) % 2147483647 }, c.signal, c.log);
+            /* nova tentativa: mesma semente, pedido mais curto e com a cena primeiro (sem as descrições, só as fotos) */
+            const pk = k === 0 ? prompt : [`Keep <Video 1> exactly: the same place, camera, framing, lighting and action, from its first frame to its last.`,
+              ...here.map((x, j) => `The one who is ${x.target} is replaced by the character in <Picture ${j + 1}>, doing exactly the same.`),
+              'Never show the pictures themselves or a plain studio background. Everything else stays as in <Video 1>. Preserve the sound of <Video 1>. No text.'].join('\n');
+            c.log(`${tag}: H3 ${cmodel} — ${here.map((x) => path.basename(x.r.f)).join(' + ')}${k ? ` (tentativa ${k + 1}, mesma semente, pedido curto)` : ''}…`);
+            const res = await client.generate(cmodel, { prompt: pk, video_guide: chunk, image_refs: here.map((x) => x.r.f), video_prompt_type: 'IVU', audio_prompt_type: 'KS',
+              video_length: `${Math.max(2, Math.round(sg.d))}s`, resolution: `${size.width}x${size.height}`, seed }, c.signal, c.log);
             const pick = res.files.find((x) => /\.(mp4|mov|webm|mkv)$/i.test(x) && fs.existsSync(x));
             if (!pick) throw new Error(`o H3 não gerou o ${tag}: ${res.files.join(', ')}`);
             const sim = await sceneKept(pick, chunk);
