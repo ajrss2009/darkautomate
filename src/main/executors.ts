@@ -78,7 +78,7 @@ import { innerShots, innerFrames, snapToShotMap, onScreenIssues, offscreenSpeake
 import { buildRef2vPrompt, distantShot, closeShotsForBody, shotAddressees, type H3Shot } from './h3-ref2v';
 import { originalShotFrame, cleanFrameClause } from './story-refs';
 import { remixByDescription } from './story-refs';
-import { libPortrait, libImage } from './story-refs';
+import { libPortrait, libImage, faceFile } from './story-refs';
 import { sceneGuide3d, guide3dClause, guideLayout } from './storyboard-guides';
 import { cinemaOf, gradeFilters, episodeTitle, titleCardAt, exposureFix } from './cinema';
 import { castInShots, cloneCharacterRef, libraryRefsTool, nameTheBody, projectSeed, ref2vPictures, sceneSettingText, speechScore, storyStyle, voiceRefFile } from './story-refs';
@@ -3232,7 +3232,7 @@ async function originalOpeningFrame(c: ExecContext, end = false): Promise<string
 /** NOVO ÂNGULO (Qwen Image 2.1 + LoRA QMA camera angles, gribbliest): renderiza o quadro de novo com a câmera levemente
  *  deslocada — a cena inteira é redesenhada, então borrões da legenda apagada e marcas somem (Knockout ep2, 27/12).
  *  Sobrescreve o arquivo; marca <arquivo>.angulo para não refazer. Sem a LoRA no disco ou com falha: mantém o quadro. */
-async function qwenAngleRefresh(c: ExecContext, o: ExecutorOptions, file: string, prompt: string, strength: number): Promise<boolean> {
+async function qwenAngleRefresh(c: ExecContext, o: ExecutorOptions, file: string, prompt: string, strength: number, extraRefs: string[] = []): Promise<boolean> {
   const root = c.settings.wan2gp?.root; if (!root) return false;
   const lora = path.join(root, 'loras', 'qwen21', 'qwen-image-2.1-qma-camera-angles.safetensors');
   if (!fs.existsSync(lora)) { c.log('novo ângulo: LoRA QMA não encontrada em loras/qwen21 — quadro mantido'); return false; }
@@ -3241,7 +3241,7 @@ async function qwenAngleRefresh(c: ExecContext, o: ExecutorOptions, file: string
     const sz = fitArea(dims[0] || 720, dims[1] || 1280, 1, 16);
     const wan = Wan2gpClient.get(c.settings.wan2gp!, path.join(o.toolsDir ?? path.resolve(__dirname, '../../tools'), 'wan2gp_bridge.py'));
     const r = await wan.generate('qwen_image_21_7B', {
-      prompt, image_refs: [file], video_prompt_type: 'KI', image_mode: 1, resolution: `${sz.width}x${sz.height}`,
+      prompt, image_refs: [file, ...extraRefs], video_prompt_type: 'KI', image_mode: 1, resolution: `${sz.width}x${sz.height}`,
       activated_loras: [lora], loras_multipliers: String(strength), num_inference_steps: 30, guidance_scale: 3, seed: 1, batch_size: 1,
     }, c.signal, c.log);
     const out = r.files.find((x) => /\.(png|jpe?g|webp)$/i.test(x) && fs.existsSync(x));
@@ -3320,9 +3320,19 @@ async function remixStoryboardFrames(c: ExecContext, o: ExecutorOptions): Promis
     const ang = (c.step.params as Record<string, unknown> | undefined) ?? {};
     if (ang['angleRefresh'] && cur && fs.existsSync(cur)) {
       if (!fs.existsSync(cur + '.angulo')) {
-        const pr = String(ang['anglePrompt'] ?? '<qma> front view elevated shot medium shot');
+        /* elenco da cena: o close do rosto de cada um vai junto e o prompt repete cabelo/rosto e a roupa da folha — o passe
+           corrige quem a troca deixou com a cara do ator original (Theo loiro no Knockout ep2, 27/12) */
+        let txt = `${sc.visualIntent ?? ''} ${JSON.stringify(sc.shots ?? '')} ${sc.speaker ?? ''}`.toLowerCase();
+        const who: Array<{ name: string; look: string; face: string }> = [];
+        for (const pc of [...(c.project.characters ?? [])].filter((x) => (x.entity ?? 'character') === 'character').sort((a, b) => b.name.length - a.name.length)) {
+          const k = pc.name.toLowerCase(); if (!k || !txt.includes(k)) continue; txt = txt.split(k).join(' ');
+          const fc = faceFile(c.projectDir, pc.name); who.push({ name: pc.name, look: pc.look, face: fs.existsSync(fc) ? fc : '' });
+        }
+        const faces = who.filter((w) => w.face).slice(0, 4);
+        const castTxt = who.length ? ' ' + who.map((w) => { const i = faces.indexOf(w); return `${w.name}${i >= 0 ? ` has exactly the face and hair of image ${i + 2}` : ''}: ${w.look}`; }).join('. ') + '. Keep everything else in the scene the same.' : '';
+        const pr = String(ang['anglePrompt'] ?? '<qma> front view elevated shot medium shot') + castTxt;
         c.log(`storyboard: novo ângulo no ${label} (Qwen 2.1 + QMA: ${pr})…`);
-        if (await qwenAngleRefresh(c, o, cur, pr, Number(ang['angleStrength'] ?? 0.8) || 0.8)) c.log(`storyboard: ${label} redesenhado em novo ângulo`);
+        if (await qwenAngleRefresh(c, o, cur, pr, Number(ang['angleStrength'] ?? 0.8) || 0.8, faces.map((w) => w.face))) c.log(`storyboard: ${label} redesenhado em novo ângulo`);
       }
       files.push(cur); continue;
     }
