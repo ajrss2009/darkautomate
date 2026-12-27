@@ -1,3 +1,4 @@
+import { execFileSync } from 'child_process';
 import * as fs from 'node:fs';
 import * as http from 'node:http';
 import * as path from 'node:path';
@@ -312,6 +313,11 @@ export function createMcpServer(deps: McpDeps) {
             const use = src.use === 'character' || src.use === 'reference' || src.use === 'music' ? src.use : 'scene';
             attachments.updateAttachment(p, a.file, { use, ...(typeof src.character === 'string' ? { character: src.character } : {}), ...(typeof src.note === 'string' ? { note: src.note } : {}) });
           });
+          /* CLONE sem duração pedida: a do vídeo anexado (o reel de 19 s saía cortado em 15 s, 27/12) */
+          const vid = added.find((x, i) => /\.(mp4|mov|webm|mkv|m4v)$/i.test(x.file) && items[i]!.use === 'reference');
+          if (/^clonar-video/.test(p.skillId ?? '') && typeof args.durationSec !== 'number' && vid) {
+            try { const r = execFileSync(s.ffprobe || 'ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', path.join(dir, 'assets', 'user', vid.file)], { encoding: 'utf8' }); const d = parseFloat(r.trim()); if (d > 1) { p.targetDurationSec = Math.round(d); notes.push(`duração do vídeo: ${p.targetDurationSec} s`); } } catch { /* fica a padrão */ }
+          }
           ops.saveProjectFile(s, p);
           notes.push(`${added.length} anexo(s)`);
         }
