@@ -807,6 +807,29 @@ export function isDrawnLook(t: string): boolean {
   return /\b(2d|flat|cartoon|anime|manga|cel[- ]shad\w*|comic|hand[- ]drawn|animated|illustrat\w*|desenho|animação)\b/i.test(t) && !/\b3d\b|pixar|cgi/i.test(t);
 }
 
+const TONE_WORDS: Array<[RegExp, string]> = [
+  [/\b(red|crimson|scarlet|burgundy|vermelh\w*|carmim|bord[oô])\b/, 'red'], [/\b(green|emerald|olive|verde|esmeralda)\b/, 'green'],
+  [/\b(blue|navy|teal|azul|marinho)\b/, 'blue'], [/\b(black|preto|preta|negro)\b/, 'black'], [/\b(white|ivory|cream|branc\w*|creme|marfim)\b/, 'white'],
+  [/\b(pink|rosa)\b/, 'pink'], [/\b(yellow|mustard|amarel\w*|mostarda)\b/, 'yellow'], [/\b(purple|violet|lilac|roxo|roxa|lil[aá]s)\b/, 'purple'],
+  [/\b(brown|tan|beige|marrom|bege|caramelo)\b/, 'brown'], [/\b(gr[ae]y|cinza|grafite)\b/, 'grey'], [/\b(orange|laranja)\b/, 'orange'],
+];
+/** cor da PEÇA PRINCIPAL (vestido/terno/jaqueta/casaco…): a palavra de cor logo antes da peça (função pura) */
+export function garmentTone(t: string): string | undefined {
+  const low = t.toLowerCase();
+  const m = /((?:[\wà-ÿ-]+\s+){0,4})(dress|gown|suit|jacket|coat|blazer|cardigan|sweater|vestido|terno|jaqueta|casaco|palet[oó])\b/.exec(low)
+    ?? /(vestido|terno|jaqueta|casaco|palet[oó])((?:\s+[\wà-ÿ-]+){0,4})/.exec(low);
+  if (!m) return undefined;
+  const near = (m[1] ?? '') + ' ' + (m[2] ?? '');
+  return TONE_WORDS.find(([re]) => re.test(near))?.[1];
+}
+/** tipo de penteado: preso (coque/rabo) × curto × longo solto (função pura) */
+export function hairShape(t: string): string | undefined {
+  const low = t.toLowerCase();
+  if (/\b(chignon|bun|updo|coque|rabo de cavalo|ponytail|topknot)\b/.test(low)) return 'preso';
+  if (/\b(short|curto|curta|pixie|bob|cropped|buzz)\b[^.,;]{0,30}\b(hair|cabelo)|\b(hair|cabelo)\b[^.,;]{0,20}\b(short|curto|curta)\b/.test(low)) return 'curto';
+  if (/\b(long|longo|longa|waist-length|shoulder-length)\b[^.,;]{0,30}\b(hair|cabelo)|\b(hair|cabelo)\b[^.,;]{0,20}\b(long|longo|longa)\b/.test(low)) return 'longo';
+  return undefined;
+}
 export function hairTone(t: string): string | undefined {
   const m = /\b([a-z-]+(?:\s+[a-z-]+){0,3})\s+hair\b/i.exec(t) ?? /\bcabelos?\s+([a-zà-ú\s-]{3,40})/i.exec(t);
   if (!m) return undefined;
@@ -869,6 +892,12 @@ export function lookConflict(a: string | undefined, b: string | undefined, entit
     /* físico oposto: a LOIRA magra de moletom de outro projeto não pode virar a LOIRA "bem musculosa" lutadora */
     const ba = lookBuild(a), bb = lookBuild(b);
     if (ba && bb && ba !== bb) return true;
+    /* roupa principal de outra cor e penteado de outro tipo: a LENORE de vestido verde e coque (outro projeto) entrava como
+       retrato da LENORE de vestido vermelho e cabelo curto cacheado — o LTX MSR alternava as duas roupas entre as cenas */
+    const ga = garmentTone(a), gb = garmentTone(b);
+    if (ga && gb && ga !== gb) return true;
+    const ha = hairShape(a), hb = hairShape(b);
+    if (ha && hb && ha !== hb) return true;
   }
   const words = (t: string) => new Set(t.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').split(/[^a-z0-9]+/).filter((w) => w.length > 3));
   const A = words(a), B = words(b);

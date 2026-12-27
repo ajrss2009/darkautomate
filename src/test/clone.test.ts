@@ -613,4 +613,17 @@ main().catch((e) => { console.error(e); process.exit(1); });
     assert.ok(pg.cam.ty > 1.5 && pg.actors[1].size === 2.2);
     console.log('previs 3D: OK');
   }
+  {
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    const lc = require('../main/characters') as typeof import('../main/characters');
+    const a = '25-year-old woman, dark brown hair in a sleek 1950s chignon, emerald green satin cocktail dress';
+    const b = '23 years old, dark brown eyes, short curled dark-brown 1950s hair, fitted red short-sleeved 1950s dress';
+    assert.equal(lc.garmentTone(a), 'green'); assert.equal(lc.garmentTone(b), 'red'); assert.equal(lc.hairShape(a), 'preso'); assert.equal(lc.hairShape(b), 'curto');
+    assert.ok(lc.lookConflict(a, b)); assert.ok(!lc.lookConflict(a, a + ', smiling'));
+    console.log('biblioteca: roupa/penteado diferentes = outro item: OK');
+    const ex = require('../main/executors') as typeof import('../main/executors');
+    assert.equal(ex.h3PromptToQwen('Replace the man in <Picture 1> with the person from <Picture 2>.'), 'Replace the man in image 1 with the person from image 2.');
+    assert.equal(ex.frameImageModel({ step: { params: { frameImageModel: 'qwen21' } } } as never), 'qwen21');
+    assert.equal(ex.frameImageModel({ step: {} } as never), 'h3');
+  }
 }

@@ -3039,6 +3039,11 @@ async function comfyH3ImageEdit(c: ExecContext, o: ExecutorOptions, frame: strin
   const client = new ComfyClient(srv);
   /* ComfyUI FORA DO AR e Wan2GP configurado: o MESMO MiniMax H3 Image no Wan2GP (P-H3-Image, até 8 imagens) em vez de esperar
      10 min e falhar (remix dos gatos v2, 26/12: o storyboard inteiro parou porque o ComfyUI não estava aberto) */
+  /* frameImageModel "qwen21": os quadros saem do Qwen Image 2.1 Turbo no Wan2GP (quadro + folhas), sem ComfyUI */
+  if (c.settings.wan2gp?.root && frameImageModel(c) === 'qwen21') {
+    const got = await wan2gpH3ImageEdit(c, o, frame, prompt, dest, extra, seed).catch((e: Error) => { if (c.signal.aborted) throw e; c.log(`Qwen Image 2.1 no Wan2GP falhou (${e.message.slice(0, 140)}) — tentando o MiniMax H3 Image`); return undefined; });
+    if (got) return got;
+  }
   if (c.settings.wan2gp?.root && !(await client.ping().catch(() => ({ ok: false }))).ok) {
     const got = await wan2gpH3ImageEdit(c, o, frame, prompt, dest, extra, seed).catch((e: Error) => { if (c.signal.aborted) throw e; c.log(`MiniMax H3 Image no Wan2GP falhou (${e.message.slice(0, 140)}) — esperando o ComfyUI`); return undefined; });
     if (got) return got;
@@ -3064,10 +3069,34 @@ async function comfyH3ImageEdit(c: ExecContext, o: ExecutorOptions, frame: strin
   fs.rmSync(tmp, { force: true });
   return dest;
 }
-/** MiniMax H3 Image no Wan2GP (minimax_p_h3_image): <Picture 1> = o quadro, <Picture 2>.. = os retratos; volta ao tamanho do quadro. */
+/** modelo de imagem dos quadros do storyboard: "qwen21" (Qwen Image 2.1 Turbo no Wan2GP) ou o MiniMax H3 Image (padrão) */
+export function frameImageModel(c: Pick<ExecContext, 'step'>): 'qwen21' | 'h3' {
+  return String(((c.step.params ?? {}) as Record<string, unknown>)['frameImageModel'] ?? '') === 'qwen21' ? 'qwen21' : 'h3';
+}
+/** o prompt do H3 Image cita "<Picture N>"; o Qwen Image 2.1 entende "image N" (função pura) */
+export function h3PromptToQwen(p: string): string {
+  return p.replace(/<\s*Picture\s*(\d+)\s*>/gi, 'image $1').replace(/\bPicture\s+(\d+)\b/g, 'image $1');
+}
+/** MiniMax H3 Image no Wan2GP (minimax_p_h3_image): <Picture 1> = o quadro, <Picture 2>.. = os retratos; volta ao tamanho do quadro.
+ *  Com frameImageModel "qwen21" usa o Qwen Image 2.1 Turbo (image 1 = o quadro, modo KI; depois as folhas). */
 async function wan2gpH3ImageEdit(c: ExecContext, o: ExecutorOptions, frame: string, prompt: string, dest: string, extra: string[], seed: number): Promise<string | undefined> {
   const cfg = c.settings.wan2gp;
   if (!cfg?.root) return undefined;
+  if (frameImageModel(c) === 'qwen21') {
+    const dq = await ff.run(c.settings.ffprobe, ['-v', 'error', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', frame], c.signal).then((r) => r.stdout.trim().split(',').map(Number)).catch(() => [720, 1280]);
+    const sq = fitArea(dq[0] || 720, dq[1] || 1280, 1, 16);
+    c.log(`Qwen Image 2.1 no Wan2GP: quadro com ${extra.length} folha(s)/retrato(s)…`);
+    const wq = Wan2gpClient.get(cfg, path.join(o.toolsDir ?? path.resolve(__dirname, '../../tools'), 'wan2gp_bridge.py'));
+    const rq = await wq.generate('qwen_image_21_turbo_7B', {
+      prompt: h3PromptToQwen(prompt), image_refs: [frame, ...extra.filter((x) => fs.existsSync(x)).slice(0, 9)], video_prompt_type: 'KI', image_mode: 1,
+      resolution: `${sq.width}x${sq.height}`, num_inference_steps: 8, guidance_scale: 1, seed, batch_size: 1, remove_background_images_ref: 0,
+    }, c.signal, c.log);
+    const oq = rq.files.find((x) => /\.(png|jpe?g|webp)$/i.test(x) && fs.existsSync(x));
+    if (!oq) throw new Error('o Wan2GP (Qwen Image 2.1) não devolveu imagem');
+    fs.mkdirSync(path.dirname(dest), { recursive: true });
+    await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-i', oq, ...(dq[0] && dq[1] ? ['-vf', `scale=${dq[0]}:${dq[1]}:flags=lanczos`] : []), '-frames:v', '1', dest], c.signal);
+    return dest;
+  }
   const dims = await ff.run(c.settings.ffprobe, ['-v', 'error', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', frame], c.signal).then((r) => r.stdout.trim().split(',').map(Number)).catch(() => [720, 1280]);
   const sz = fitArea(dims[0] || 720, dims[1] || 1280, 1, 32);
   c.log(`MiniMax H3 Image no Wan2GP (ComfyUI fora do ar): editando o quadro com ${extra.length} retrato(s)…`);
