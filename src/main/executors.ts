@@ -5637,7 +5637,16 @@ async function h3SwapRefine(c: ExecContext, o: ExecutorOptions): Promise<ExecRes
   if (!swaps.length) {
     let script = ''; try { script = fs.readFileSync(path.join(c.projectDir, 'script.md'), 'utf8'); } catch { /* sem roteiro */ }
     const pairs = cloneSwapPairs(script);
-    swaps = refs.map((r, i) => ({ r, target: pairs[i] ? swapTarget(pairs[i]!.sai).replace(/^the\s+/i, '') : target, keep: '' }));
+    /* nota do anexo "entra no lugar do gato prateado…": cada foto com o SEU alvo — antes as duas passadas iam no mesmo
+       alvo (o pedido do projeto) e o 2º gato nunca era trocado (gatos na cozinha, 27/12) */
+    const noteTarget = (r: (typeof refs)[number]): string | undefined => {
+      const m = /no lugar d[oae]s?\s+(.+?)(?:[:;]|\.\s|$)/i.exec(String((r.a as { note?: string }).note ?? ''));
+      return m && m[1]!.trim().length > 3 ? m[1]!.trim() : undefined;
+    };
+    swaps = refs.map((r, i) => ({ r, target: pairs[i] ? swapTarget(pairs[i]!.sai).replace(/^the\s+/i, '') : noteTarget(r) ?? target, keep: '' }));
+    /* mantém: quem já foi trocado (agora é o personagem novo, pelo nome da nota) e quem ainda vai ser */
+    const nameOf = (r: (typeof refs)[number]) => String((r.a as { note?: string }).note ?? '').split(/[,:]/)[0]!.trim();
+    if (refs.length > 1) for (const [i, x] of swaps.entries()) x.keep = swaps.map((y, j) => (j < i ? nameOf(y.r) : j > i ? y.target : '')).filter(Boolean).join(', ');
   }
   const dims = await ff.run(c.settings.ffprobe, ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', base], c.signal).then((r) => r.stdout.trim().split(',').map(Number)).catch(() => [720, 1280]);
   /* saída em 720 no lado menor (o reel vem em 1080x1920) */
