@@ -2259,24 +2259,7 @@ const wan2gpExec = (o: ExecutorOptions): Executor => async (c) => {
   if (!vars['init_image'] && c.step.kind === 'video' && c.scene && c.sceneDir && JSON.stringify(tpl.settings ?? {}).includes('{{init_image}}')) {
     const gen = path.join(c.sceneDir, 'storyboard', 'gerado-inicio.png');
     if (fs.existsSync(gen)) vars['init_image'] = gen;
-    else try {
-      const refs = ref2vPictures(c.settings, c.project, c.projectDir, c.scene, { storyboard: false });
-      const cast = refs.pictures.map((p, i) => ({ p, f: refs.files[i] })).filter((x) => (x.p.role === 'character' || x.p.role === 'location') && x.f && fs.existsSync(x.f))
-        .sort((x, y) => (x.p.role === 'location' ? -1 : 0) - (y.p.role === 'location' ? -1 : 0)).slice(0, 5);
-      const res = ff.resolution(c.project.aspect);
-      const sz = fitArea(res.w, res.h, 1, 16);
-      const hasBg = cast[0]?.p.role === 'location';
-      const roles = cast.map((x, i) => `image ${i + 1} is ${x.p.role === 'location' ? 'the setting' : x.p.name}`).join('; ');
-      const wan = Wan2gpClient.get(c.settings.wan2gp!, path.join(o.toolsDir ?? path.resolve(__dirname, '../../tools'), 'wan2gp_bridge.py'));
-      c.log(`sem quadro de abertura: gerando o 1º quadro no Qwen Image 2.1 com ${cast.length} referência(s)…`);
-      const r = await wan.generate('qwen_image_21_turbo_7B', {
-        prompt: `${cast.length ? roles + '. Keep each character\'s exact face, hair and clothing. ' : ''}First frame of a live-action film shot: ${String(vars['prompt'] ?? '').slice(0, 1500)}`,
-        ...(cast.length ? { image_refs: cast.map((x) => x.f!), video_prompt_type: hasBg ? 'KI' : 'I' } : {}),
-        image_mode: 1, resolution: `${sz.width}x${sz.height}`, num_inference_steps: 8, guidance_scale: 1, seed: Number(vars['seed']) || 1, batch_size: 1,
-      }, c.signal, c.log);
-      const out = r.files.find((x) => /\.(png|jpe?g|webp)$/i.test(x) && fs.existsSync(x));
-      if (out) { fs.mkdirSync(path.dirname(gen), { recursive: true }); fs.copyFileSync(out, gen); vars['init_image'] = gen; }
-    } catch (e) { if (c.signal.aborted) throw e; c.log(`⚠ 1º quadro pelo Qwen Image 2.1 falhou (${(e as Error).message.slice(0, 140)})`); }
+    else { const g = await qwenFirstFrame(c, o, gen, String(vars['prompt'] ?? ''), Number(vars['seed'])); if (g) vars['init_image'] = g; }
   }
   /* último quadro: só quando o template declara {{last_frame}} (primeiro/último); senão o loop repete o primeiro */
   if (c.scene && placeholders(tpl.settings).includes('last_frame')) {
@@ -3205,6 +3188,30 @@ async function originalOpeningFrame(c: ExecContext, end = false): Promise<string
   return fs.existsSync(f) ? f : undefined;
 }
 
+/** 1º quadro sem plano do original (cena do remix além do fim do original): Qwen Image 2.1 Turbo com o elenco/cenário da cena */
+async function qwenFirstFrame(c: ExecContext, o: ExecutorOptions, gen: string, prompt: string, seed?: number): Promise<string | undefined> {
+  if (!c.scene) return undefined;
+  try {
+      const refs = ref2vPictures(c.settings, c.project, c.projectDir, c.scene, { storyboard: false });
+      const cast = refs.pictures.map((p, i) => ({ p, f: refs.files[i] })).filter((x) => (x.p.role === 'character' || x.p.role === 'location') && x.f && fs.existsSync(x.f))
+        .sort((x, y) => (x.p.role === 'location' ? -1 : 0) - (y.p.role === 'location' ? -1 : 0)).slice(0, 5);
+      const res = ff.resolution(c.project.aspect);
+      const sz = fitArea(res.w, res.h, 1, 16);
+      const hasBg = cast[0]?.p.role === 'location';
+      const roles = cast.map((x, i) => `image ${i + 1} is ${x.p.role === 'location' ? 'the setting' : x.p.name}`).join('; ');
+      const wan = Wan2gpClient.get(c.settings.wan2gp!, path.join(o.toolsDir ?? path.resolve(__dirname, '../../tools'), 'wan2gp_bridge.py'));
+      c.log(`sem quadro de abertura: gerando o 1º quadro no Qwen Image 2.1 com ${cast.length} referência(s)…`);
+      const r = await wan.generate('qwen_image_21_turbo_7B', {
+        prompt: `${cast.length ? roles + '. Keep each character\'s exact face, hair and clothing. ' : ''}First frame of a live-action film shot: ${prompt.slice(0, 1500)}`,
+        ...(cast.length ? { image_refs: cast.map((x) => x.f!), video_prompt_type: hasBg ? 'KI' : 'I' } : {}),
+        image_mode: 1, resolution: `${sz.width}x${sz.height}`, num_inference_steps: 8, guidance_scale: 1, seed: seed || 1, batch_size: 1,
+      }, c.signal, c.log);
+      const out = r.files.find((x) => /\.(png|jpe?g|webp)$/i.test(x) && fs.existsSync(x));
+      if (out) { fs.mkdirSync(path.dirname(gen), { recursive: true }); fs.copyFileSync(out, gen); return gen; }
+  return undefined;
+  } catch (e) { if (c.signal.aborted) throw e; c.log(`⚠ 1º quadro pelo Qwen Image 2.1 falhou (${(e as Error).message.slice(0, 140)})`); return undefined; }
+}
+
 /**
  * STORYBOARD DO REMIX (etapa antes do vídeo): o 1º e o último quadro de cada cena = o 1º e o último quadro do plano do
  * original com o elenco novo (troca só da região do personagem; legendas e logos apagados). Ficam em
@@ -3228,7 +3235,12 @@ async function remixStoryboardFrames(c: ExecContext, o: ExecutorOptions): Promis
     const cur = abs(sc[key]);
     if (cur && fs.existsSync(cur) && path.resolve(cur) !== path.resolve(auto)) { files.push(cur); c.log(`storyboard: ${label} escolhido por você — mantido`); continue; }
     const orig = await originalOpeningFrame(c, end);
-    if (!orig) { c.log(`storyboard: sem o plano do original para o ${label}`); continue; }
+    if (!orig) {
+      c.log(`storyboard: sem o plano do original para o ${label}`);
+      /* cena além do fim do original (Knockout ep1 s27–s29, 27/12): o 1º quadro sai do Qwen Image 2.1 com o elenco da cena */
+      if (!end) { const g = await qwenFirstFrame(c, o, auto, String(sc.prompt ?? sc.title ?? '')); if (g) { sc[key] = rel(g); files.push(g); c.log(`storyboard: ${label} gerado pelo Qwen Image 2.1 (${rel(g)})`); } }
+      continue;
+    }
     let kf: string | undefined;
     try { kf = await storyboardKeyframe(c, o, orig, refs, end ? 'last' : ''); }
     catch (e) { if (c.signal.aborted) throw e; if (/fetch failed|ECONNREFUSED|ECONNRESET|H3 Image indispon/i.test((e as Error).message)) throw e; c.log(`storyboard: troca do elenco no ${label} falhou (${(e as Error).message.slice(0, 140)})`); }
