@@ -50,6 +50,10 @@ export async function ensureFlowBrowser(s: Settings, id: string, log: (l: string
   /* uma troca de modo por vez por conta (várias cenas podem pedir o navegador ao mesmo tempo) */
   const prev = modeSwitch.get(id);
   if (prev) await prev.catch(() => undefined);
+  /* outra cena está no meio de um login com janela (fecha e reabre o navegador): espera ele terminar em vez de falhar —
+     a cena 2 do remix dos gatos v2 caiu por isso enquanto a cena 1 entrava na conta de novo */
+  const vis = visibleRuns.get(id);
+  if (vis) { log('esperando o login da conta ' + id + ' que outra cena está fazendo…'); await vis.catch(() => undefined); }
   const port = portFor(id);
   const up = async () => { try { return (await fetch(`http://127.0.0.1:${port}/json/version`, { signal: AbortSignal.timeout(5000) })).ok; } catch { return false; } };
   if (await up()) {
@@ -70,7 +74,11 @@ export async function ensureFlowBrowser(s: Settings, id: string, log: (l: string
     try { await job; } finally { modeSwitch.delete(id); }
     return port;
   }
-  if (running.has(id)) throw new Error('o navegador da conta está aberto sem a porta de automação — feche-o e tente de novo');
+  if (running.has(id)) {
+    /* acabou de ser (re)aberto por outra cena: a porta demora a subir */
+    for (let i = 0; i < 60 && running.has(id); i++) { await new Promise((r) => setTimeout(r, 500)); if (await up()) return port; }
+    if (running.has(id)) throw new Error('o navegador da conta está aberto sem a porta de automação — feche-o e tente de novo');
+  }
   log(opts.headless ? `abrindo o navegador da conta ${id} sem janela (só aparece se precisar entrar na conta)…` : `abrindo o navegador da conta ${id} para o Flow…`);
   openBrowser(s, id, 'url', 'about:blank', !!opts.headless);
   for (let i = 0; i < 30; i++) { await new Promise((r) => setTimeout(r, 500)); if (await up()) return port; }
