@@ -3573,6 +3573,9 @@ async function storyboardKeyframe(c: ExecContext, o: ExecutorOptions, orig: stri
   const map = parseCastMap(ans, cast.length);
   const boxes = parseCastBoxes(ans, cast.length);
   const textBoxes = parseTextBoxes(ans);
+  /* revisor SEM COTA ("You've hit your 5-hour limit"): a etapa falha — antes seguia com o guia desfocado e as 59 cenas do
+     Knockout sairam sem troca de personagem (27/12) */
+  if (/hit your .{0,20}limit|usage limit|rate.?limit|quota exceeded|limite de uso/i.test(ans)) throw new Error(`o revisor está sem cota (${ans.replace(/\s+/g, ' ').slice(0, 120)}) — tente depois que o limite liberar`);
   if (!map || !map.some(Boolean)) { c.log(`storyboard do original: o revisor não achou quem trocar no quadro (${ans.replace(/\s+/g, ' ').slice(0, 200)}) — segue com o guia desfocado`); return undefined; }
   /* ROSTO GRANDE NA ABERTURA (close/plano médio, >25% do quadro): a troca no quadro mantinha o rosto do ator original
      (natal s006, 5 tentativas). A cena fica SEM quadros de storyboard e o vídeo sai pelo MiniMax H3 Taomate com o retrato
