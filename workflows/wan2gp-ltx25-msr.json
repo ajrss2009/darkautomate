@@ -1,0 +1,21 @@
+{
+  "_doc": "Wan2GP vídeo com LTX-2.5 MSR (LiconStudio Multiple Subject Reference V1, 22B distilled int8): até 4 personagens + o cenário como referências. Com cenário: video_prompt_type KI (o cenário vai primeiro, 2–5 imagens); sem cenário: I (1–4 personagens). O prompt diz o papel de cada referência, a ação e as falas literais (o LTX gera o som junto). Fundo das fotos de personagem removido pelo próprio Wan2GP.",
+  "model_type": "ltx2_25_22B_msr",
+  "msr": true,
+  "megapixels": 0.9,
+  "multiple": 32,
+  "settings": {
+    "prompt": "{{msr_prompt}}",
+    "resolution": "{{resolution}}",
+    "video_length": "{{seconds_int}}s",
+    "force_fps": 24,
+    "seed": "{{seed}}",
+    "image_prompt_type": "",
+    "video_prompt_type": "{{msr_vpt}}",
+    "image_refs": "{{msr_images}}",
+    "remove_background_images_ref": 1,
+    "num_inference_steps": 8
+  },
+  "label": "Wan2GP · LTX-2.5 MSR — vídeo com elenco + cenário (referências)",
+  "capability": "video"
+}

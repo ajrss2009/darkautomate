@@ -2227,7 +2227,9 @@ const wan2gpExec = (o: ExecutorOptions): Executor => async (c) => {
     /** loop perfeito: a mesma imagem como primeiro e último quadro (o clip-musical fecha o loop sem emenda) */
     loop?: boolean;
     /** UGC: as fotos do produto anexadas ao projeto entram em image_refs depois do elenco */
-    productRefs?: boolean };
+    productRefs?: boolean;
+    /** LTX-2.5 MSR: cenário (1º, modo KI) + até 4 personagens; o prompt dá o papel de cada referência */
+    msr?: boolean };
   const lang = wan2gpLanguage(c.project.language);
   const vars: Record<string, string | number> = { ...commonVars(c, tpl), language_name: lang.name, language_code: lang.code, language_label: lang.label, ...(tpl.vars ?? {}),
     /* quem chama pode fixar variáveis (ex.: coletânea: estilo/letra/duração/seed de cada faixa) */
@@ -2313,6 +2315,34 @@ const wan2gpExec = (o: ExecutorOptions): Executor => async (c) => {
     const d = ltxDialogue(c.scene.shots, { speaker: c.scene.speaker, narration: c.scene.narration }, isPt ? 'Brazilian Portuguese (pt-BR)' : h3Language(c.project.language),
       (n: string) => (c.project.characters ?? []).find((x) => x.name?.trim().toUpperCase() === n.toUpperCase())?.voice?.description);
     if (d) { vars['prompt'] = `${vars['prompt']} ${d}`; c.log(`LTX: ${(c.scene.shots ?? []).filter((x) => x.line).length || 1} fala(s) no prompt, em ${isPt ? 'pt-BR' : c.project.language}`); }
+  }
+  /* LTX-2.5 MSR: as MESMAS referências do H3 ref2va (retrato/folha de cada personagem, cenário da cena), mas no formato do
+     MSR — cenário primeiro (KI), uma imagem por personagem (no máximo 4), e o prompt diz quem é cada referência */
+  if (tpl.msr) {
+    if (!c.scene) throw new Error(`${b.template}: o LTX MSR gera cenas (precisa de uma cena)`);
+    const refs = ref2vPictures(c.settings, c.project, c.projectDir, c.scene, { storyboard: false, direct: true });
+    const loc = refs.pictures.findIndex((p) => p.role === 'location');
+    const seen = new Set<string>(); const subj: Array<{ name: string; file: string }> = [];
+    refs.pictures.forEach((p, i) => {
+      if (p.role !== 'character' || seen.has(p.name) || subj.length >= 4) return;
+      /* folha com rosto em close + corpo: o MSR quer UMA imagem por pessoa — fica a de corpo inteiro/3/4 */
+      const alts = refs.pictures.map((q, j) => ({ q, j })).filter((x) => x.q.role === 'character' && x.q.name === p.name);
+      const pick = alts.find((x) => !/FACE close-up/.test(x.q.note ?? '')) ?? alts[0]!;
+      seen.add(p.name); subj.push({ name: p.name, file: refs.files[pick.j]! });
+      void i;
+    });
+    if (!subj.length) throw new Error(`${b.template}: nenhum retrato do elenco nesta cena (o MSR precisa de 1 a 4 personagens) — usando o próximo provedor`);
+    for (const r of subj) r.file = await singleViewOf(c.settings.ffmpeg, r.file, path.join(c.projectDir, 'cache', 'ref-vista-unica'), c.log);
+    const bg = loc >= 0 ? refs.files[loc] : undefined;
+    const imgs = [...(bg ? [bg] : []), ...subj.map((r) => r.file)];
+    (vars as Record<string, unknown>)['msr_images'] = imgs;
+    vars['msr_vpt'] = bg ? 'KI' : 'I';
+    vars['msr_prompt'] = [
+      ...(bg ? [`Reference image 1 is the background environment (${c.scene.location || 'the scene location'}): keep its layout, architecture, colors and lighting.`] : []),
+      ...subj.map((r, i) => `Reference image ${i + 1 + (bg ? 1 : 0)} is ${r.name}: keep ${r.name}'s exact face, hair, body and clothing; ${r.name} appears only once.`),
+      String(vars['prompt'] ?? ''),
+    ].join(' ');
+    c.log(`LTX MSR: ${bg ? 'cenário + ' : ''}${subj.map((r) => r.name).join(', ')} como referências (${vars['msr_vpt']})`);
   }
   /* música com lipsync: o trecho da canção que cai nesta cena (início/fim da cena na linha do tempo) */
   if (tpl.songSlice && c.scene) {
