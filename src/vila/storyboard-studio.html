@@ -1965,7 +1965,7 @@ function importStudioData(data){
           draw:b.draw||'',ref3d:b.ref3d||'',cam:b.cam||null,
           bubbles:Array.isArray(b.bubbles)?b.bubbles:[],expression:b.expression||'neutro',
           bubble3d:b.bubble3d||'',bodyType:b.bodyType||'biped',env:b.env||'sala',createdAt:b.createdAt||Date.now(),
-          src:b.src||null,ctx:b.ctx||null,scene3d:b.scene3d||null,layout3d:b.layout3d||'',mood:b.mood||'',previs:b.previs||null,previsAuto:!!b.previsAuto,envGlb:b.envGlb||'',sceneText:b.sceneText||''
+          src:b.src||null,ctx:b.ctx||null,scene3d:b.scene3d||null,layout3d:b.layout3d||'',mood:b.mood||'',previs:b.previs||null,previsAuto:!!b.previsAuto,envGlb:b.envGlb||'',sceneText:b.sceneText||'',camKeys:b.camKeys||[],camMove:b.camMove||'',ref3dEnd:b.ref3dEnd||''
         }))
       };
       imported.boards.forEach(normalizeBoard);
@@ -2423,6 +2423,85 @@ function importStudioData(data){
     return oldAddDoll4(o);
   };
   syncUi();
+  /* ===== KEYFRAMES DE CÂMERA NA LINHA DO TEMPO DO PLANO =====
+     Cada plano tem a sua linha do tempo (a duração do board). Arraste o tempo, posicione a câmera (órbita, zoom, lente,
+     altura, tilt) e "+ keyframe": entre os keyframes a câmera é interpolada suave. "▶" mostra o movimento no viewport.
+     O movimento vira texto para o gerador (dolly in, arco, grua, zoom, tilt…) e o último keyframe vira o quadro final. */
+  function camNow(){return {theta:+orbit.theta.toFixed(4),phi:+orbit.phi.toFixed(4),r:+orbit.r.toFixed(3),fov:+camera.fov.toFixed(2),tx:+orbit.target.x.toFixed(3),ty:+orbit.target.y.toFixed(3),tz:+orbit.target.z.toFixed(3),tilt:+(orbit.tilt||0).toFixed(2)};}
+  function camSet(c){orbit.theta=c.theta;orbit.phi=c.phi;orbit.r=c.r;orbit.tilt=c.tilt||0;orbit.target.set(c.tx||0,c.ty!=null?c.ty:1,c.tz||0);if(camera.fov!==c.fov){camera.fov=c.fov;camera.updateProjectionMatrix();}}
+  function ease(x){return x<.5?2*x*x:1-Math.pow(-2*x+2,2)/2;}
+  function camAt(keys,t){
+    if(!keys.length)return null;if(t<=keys[0].t)return keys[0].cam;if(t>=keys[keys.length-1].t)return keys[keys.length-1].cam;
+    for(var i=0;i<keys.length-1;i++){var a=keys[i],b=keys[i+1];if(t>=a.t&&t<=b.t){var u=ease((t-a.t)/Math.max(1,b.t-a.t)),o={};
+      Object.keys(a.cam).forEach(function(k){o[k]=a.cam[k]+(b.cam[k]-a.cam[k])*u;});return o;}}
+    return keys[keys.length-1].cam;
+  }
+  function keysOf(b){b.camKeys=Array.isArray(b.camKeys)?b.camKeys:[];b.camKeys.sort(function(x,y){return x.t-y.t;});return b.camKeys;}
+  /* descrição do movimento entre o 1º e o último keyframe (inglês, vai ao gerador junto com as posições) */
+  function moveText(b){
+    var k=keysOf(b);if(k.length<2)return '';
+    var a=k[0].cam,z=k[k.length-1].cam,secs=((k[k.length-1].t-k[0].t)/1000).toFixed(1),parts=[];
+    var dr=z.r/a.r,df=z.fov/a.fov,dth=(z.theta-a.theta)*180/Math.PI,dy=z.ty-a.ty,dph=(z.phi-a.phi)*180/Math.PI,dt=(z.tilt||0)-(a.tilt||0),dx=z.tx-a.tx;
+    if(dr<.85)parts.push(dr<.55?'fast dolly in, pushing in close':'slow dolly in (push-in)');else if(dr>1.18)parts.push(dr>1.8?'fast pull back revealing the scene':'slow pull back (dolly out)');
+    if(df<.85)parts.push('zoom in');else if(df>1.18)parts.push('zoom out');
+    if(Math.abs(dth)>12)parts.push((Math.abs(dth)>60?'wide ':'')+'arc around the subjects to the '+(dth>0?'right':'left'));
+    if(Math.abs(dx)>.4)parts.push('truck '+(dx>0?'right':'left'));
+    if(dy>.35||dph<-12)parts.push('crane up');else if(dy<-.35||dph>12)parts.push('crane down');
+    if(Math.abs(dt)>4)parts.push('camera rolls (dutch tilt) '+(dt>0?'clockwise':'counter-clockwise'));
+    if(k.length>2)parts.push('with '+(k.length-2)+' intermediate change(s) of framing');
+    return parts.length?'Camera move over '+secs+' s: '+parts.join(', then ')+'.':'Locked-off static camera.';
+  }
+  window.__sbMoveText=moveText;
+  var kr=document.createElement('div');kr.className='grow';kr.id='camKeysRow';kr.style.cssText='flex-wrap:wrap;gap:6px;align-items:center';
+  kr.innerHTML='<b style="font-size:11px">🎥 câmera no tempo</b><input id="ckT" type="range" min="0" max="3000" value="0" style="flex:1;min-width:160px"><span id="ckTV" style="font-size:11px;min-width:42px">0.0s</span>'+
+    '<button id="ckAdd" class="pri" title="grava a câmera atual neste instante do plano">+ keyframe</button><button id="ckPlay" title="mostra o movimento da câmera no viewport">▶</button>'+
+    '<span id="ckList" style="display:inline-flex;gap:4px;flex-wrap:wrap"></span><span id="ckMove" style="font-size:10px;color:#9fb3c8;flex-basis:100%"></span>';
+  row.parentNode.insertBefore(kr,row.nextSibling);
+  function dur(){var b=board();return Math.max(300,Number(b&&b.duration)||2400);}
+  function tNow(){return Number($('ckT').value)||0;}
+  function renderKeys(){
+    var b=board();if(!b)return;var k=keysOf(b),D=dur();$('ckT').max=String(D);
+    $('ckTV').textContent=(tNow()/1000).toFixed(1)+'s';
+    $('ckList').innerHTML=k.map(function(x,i){return '<span class="chip" data-i="'+i+'" style="cursor:pointer;border:1px solid #475569;border-radius:10px;padding:1px 7px;font-size:11px">◆ '+(x.t/1000).toFixed(1)+'s <b data-del="'+i+'" title="apagar">×</b></span>';}).join('');
+    $('ckMove').textContent=k.length>=2?moveText(b):(k.length===1?'1 keyframe: posicione a câmera em outro instante e grave mais um para ter movimento.':'Sem keyframes: câmera parada no enquadramento do plano.');
+  }
+  function persistKeys(b){
+    var mt=moveText(b);b.camMove=mt;
+    var lay=String(b.layout3d||'').replace(/\s*Camera move over[^]*$|\s*Locked-off static camera\.$/,'');
+    b.layout3d=(lay+(mt?(lay?' ':'')+mt:'')).trim();
+    persist();
+  }
+  $('ckList').onclick=function(e){
+    var b=board();if(!b)return;var k=keysOf(b);
+    var del=e.target.getAttribute&&e.target.getAttribute('data-del');
+    if(del!=null){k.splice(Number(del),1);persistKeys(b);renderKeys();return;}
+    var chip=e.target.closest&&e.target.closest('[data-i]');if(!chip)return;var x=k[Number(chip.dataset.i)];
+    $('ckT').value=String(x.t);camSet(x.cam);genRender();renderKeys();
+  };
+  $('ckT').oninput=function(){var b=board();if(!b)return;var c=camAt(keysOf(b),tNow());if(c){camSet(c);genRender();}renderKeys();};
+  $('ckAdd').onclick=function(){
+    var b=board();if(!b)return;var k=keysOf(b),t=tNow(),i=k.findIndex(function(x){return Math.abs(x.t-t)<60;});
+    var it={t:t,cam:camNow()};if(i>=0)k[i]=it;else k.push(it);keysOf(b);
+    /* o keyframe em 0 é o enquadramento do plano (guia); o último vira o quadro final */
+    if(k[0]&&k[0].t===t){b.ref3d=genCapture(window.__sbCapW||1280,window.__sbCapH||720);b.cam=Object.assign({},b.cam||{},k[0].cam,{light:genKeyLight?genKeyLight.intensity:2.1,pose:getPose()});refImg.src=b.ref3d;try{scheduleThumb(project.current);}catch(e){}}
+    if(k.length>1&&k[k.length-1].t===t)b.ref3dEnd=genCapture(window.__sbCapW||1280,window.__sbCapH||720);
+    persistKeys(b);renderKeys();toast('Keyframe de câmera em '+(t/1000).toFixed(1)+' s');
+  };
+  var playing=null;
+  $('ckPlay').onclick=function(){
+    var b=board();if(!b)return;var k=keysOf(b);if(k.length<2){toast('Grave pelo menos 2 keyframes.');return;}
+    if(playing){cancelAnimationFrame(playing);playing=null;$('ckPlay').textContent='▶';return;}
+    var D=dur(),t0=performance.now();$('ckPlay').textContent='■';
+    (function step(now){var t=Math.min(D,now-t0);$('ckT').value=String(t);var c=camAt(k,t);if(c)camSet(c);genRender();$('ckTV').textContent=(t/1000).toFixed(1)+'s';
+      if(t<D)playing=requestAnimationFrame(step);else{playing=null;$('ckPlay').textContent='▶';}})(t0);
+  };
+  var oldPrep5=prepareGeneratorForBoard;
+  prepareGeneratorForBoard=function(b){oldPrep5(b);if(b){$('ckT').value='0';renderKeys();}};
+  /* o salvar do plano mantém o texto do movimento na descrição */
+  var oldLayout2=layoutText;
+  layoutText=function(){var t=oldLayout2(),b=board(),mt=b?moveText(b):'';return mt?(t?t+' ':'')+mt:t;};
+  window.__sbLayout=layoutText;
+  renderKeys();
   /* texto livre → plano: "NOME: fala" vira quem fala e o balão; o resto é a ação (enquadramento, ângulo, lugar, hora e
      poses saem das palavras, em português ou inglês). Nomes: o elenco do projeto, os que falam e palavras em MAIÚSCULAS. */
   /* prompt de vídeo pronto (formato MiniMax H3 / Guru): tira cabeçalhos e som, acha personagens apresentados como
