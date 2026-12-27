@@ -3541,7 +3541,12 @@ async function storyboardKeyframe(c: ExecContext, o: ExecutorOptions, orig: stri
   /* OBJETOS da história nova (live-action): o objeto do original no mesmo papel vira o da folha (pingente → relógio de bolso, natal s004) */
   const realistic0 = !c.project.visualStyle || /realis|live|foto|photo|cinem/i.test(String(c.project.visualStyle));
   const objects = realistic0 && sp0Objects(c) ? refs.pictures.map((p, i) => ({ p, f: refs.files[i] })).filter((x) => x.p.role === 'prop' && x.f && fs.existsSync(x.f)).slice(0, 2) : [];
-  const cast = [...cast0, ...creatures, ...objects];
+  /* ELENCO FIXO fora do texto da cena (live-action): o Theo aparece ao fundo em planos que só citam a Helena e ficava com o
+     rosto do menino original (loiro) — Knockout ep2, 27/12. Entram como candidatos; o revisor só troca quem faz o MESMO papel */
+  const extras = realistic0 ? (c.project.characters ?? []).filter((ch) => ((ch as { entity?: string }).entity ?? 'character') === 'character' && !isCreatureLook(String(ch.look ?? ''))
+    && !cast0.some((x) => upper(x.p.name) === upper(ch.name) || upper(x.p.name).includes(upper(ch.name)) || upper(ch.name).includes(upper(x.p.name)))).map((ch) => ({ p: { role: 'character', name: ch.name }, f: characterPhoto(c.project, c.projectDir, ch.name) }))
+    .filter((x): x is { p: { role: string; name: string }; f: string } => !!x.f && fs.existsSync(x.f)).slice(0, Math.max(0, 5 - cast0.length - creatures.length)) : [];
+  const cast = [...cast0, ...creatures, ...extras, ...objects];
   if (!cast.length) return undefined;
   const dir = path.join(c.sceneDir!, 'storyboard', sub); fs.mkdirSync(dir, { recursive: true });
   const out = path.join(dir, 'keyframe.png'), meta = path.join(dir, 'keyframe.json');
@@ -3554,7 +3559,7 @@ async function storyboardKeyframe(c: ExecContext, o: ExecutorOptions, orig: stri
   /* quem substitui quem vem do ROTEIRO ("- LOIRA (replaces the red-haired fighter): …"): o revisor casava pela aparência e trocava os papéis (lutadoras s01) */
   let scriptTxt = ''; try { scriptTxt = fs.readFileSync(path.join(c.projectDir, 'script.md'), 'utf8'); } catch { /* sem roteiro */ }
   const roles = castRoles(scriptTxt);
-  const prompt = `Image 1 is a frame of the ORIGINAL video. The NEW cast:\n${cast.map((x, i) => `${i + 1}. ${x.p.name}${roles.get(x.p.name.trim().toUpperCase()) ? ` — REPLACES ${roles.get(x.p.name.trim().toUpperCase())} (this role mapping is mandatory; find that original character in image 1 even if the new look is different)` : ''}: ${look(x.p.name).slice(0, 220)}${creatures.includes(x as never) ? ' (not in this scene\'s script: replace ONLY a creature/beast of the same role visible in image 1, never a human; null if there is none)' : ''}${objects.includes(x as never) ? ' (an OBJECT, not a person: the object visible in image 1 that plays the same role in the story, e.g. the jewel or keepsake in a hand; null if no such object is visible)' : ''}`).join('\n')}\n`
+  const prompt = `Image 1 is a frame of the ORIGINAL video. The NEW cast:\n${cast.map((x, i) => `${i + 1}. ${x.p.name}${roles.get(x.p.name.trim().toUpperCase()) ? ` — REPLACES ${roles.get(x.p.name.trim().toUpperCase())} (this role mapping is mandatory; find that original character in image 1 even if the new look is different)` : ''}: ${look(x.p.name).slice(0, 220)}${creatures.includes(x as never) ? ' (not in this scene\'s script: replace ONLY a creature/beast of the same role visible in image 1, never a human; null if there is none)' : ''}${extras.includes(x as never) ? ' (recurring character not named in this scene\'s text: replace ONLY the original person who plays this same role — same age and gender, e.g. the same child — if clearly visible in image 1, even in the background; null otherwise, never an unrelated extra)' : ''}${objects.includes(x as never) ? ' (an OBJECT, not a person: the object visible in image 1 that plays the same role in the story, e.g. the jewel or keepsake in a hand; null if no such object is visible)' : ''}`).join('\n')}\n`
     + 'For each new cast member, say which character VISIBLE in image 1 they replace, as a short phrase with species/kind, color and position (e.g. "the orange tabby cat on the left"), or null if none fits. Match by role and look; each visible character at most once.\n'
     + 'Also give each target\'s bounding box in image 1 as [x0,y0,x1,y1] on a 0-1000 scale.\n'
     + 'Also list in "text" the box of EVERY caption, subtitle, watermark, channel logo or written text visible in image 1 (same 0-1000 scale; [] if none).\n'
