@@ -2334,7 +2334,16 @@ const wan2gpExec = (o: ExecutorOptions): Executor => async (c) => {
     });
     if (!subj.length) throw new Error(`${b.template}: nenhum retrato do elenco nesta cena (o MSR precisa de 1 a 4 personagens) — usando o próximo provedor`);
     for (const r of subj) r.file = await singleViewOf(c.settings.ffmpeg, r.file, path.join(c.projectDir, 'cache', 'ref-vista-unica'), c.log);
-    const bg = loc >= 0 ? refs.files[loc] : undefined;
+    /* no modo KI o Wan2GP tira a PROPORÇÃO do vídeo da imagem de cenário (vem antes da resolução pedida): cenário 16:9 num
+       projeto 9:16 dava clipe deitado (HQ Love for Granted p1). O cenário vai recortado no centro para a proporção do projeto. */
+    let bg = loc >= 0 ? refs.files[loc] : undefined;
+    if (bg) {
+      const { w: aw, h: ah } = ff.resolution(c.project.aspect); const r = (aw / ah).toFixed(4);
+      const dir = path.join(c.projectDir, 'cache', 'msr-cenario'); fs.mkdirSync(dir, { recursive: true });
+      const out = path.join(dir, `${path.basename(bg).replace(/\.[^.]+$/, '')}-${aw}x${ah}.png`);
+      if (!fs.existsSync(out)) await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-i', bg, '-vf', `crop='if(gt(iw/ih,${r}),ih*${r},iw)':'if(gt(iw/ih,${r}),ih,iw/${r})',scale=${aw}:${ah}`, '-frames:v', '1', out], c.signal);
+      bg = out;
+    }
     const imgs = [...(bg ? [bg] : []), ...subj.map((r) => r.file)];
     (vars as Record<string, unknown>)['msr_images'] = imgs;
     vars['msr_vpt'] = bg ? 'KI' : 'I';
