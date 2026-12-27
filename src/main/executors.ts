@@ -5937,7 +5937,10 @@ async function h3SwapRefine(c: ExecContext, o: ExecutorOptions): Promise<ExecRes
       /* quem aparece no trecho: o revisor olha 4 quadros dele */
       const pkey = `${sg.s.toFixed(2)}+${sg.d.toFixed(2)}|${swaps.map((x) => x.target).join('|')}`;
       let vis = pres[pkey];
-      if (!Array.isArray(vis) || vis.length !== swaps.length) {
+      /* o que ACONTECE no trecho, com os objetos ("traz a caixa do iPhone, acha a esponja"): vai no pedido — sem isso o H3
+         trocou a caixa do iPhone por um prato e a piada sumiu (gatos, 27/12) */
+      let seen = String((pres as unknown as Record<string, unknown>)[pkey + '#seen'] ?? '');
+      if (!Array.isArray(vis) || vis.length !== swaps.length || !seen) {
         vis = swaps.map(() => true);
         const frs: string[] = [];
         for (const [j, t] of [0.12, 0.38, 0.62, 0.88].entries()) {
@@ -5946,8 +5949,8 @@ async function h3SwapRefine(c: ExecContext, o: ExecutorOptions): Promise<ExecRes
           if (fs.existsSync(fr)) frs.push(fr);
         }
         if (frs.length) {
-          const out = await askProjectHarnessJson(c, `Images 1 to ${frs.length} are frames of ONE short video clip, in time order.\nFor EACH of these characters, say if it is visible in ANY of the images (even partially, only a head, paw or tail at the edge):\n${swaps.map((x, j) => `${j + 1}. ${x.target}`).join('\n')}\nAnswer ONLY with JSON: {"seen":"one short sentence on what the clip shows","visible":[${swaps.map(() => 'true|false').join(', ')}]}`, frs, cdir);
-          try { const j = JSON.parse(out) as { seen?: string; visible?: unknown }; if (Array.isArray(j.visible) && j.visible.length === swaps.length && j.visible.every((x) => typeof x === 'boolean')) { vis = j.visible as boolean[]; pres[pkey] = vis; fs.writeFileSync(presFile, JSON.stringify(pres, null, 2)); c.log(`${tag} · revisor: ${(j.seen ?? '').slice(0, 140)}`); } } catch { /* sem resposta: manda todos */ }
+          const out = await askProjectHarnessJson(c, `Images 1 to ${frs.length} are frames of ONE short video clip, in time order.\nFor EACH of these characters, say if it is visible in ANY of the images (even partially, only a head, paw or tail at the edge):\n${swaps.map((x, j) => `${j + 1}. ${x.target}`).join('\n')}\nAnswer ONLY with JSON: {"seen":"one or two short sentences on what happens in the clip, naming every object that is handled or matters (e.g. a white iPhone box, a sponge)","visible":[${swaps.map(() => 'true|false').join(', ')}]}`, frs, cdir);
+          try { const j = JSON.parse(out) as { seen?: string; visible?: unknown }; if (Array.isArray(j.visible) && j.visible.length === swaps.length && j.visible.every((x) => typeof x === 'boolean')) { vis = j.visible as boolean[]; pres[pkey] = vis; seen = (j.seen ?? '').trim(); (pres as unknown as Record<string, unknown>)[pkey + '#seen'] = seen; fs.writeFileSync(presFile, JSON.stringify(pres, null, 2)); c.log(`${tag} · revisor: ${(j.seen ?? '').slice(0, 140)}`); } } catch { /* sem resposta: manda todos */ }
         }
       }
       const here = swaps.filter((_, j) => vis![j]);
@@ -5957,7 +5960,8 @@ async function h3SwapRefine(c: ExecContext, o: ExecutorOptions): Promise<ExecRes
         const prompt = [here.length > 1 ? `Replace the ${here.length} characters in <Video 1>:` : 'Replace one character in <Video 1>:',
           ...here.map((x, k) => `- the one who is ${x.target} becomes the character in <Picture ${k + 1}>: ${shortSubject(subjectOf(x.r))}.`),
           `Take only the identity (face, fur or hair colour, markings, accessories) from ${here.length > 1 ? 'each picture' : '<Picture 1>'}. Each new character does exactly what the one it replaces does in <Video 1>, at every moment: same pose, gaze, expression, movement, entrances and exits, holding the same objects.`,
-          'Every other person, animal and object in <Video 1> stays as it is; add no person, hand or animal that is not in <Video 1>.',
+          ...(seen ? [`What happens in <Video 1>, to keep exactly, with the same objects: ${seen}`] : []),
+          'Every other person, animal and object in <Video 1> stays as it is (no object becomes another one); add no person, hand or animal that is not in <Video 1>.',
           'Same place, camera, framing, lighting, cuts and timing as <Video 1>, from its first frame to its last. Preserve the sound of <Video 1>. No caption or text anywhere.'].join('\n');
         const sig = crypto.createHash('sha1').update(`${cmodel}|${prompt}|${here.map((x) => x.r.f + ':' + fs.statSync(x.r.f).size).join('|')}|${fs.statSync(chunk).size}|${size.width}x${size.height}|${seed}`).digest('hex');
         const outF = path.join(cdir, `gerado-${String(i + 1).padStart(2, '0')}.mp4`), sigF = outF + '.sig';
@@ -5968,6 +5972,7 @@ async function h3SwapRefine(c: ExecContext, o: ExecutorOptions): Promise<ExecRes
           for (let k = 0; k < tries; k++) {
             /* nova tentativa: mesma semente, pedido mais curto e com a cena primeiro (sem as descrições, só as fotos) */
             const pk = k === 0 ? prompt : [`Keep <Video 1> exactly: the same place, camera, framing, lighting and action, from its first frame to its last.`,
+              ...(seen ? [`What happens, with the same objects: ${seen}`] : []),
               ...here.map((x, j) => `The one who is ${x.target} is replaced by the character in <Picture ${j + 1}>, doing exactly the same.`),
               'Never show the pictures themselves or a plain studio background. Everything else stays as in <Video 1>. Preserve the sound of <Video 1>. No text.'].join('\n');
             c.log(`${tag}: H3 ${cmodel} — ${here.map((x) => path.basename(x.r.f)).join(' + ')}${k ? ` (tentativa ${k + 1}, mesma semente, pedido curto)` : ''}…`);
