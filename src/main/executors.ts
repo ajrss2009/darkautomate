@@ -5805,7 +5805,8 @@ async function h3SwapRefine(c: ExecContext, o: ExecutorOptions): Promise<ExecRes
        Gatos na cozinha (27/12): com 4 quadros por janela fixa o revisor perdeu o gato rajado trazendo a caixa (7,5–10 s) e a
        gata branca sumia de repente aos 6,3 s */
     if (P > 1 && !byCuts && !aligned) {
-      const key = `timeline|${total.toFixed(2)}|${sw.target}`;
+      /* o vídeo DESTA passada (a anterior pode ter desenhado o personagem onde o original só mostrava a cauda — gatos 7,5–9 s) */
+      const key = `timeline2|${fs.statSync(src).size}|${total.toFixed(2)}|${sw.target}`;
       let vis = (pres as unknown as Record<string, boolean[] | boolean>)[key] as boolean[] | undefined;
       const step = total / Math.min(20, Math.max(4, Math.round(total)));
       const times: number[] = []; for (let t = step / 2; t < total; t += step) times.push(t);
@@ -5814,7 +5815,7 @@ async function h3SwapRefine(c: ExecContext, o: ExecutorOptions): Promise<ExecRes
         const frs: string[] = [];
         for (const [j, t] of times.entries()) {
           const fr = path.join(pdir, `presenca-${String(j).padStart(2, '0')}.jpg`);
-          await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-ss', t.toFixed(3), '-i', base, '-frames:v', '1', '-vf', 'scale=-2:360', fr], c.signal).catch(() => undefined);
+          await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-ss', t.toFixed(3), '-i', src, '-frames:v', '1', '-vf', 'scale=-2:360', fr], c.signal).catch(() => undefined);
           if (fs.existsSync(fr)) frs.push(fr);
         }
         if (frs.length === times.length) {
