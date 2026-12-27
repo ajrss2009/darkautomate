@@ -2971,6 +2971,12 @@ async function comfyH3ImageEdit(c: ExecContext, o: ExecutorOptions, frame: strin
   const srv = c.settings.comfyServers.find((x) => x.id === 'local') ?? c.settings.comfyServers[0];
   if (!srv || !fs.existsSync(wfPath)) return undefined;
   const client = new ComfyClient(srv);
+  /* ComfyUI FORA DO AR e Wan2GP configurado: o MESMO MiniMax H3 Image no Wan2GP (P-H3-Image, até 8 imagens) em vez de esperar
+     10 min e falhar (remix dos gatos v2, 26/12: o storyboard inteiro parou porque o ComfyUI não estava aberto) */
+  if (c.settings.wan2gp?.root && !(await client.ping().catch(() => ({ ok: false }))).ok) {
+    const got = await wan2gpH3ImageEdit(c, o, frame, prompt, dest, extra, seed).catch((e: Error) => { if (c.signal.aborted) throw e; c.log(`MiniMax H3 Image no Wan2GP falhou (${e.message.slice(0, 140)}) — esperando o ComfyUI`); return undefined; });
+    if (got) return got;
+  }
   /* ComfyUI reiniciando: espera até 10 min em vez de desistir */
   for (let w = 0; !(await client.ping().catch(() => ({ ok: false }))).ok; w++) { if (w >= 60) return undefined; if (w === 0) c.log('MiniMax H3 Image: ComfyUI fora do ar — esperando voltar (até 10 min)…'); await new Promise<void>((r) => setTimeout(r, 10_000)); if (c.signal.aborted) throw new Error('cancelado'); }
   const side = fs.existsSync(wfPath.replace(/\.json$/, '.map.json')) ? JSON.parse(fs.readFileSync(wfPath.replace(/\.json$/, '.map.json'), 'utf8')) : {};
@@ -2990,6 +2996,24 @@ async function comfyH3ImageEdit(c: ExecContext, o: ExecutorOptions, frame: strin
   const dims = await ff.run(c.settings.ffprobe, ['-v', 'error', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', frame], c.signal).then((r) => r.stdout.trim().split(',').map(Number));
   await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-i', tmp, ...(dims[0] && dims[1] ? ['-vf', `scale=${dims[0]}:${dims[1]}:flags=lanczos`] : []), '-frames:v', '1', dest], c.signal);
   fs.rmSync(tmp, { force: true });
+  return dest;
+}
+/** MiniMax H3 Image no Wan2GP (minimax_p_h3_image): <Picture 1> = o quadro, <Picture 2>.. = os retratos; volta ao tamanho do quadro. */
+async function wan2gpH3ImageEdit(c: ExecContext, o: ExecutorOptions, frame: string, prompt: string, dest: string, extra: string[], seed: number): Promise<string | undefined> {
+  const cfg = c.settings.wan2gp;
+  if (!cfg?.root) return undefined;
+  const dims = await ff.run(c.settings.ffprobe, ['-v', 'error', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', frame], c.signal).then((r) => r.stdout.trim().split(',').map(Number)).catch(() => [720, 1280]);
+  const sz = fitArea(dims[0] || 720, dims[1] || 1280, 1, 32);
+  c.log(`MiniMax H3 Image no Wan2GP (ComfyUI fora do ar): editando o quadro com ${extra.length} retrato(s)…`);
+  const wan = Wan2gpClient.get(cfg, path.join(o.toolsDir ?? path.resolve(__dirname, '../../tools'), 'wan2gp_bridge.py'));
+  const r = await wan.generate('minimax_p_h3_image', {
+    prompt, image_refs: [frame, ...extra.filter((x) => fs.existsSync(x)).slice(0, 7)], video_prompt_type: 'I', image_mode: 1,
+    resolution: `${sz.width}x${sz.height}`, num_inference_steps: 8, guidance_scale: 1, seed, batch_size: 1,
+  }, c.signal, c.log);
+  const out = r.files.find((x) => /\.(png|jpe?g|webp)$/i.test(x) && fs.existsSync(x));
+  if (!out) throw new Error('o Wan2GP não devolveu imagem');
+  fs.mkdirSync(path.dirname(dest), { recursive: true });
+  await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-i', out, ...(dims[0] && dims[1] ? ['-vf', `scale=${dims[0]}:${dims[1]}:flags=lanczos`] : []), '-frames:v', '1', dest], c.signal);
   return dest;
 }
 /** a troca do elenco no quadro vai pelo MiniMax H3 Image (padrão) ou pelo caminho antigo (Qwen 2.1 + Viggle / Wan2GP) */
