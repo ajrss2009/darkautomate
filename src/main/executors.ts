@@ -2360,15 +2360,24 @@ const wan2gpExec = (o: ExecutorOptions): Executor => async (c) => {
     /* o LTX MSR escorrega para animação 3D (olhos grandes, pele lisa de Pixar) mesmo com retratos fotográficos — HQ Love for
        Granted p1, 2º take da cena 1. O estilo do projeto vai na frente; em projeto realista, com a proibição explícita */
     const msrStyle = storyStyle(c.project, { video: true });
-    const msrLook = photoRealStyle(msrStyle)
-      ? 'Photorealistic live-action film footage of real human actors: natural skin texture and pores, realistic human proportions and normal-sized eyes, real fabric; not animated, not a cartoon, not 3D CGI, not Pixar or Disney style.'
+    /* SÓ palavras positivas: o LTX destilado não tem prompt negativo — "not Pixar, not cartoon" CITAVA o estilo e a cena 2
+       saiu com cara de animação 3D. E o vocabulário da HQ (painel, página, paleta) puxa ilustração: sai do prompt. */
+    const real = photoRealStyle(msrStyle);
+    const msrLook = real
+      ? 'Real live-action period film shot on 35mm Kodak film stock with a vintage cinema lens: real actors with natural human skin texture, visible pores, fine lines, freckles and slight imperfections, realistic eyes and proportions, natural film grain, practical lighting.'
       : `${msrStyle}.`;
+    const dePanel = (t: string) => !real ? t : t
+      .replace(/\s*\((?:[^()]*\b(?:painel|panel|p[aá]gina|page)\b[^()]*)\)/gi, '')
+      .replace(/\b[\w-]*\.(?:jpe?g|png|webp)\b/gi, '')
+      .replace(/(?:Paleta|Palette)\s*:[^.;]*[.;]?/gi, '')
+      .replace(/\b(?:comic(?: book)?|quadrinhos?|HQ|halftone|ret[ií]cula|ink(?:ed)? lines?|cel[- ]shad\w*)\b/gi, '');
     vars['msr_prompt'] = [
       msrLook,
       ...(bg ? [`Reference image 1 is the background environment (${c.scene.location || 'the scene location'}): keep its layout, architecture, colors and lighting.`] : []),
       ...subj.map((r, i) => `Reference image ${i + 1 + (bg ? 1 : 0)} is ${r.name}: keep ${r.name}'s exact face, hair, body and clothing; ${r.name} appears only once.`),
-      String(vars['prompt'] ?? ''),
-    ].join(' ');
+      dePanel(String(vars['prompt'] ?? '')),
+      ...(real ? ['Live-action 35mm film look, real human faces.'] : []),
+    ].join(' ').replace(/\s{2,}/g, ' ');
     c.log(`LTX MSR: ${bg ? 'cenário + ' : ''}${subj.map((r) => r.name).join(', ')} como referências (${vars['msr_vpt']})`);
   }
   /* música com lipsync: o trecho da canção que cai nesta cena (início/fim da cena na linha do tempo) */
