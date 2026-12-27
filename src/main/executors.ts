@@ -2836,6 +2836,39 @@ export function v2vAction(pairs: Array<{ sai: string; entra?: string }>): string
   return `Exactly the same shots, framing, camera angles, cuts, positions, actions and timing as <Video 1>, from its first frame to its last${sw.length ? `; ${sw.join('; ')}` : ''}. Everything else stays exactly as in <Video 1>`;
 }
 /** Pergunta ao revisor = harness/LLM DO PROJETO (1ª etapa com harness da rota), com imagens. */
+/** Caixa (pixels) do personagem-alvo numa janela: o revisor vê 3 quadros (início/meio/fim) e dá a união normalizada; margem
+ *  de 8%, lados pares. Sem resposta, caixa grande demais (>80% da área) ou pequena demais: undefined (janela inteira). */
+async function swapCropBox(c: ExecContext, seg: string, target: string, keep: string, dir: string, key: string): Promise<{ x: number; y: number; w: number; h: number; W: number; H: number } | undefined> {
+  const dims = await ff.run(c.settings.ffprobe, ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height:format=duration', '-of', 'json', seg], c.signal)
+    .then((r) => { const j = JSON.parse(r.stdout) as { streams?: Array<{ width?: number; height?: number }>; format?: { duration?: string } }; return { W: j.streams?.[0]?.width ?? 0, H: j.streams?.[0]?.height ?? 0, d: parseFloat(j.format?.duration ?? '0') || 0 }; })
+    .catch(() => ({ W: 0, H: 0, d: 0 }));
+  if (!dims.W || !dims.H || !dims.d) return undefined;
+  const cache = path.join(dir, `recorte-${key.replace(/[^\d.+]/g, '')}.json`);
+  let nb: number[] | undefined;
+  try { const j = JSON.parse(fs.readFileSync(cache, 'utf8')) as { target?: string; box?: number[] }; if (j.target === target) nb = j.box; } catch { /* perguntar */ }
+  if (!nb) {
+    const frs: string[] = [];
+    for (const [j, t] of [0.05, 0.5, 0.95].entries()) {
+      const fr = path.join(dir, `recorte-${key.replace(/[^\d.+]/g, '')}-${j}.jpg`);
+      await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-ss', (dims.d * t).toFixed(3), '-i', seg, '-frames:v', '1', fr], c.signal).catch(() => undefined);
+      if (fs.existsSync(fr)) frs.push(fr);
+    }
+    if (frs.length < 3) return undefined;
+    const out = await askProjectHarnessJson(c, `Images 1 to 3 are frames (${dims.W}x${dims.H}) of the same video shot, in time order.\nTarget character: ${target}.${keep ? `\nOther characters (NOT the target): ${keep}.` : ''}\nGive ONE bounding box that contains the whole target character in ALL three frames (the union of its positions), as tight as possible, and that leaves out the other characters as much as possible.\nAnswer ONLY with JSON: {"seen":"one short sentence describing where the target is","box":[x0,y0,x1,y1]} with coordinates normalized from 0 to 1 (x from the left, y from the top).`, frs, dir);
+    try { const j = JSON.parse(out) as { box?: unknown; seen?: string }; if (Array.isArray(j.box) && j.box.length === 4 && j.box.every((v) => typeof v === 'number') && (j.seen ?? '').trim().length > 8) nb = j.box as number[]; } catch { /* sem resposta */ }
+    if (!nb) { c.log('troca por recorte: o revisor não deu a caixa do personagem — janela inteira'); return undefined; }
+    fs.writeFileSync(cache, JSON.stringify({ target, box: nb }, null, 2));
+  }
+  let [x0, y0, x1, y1] = nb.map((v) => Math.max(0, Math.min(1, v > 1.5 ? v / 1000 : v))) as [number, number, number, number];
+  if (x1 < x0) [x0, x1] = [x1, x0];
+  if (y1 < y0) [y0, y1] = [y1, y0];
+  const m = 0.08; x0 = Math.max(0, x0 - m); y0 = Math.max(0, y0 - m); x1 = Math.min(1, x1 + m); y1 = Math.min(1, y1 + m);
+  const area = (x1 - x0) * (y1 - y0);
+  if (area > 0.8 || x1 - x0 < 0.15 || y1 - y0 < 0.15) { c.log(`troca por recorte: caixa de ${Math.round(area * 100)}% da área — janela inteira`); return undefined; }
+  const x = Math.floor((x0 * dims.W) / 2) * 2, y = Math.floor((y0 * dims.H) / 2) * 2;
+  const w = Math.min(dims.W - x, Math.round(((x1 - x0) * dims.W) / 2) * 2), h = Math.min(dims.H - y, Math.round(((y1 - y0) * dims.H) / 2) * 2);
+  return { x, y, w: w & ~1, h: h & ~1, W: dims.W, H: dims.H };
+}
 /** O harness escolhido no projeto ({type:'harness',harness,model}), para rotas sem etapa de harness. */
 function projectHarnessBinding(c: ExecContext): HarnessBinding | undefined {
   const h = (c.project as { harness?: unknown }).harness as { type?: string; harness?: string } | undefined;
@@ -5667,7 +5700,7 @@ async function h3SwapRefine(c: ExecContext, o: ExecutorOptions): Promise<ExecRes
   const P = swaps.length;
   c.log(`troca de personagem no MiniMax H3 (Wan2GP, LoRA ${path.basename(lora)}): ${source === 'original' ? 'vídeo original' : 'clone do Guru'} de ${total.toFixed(1)} s em ${n} janela(s) de ${len.toFixed(1)} s, ${P > 1 ? `${P} passadas (uma por personagem)` : `referência ${path.basename(ref.f)}`}`);
   /* uma passada = todas as janelas com UM personagem; a passada k usa o resultado da k-1 como <Video 1> */
-  const runPass = async (src: string, sw: (typeof swaps)[number], pdir: string, tag: string): Promise<string> => {
+  const runPass = async (src: string, sw: (typeof swaps)[number], pdir: string, tag: string, cropMode = false): Promise<string> => {
     fs.mkdirSync(pdir, { recursive: true });
     const subject = subjectOf(sw.r);
     const baseSig = crypto.createHash('sha1').update(`${fs.statSync(src).size}:${fs.statSync(src).mtimeMs}:${sw.r.f}:${lora}:${total.toFixed(2)}:${aligned ? "vu2" : "vu-v15-roupa"}`).digest('hex');
@@ -5736,7 +5769,7 @@ async function h3SwapRefine(c: ExecContext, o: ExecutorOptions): Promise<ExecRes
       const sg = lsegs[i]!, segSig = byCuts || split ? `:${sg.s.toFixed(2)}+${sg.d.toFixed(2)}` : '';
       const part = path.join(pdir, `refeito-${nn}.mp4`), sig = part + '.origem';
       /* janelas 2+ (v1.5) dependem do visual da 1ª: assinatura própria (a 1ª continua reaproveitável) */
-      const wantSig = (i > 0 && !aligned ? `${baseSig}:visual` : baseSig) + tSig + segSig;
+      const wantSig = (i > 0 && !aligned ? `${baseSig}:visual` : baseSig) + tSig + segSig + (cropMode ? ':recorte' : '');
       /* trecho COPIADO do original só é reaproveitado se o revisor ainda diz que o personagem não aparece (sem a decisão
          guardada, volta a perguntar — roupão listrado: a cópia feita com o revisor cego foi reaproveitada) */
       const copyKey = `${sg.s.toFixed(2)}+${sg.d.toFixed(2)}|${sw.target}`;
@@ -5753,15 +5786,32 @@ async function h3SwapRefine(c: ExecContext, o: ExecutorOptions): Promise<ExecRes
       await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-ss', sg.s.toFixed(3), '-i', src, '-t', sg.d.toFixed(3), '-vf', 'fps=24,format=yuv420p', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18', '-c:a', 'aac', '-b:a', '160k', seg], c.signal);
       if (firstSwapped >= 0 && !aligned && !fs.existsSync(lookFrame)) await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-ss', (lsegs[firstSwapped]!.d / 2).toFixed(3), '-i', parts[firstSwapped]!, '-frames:v', '1', lookFrame], c.signal).catch(() => undefined);
       const look = firstSwapped >= 0 && !aligned && fs.existsSync(lookFrame);
-      const settings: Record<string, unknown> = { prompt: aligned ? h3SwapPrompt(subject) : h3SwapPromptV15(sw.target, subject, look, sw.keep), video_guide: seg, image_refs: look ? [sw.r.f, lookFrame] : [sw.r.f], video_prompt_type: aligned ? 'IVU2' : 'IVU',
+      /* TROCA POR RECORTE (2ª passada em diante): o H3 troca o personagem mais central, seja qual for o texto — gatos na
+         cozinha (27/12): na 2ª passada trocou de novo o gato da pia e só vestiu o rajado. O H3 vê só a região do alvo
+         (caixa do revisor, união de 3 quadros) e o resultado é colado sobre a passada anterior com borda suavizada */
+      const box = cropMode ? await swapCropBox(c, seg, sw.target, sw.keep, pdir, `${sg.s.toFixed(2)}+${sg.d.toFixed(2)}`) : undefined;
+      const guide = box ? path.join(pdir, `recorte-${nn}.mp4`) : seg;
+      if (box) {
+        await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-i', seg, '-vf', `crop=${box.w}:${box.h}:${box.x}:${box.y},format=yuv420p`, '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '16', '-an', guide], c.signal);
+        c.log(`${tag}janela ${i + 1}/${n}: troca por recorte — região ${box.w}x${box.h} em (${box.x},${box.y}) de ${box.W}x${box.H}`);
+      }
+      const gsize = box ? fitArea(box.w, box.h, Number(prm['megapixels'] ?? 0.45) || 0.45, 32) : size;
+      const settings: Record<string, unknown> = { prompt: aligned ? h3SwapPrompt(subject) : h3SwapPromptV15(sw.target, subject, look, box ? '' : sw.keep), video_guide: guide, image_refs: look ? [sw.r.f, lookFrame] : [sw.r.f], video_prompt_type: aligned ? 'IVU2' : 'IVU',
         activated_loras: [lora, accel], loras_multipliers: '1.0 1.0', num_inference_steps: 8, guidance_scale: 1, flow_shift: 12, sample_solver: 'euler',
-        video_length: `${Math.max(1, Math.round(sg.d))}s`, resolution: `${size.width}x${size.height}`, seed: parseInt(crypto.createHash('md5').update(c.project.id).digest('hex').slice(0, 8), 16) % 2147483647 };
+        video_length: `${Math.max(1, Math.round(sg.d))}s`, resolution: `${gsize.width}x${gsize.height}`, seed: parseInt(crypto.createHash('md5').update(c.project.id).digest('hex').slice(0, 8), 16) % 2147483647 };
       c.log(`${tag}janela ${i + 1}/${n} (${sg.s.toFixed(1)}–${(sg.s + sg.d).toFixed(1)} s): H3 Ref2VA + troca de personagem no Wan2GP…`);
       const res = await client.generate(model, settings, c.signal, c.log);
       if (res.unknownKeys.length && i === 0) c.log(`Wan2GP: chaves desconhecidas para ${model}: ${res.unknownKeys.join(', ')}`);
       const pick = res.files.find((f) => /\.(mp4|mov|webm|mkv)$/i.test(f) && fs.existsSync(f));
       if (!pick) throw new Error(`o H3 (troca de personagem) não gerou a janela ${i + 1}: ${res.files.join(', ')}`);
-      await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-i', pick, '-t', sg.d.toFixed(3), '-an', '-vf', `scale=${W}:${H}:force_original_aspect_ratio=decrease,pad=${W}:${H}:(ow-iw)/2:(oh-ih)/2,fps=24,setsar=1,format=yuv420p`, '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18', part], c.signal);
+      if (box) {
+        /* cola o recorte trocado sobre a janela da passada anterior; borda suavizada só nos lados que não tocam a moldura */
+        const F = Math.max(8, Math.round(Math.min(box.w, box.h) * 0.08));
+        const dl = box.x > 0 ? 'X' : '99999', dr = box.x + box.w < box.W ? '(W-1-X)' : '99999', dt = box.y > 0 ? 'Y' : '99999', db = box.y + box.h < box.H ? '(H-1-Y)' : '99999';
+        await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-i', seg, '-i', pick, '-filter_complex',
+          `[1:v]scale=${box.w}:${box.h},fps=24,setsar=1,format=rgba,geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a='255*clip(min(min(${dl},${dr}),min(${dt},${db}))/${F},0,1)'[fg];[0:v]fps=24,setsar=1[bg];[bg][fg]overlay=${box.x}:${box.y}:eof_action=pass,scale=${W}:${H}:force_original_aspect_ratio=decrease,pad=${W}:${H}:(ow-iw)/2:(oh-ih)/2,format=yuv420p[v]`,
+          '-map', '[v]', '-t', sg.d.toFixed(3), '-an', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18', part], c.signal);
+      } else await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-i', pick, '-t', sg.d.toFixed(3), '-an', '-vf', `scale=${W}:${H}:force_original_aspect_ratio=decrease,pad=${W}:${H}:(ow-iw)/2:(oh-ih)/2,fps=24,setsar=1,format=yuv420p`, '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18', part], c.signal);
       fs.writeFileSync(sig, wantSig);
       parts.push(part);
       if (firstSwapped < 0) firstSwapped = parts.length - 1;
@@ -5775,7 +5825,7 @@ async function h3SwapRefine(c: ExecContext, o: ExecutorOptions): Promise<ExecRes
   let joined = base;
   for (let p = 0; p < P; p++) {
     if (P > 1) c.log(`passada ${p + 1}/${P}: ${path.basename(swaps[p]!.r.f)} no lugar de ${swaps[p]!.target}`);
-    joined = await runPass(joined, swaps[p]!, p === 0 ? dir : path.join(dir, `passada-${p + 1}`), P > 1 ? `passada ${p + 1}/${P} · ` : '');
+    joined = await runPass(joined, swaps[p]!, p === 0 ? dir : path.join(dir, `passada-${p + 1}`), P > 1 ? `passada ${p + 1}/${P} · ` : '', p > 0 && !aligned && prm['cropSwap'] !== false);
   }
   const final = primaryFile('edit', c);
   ensureDir(final);
