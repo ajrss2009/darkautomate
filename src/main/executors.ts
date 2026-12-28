@@ -3598,7 +3598,10 @@ export function castRoles(script: string): Map<string, string> {
 }
 
 async function storyboardKeyframe(c: ExecContext, o: ExecutorOptions, orig: string, refs: { pictures: Array<{ role: string; name: string }>; files: string[]; identities: Array<{ name: string; look: string }> }, sub = ''): Promise<string | undefined> {
-  const cast0 = refs.pictures.map((p, i) => ({ p, f: refs.files[i] })).filter((x) => x.p.role === 'character' && x.f && fs.existsSync(x.f)).slice(0, 3);
+  /* um retrato por NOME: folha + retrato da HELENA ocupavam 2 das 3 vagas, a troca punha a Helena em DUAS pessoas e a Vanessa
+     ficava de fora (Knockout ep2 s26, 28/12) */
+  const seen0 = new Set<string>();
+  const cast0 = refs.pictures.map((p, i) => ({ p, f: refs.files[i] })).filter((x) => x.p.role === 'character' && x.f && fs.existsSync(x.f) && !seen0.has(x.p.name.trim().toUpperCase()) && !!seen0.add(x.p.name.trim().toUpperCase())).slice(0, 3);
   /* CRIATURA do elenco fora desta cena: o original mostra a fera ao fundo (jaula) e ela ficava como no original — o
      lobisomem seguia na s003 da moeda. Só criaturas: um humano extra seria trocado por qualquer figurante */
   const upper = (n: string) => n.trim().toUpperCase();
@@ -3640,6 +3643,8 @@ async function storyboardKeyframe(c: ExecContext, o: ExecutorOptions, orig: stri
   const boxes = parseCastBoxes(ans, cast.length);
   const textBoxes = parseTextBoxes(ans);
   const outfits = parseCastOutfits(ans, cast.length);
+  /* a MESMA pessoa do original para dois do elenco (caixas quase iguais) → só o 1º troca; o 2º viraria um clone */
+  for (const i of sameTargetDrops(boxes)) { c.log(`storyboard do original: ${cast[i]!.p.name} apontado para a mesma pessoa que outro do elenco (${map?.[i]}) — fica sem troca`); if (map) map[i] = undefined; }
   /* revisor SEM COTA ("You've hit your 5-hour limit"): a etapa falha — antes seguia com o guia desfocado e as 59 cenas do
      Knockout sairam sem troca de personagem (27/12) */
   if (/hit your .{0,20}limit|usage limit|rate.?limit|quota exceeded|limite de uso/i.test(ans)) throw new Error(`o revisor está sem cota (${ans.replace(/\s+/g, ' ').slice(0, 120)}) — tente depois que o limite liberar`);
@@ -3820,6 +3825,13 @@ async function storyboardKeyframe(c: ExecContext, o: ExecutorOptions, orig: stri
   }
   if (sp['storyboardTextCheck'] !== false) cur = await storyboardTextCheck(c, o, cur, dir);
   fs.copyFileSync(cur, out); fs.writeFileSync(meta, sig + h3sig);
+  return out;
+}
+/** Índices cuja caixa repete (IoU >= 0,6) a de um índice anterior: o revisor pôs dois do elenco na mesma pessoa. Função pura. */
+export function sameTargetDrops(boxes: Array<number[] | undefined | null>): number[] {
+  const iou = (a: number[], b: number[]) => { const w = Math.max(0, Math.min(a[2]!, b[2]!) - Math.max(a[0]!, b[0]!)), h = Math.max(0, Math.min(a[3]!, b[3]!) - Math.max(a[1]!, b[1]!)); const u = (a[2]! - a[0]!) * (a[3]! - a[1]!) + (b[2]! - b[0]!) * (b[3]! - b[1]!) - w * h; return u > 0 ? (w * h) / u : 0; };
+  const out: number[] = [];
+  boxes.forEach((b, i) => { if (b && b.length >= 4 && boxes.slice(0, i).some((a, j) => a && a.length >= 4 && !out.includes(j) && iou(a, b) >= 0.6)) out.push(i); });
   return out;
 }
 /** Nomes do elenco citados num texto livre do revisor (palavra inteira, sem caixa). Função pura. */
