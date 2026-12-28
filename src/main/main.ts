@@ -1637,8 +1637,12 @@ async function createNextPart(prevId: string): Promise<{ project?: Project; canc
  */
 function applyNextPart(prev: Project, p: Project, fromForm: boolean): number {
   const src = prev as unknown as Record<string, unknown>, dst = p as unknown as Record<string, unknown>;
+  /* a parte nova escolheu OUTRA skill (ep2 do Knockout no Remix de microdrama, ep1 no Remix de vídeo): fica a rota e a skill dela;
+     do anterior vêm o elenco, o estilo e o resto (antes a rota do ep1 sobrescrevia a do microdrama, 27/12) */
+  const ownSkill = !!p.skillId && !!prev.skillId && p.skillId !== prev.skillId;
+  const SKILL_KEYS = new Set(['route', 'routeId', 'typeId', 'skill', 'skillMix', 'skillMixSkills', 'params', 'agents', 'nameCards', 'dramaSfx', 'faceSheets']);
   for (const k of NEXT_PART_KEEP) {
-    if (src[k] === undefined || (fromForm && k === 'characters')) continue;
+    if (src[k] === undefined || (fromForm && k === 'characters') || (ownSkill && SKILL_KEYS.has(k))) continue;
     dst[k] = JSON.parse(JSON.stringify(src[k]));
   }
   const chosen = fromForm ? new Set((p.characters ?? []).map((c) => c.name.trim().toLowerCase())) : undefined;
