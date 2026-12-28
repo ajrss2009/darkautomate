@@ -3235,17 +3235,18 @@ async function originalOpeningFrame(c: ExecContext, end = false): Promise<string
 /** NOVO ÂNGULO (Qwen Image 2.1 + LoRA QMA camera angles, gribbliest): renderiza o quadro de novo com a câmera levemente
  *  deslocada — a cena inteira é redesenhada, então borrões da legenda apagada e marcas somem (Knockout ep2, 27/12).
  *  Sobrescreve o arquivo; marca <arquivo>.angulo para não refazer. Sem a LoRA no disco ou com falha: mantém o quadro. */
-async function qwenAngleRefresh(c: ExecContext, o: ExecutorOptions, file: string, prompt: string, strength: number, extraRefs: string[] = []): Promise<boolean> {
+async function qwenAngleRefresh(c: ExecContext, o: ExecutorOptions, file: string, prompt: string, strength: number, extraRefs: string[] = [], fast = false): Promise<boolean> {
   const root = c.settings.wan2gp?.root; if (!root) return false;
+  /* fast: Qwen 2.1 Turbo pelo texto, sem a LoRA QMA (a QMA posava o elenco em fila e levava ~5 min por quadro) */
   const lora = path.join(root, 'loras', 'qwen21', 'qwen-image-2.1-qma-camera-angles.safetensors');
-  if (!fs.existsSync(lora)) { c.log('novo ângulo: LoRA QMA não encontrada em loras/qwen21 — quadro mantido'); return false; }
+  if (!fast && !fs.existsSync(lora)) { c.log('novo ângulo: LoRA QMA não encontrada em loras/qwen21 — quadro mantido'); return false; }
   try {
     const dims = await ff.run(c.settings.ffprobe, ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', file], c.signal).then((r) => r.stdout.trim().split(',').map(Number));
     const sz = fitArea(dims[0] || 720, dims[1] || 1280, 1, 16);
     const wan = Wan2gpClient.get(c.settings.wan2gp!, path.join(o.toolsDir ?? path.resolve(__dirname, '../../tools'), 'wan2gp_bridge.py'));
-    const r = await wan.generate('qwen_image_21_7B', {
+    const r = await wan.generate(fast ? 'qwen_image_21_turbo_7B' : 'qwen_image_21_7B', {
       prompt, image_refs: [file, ...extraRefs], video_prompt_type: 'KI', image_mode: 1, resolution: `${sz.width}x${sz.height}`,
-      activated_loras: [lora], loras_multipliers: String(strength), num_inference_steps: 30, guidance_scale: 3, seed: 1, batch_size: 1,
+      ...(fast ? { num_inference_steps: 8, guidance_scale: 1 } : { activated_loras: [lora], loras_multipliers: String(strength), num_inference_steps: 30, guidance_scale: 3 }), seed: 1, batch_size: 1,
     }, c.signal, c.log);
     const out = r.files.find((x) => /\.(png|jpe?g|webp)$/i.test(x) && fs.existsSync(x));
     if (!out) return false;
@@ -3361,6 +3362,20 @@ async function remixStoryboardFrames(c: ExecContext, o: ExecutorOptions): Promis
     }
     if (!kf) kf = await cleanTextFrame(c, orig, path.join(dir, end ? 'last-limpo.png' : 'first-limpo.png'));
     fs.copyFileSync(kf, auto);
+    /* OUTRO ÂNGULO (Remix de microdrama): o Qwen 2.1 Turbo redesenha o quadro com a câmera um pouco deslocada — o MESMO ângulo no
+       início e no fim da cena (senão o clipe pula) — com o close do rosto de quem está na cena; tira a cara de cópia do original */
+    if ((c.step.params as Record<string, unknown> | undefined)?.['newAngle']) {
+      const ANG = ['the camera is a little lower and slightly to the left', 'the camera is slightly higher and a little to the right', 'the camera moves a bit closer, seen slightly more from the side', 'the camera is a little further back and slightly to the right', 'the camera is slightly lower and a bit to the right'];
+      const ang = ANG[(Number(String(sc.id).replace(/\D/g, '')) || 0) % ANG.length]!;
+      let txt = `${sc.visualIntent ?? ''} ${JSON.stringify(sc.shots ?? '')} ${sc.speaker ?? ''}`.toLowerCase();
+      const faces: Array<{ name: string; look: string; face: string }> = [];
+      for (const pc of [...(c.project.characters ?? [])].filter((x) => (x.entity ?? 'character') === 'character').sort((a, b) => b.name.length - a.name.length)) {
+        const k = pc.name.toLowerCase(); if (!k || !txt.includes(k)) continue; txt = txt.split(k).join(' ');
+        const fc = faceFile(c.projectDir, pc.name); if (fs.existsSync(fc) && faces.length < 4) faces.push({ name: pc.name, look: pc.look, face: fc });
+      }
+      const pr = `Same moment of the same scene seen from a slightly different camera angle: ${ang}. The same people in the same places doing the same thing, the same room, objects, lighting and colors; natural film still, no text.${faces.map((w, i) => ` ${w.name} has exactly the face and hair of image ${i + 2} and looks like: ${w.look}.`).join('')}`;
+      if (await qwenAngleRefresh(c, o, auto, pr, 0, faces.map((w) => w.face), true)) c.log(`storyboard: ${label} em outro ângulo (${ang})`);
+    }
     sc[key] = rel(auto);
     files.push(auto);
     c.log(`storyboard: ${label} pronto (${rel(auto)})`);
