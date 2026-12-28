@@ -3756,6 +3756,12 @@ async function storyboardKeyframe(c: ExecContext, o: ExecutorOptions, orig: stri
   /* CONFERÊNCIA FINAL DO TEXTO: a legenda do original passava sem ser achada (Knockout ep2 s02 'Surprise me', s04) e o delogo de
      caixa grande deixava listras de código de barras (s16) — o revisor olha o quadro PRONTO; sobrou letra ou mancha → o Qwen
      limpa o quadro inteiro (pessoas, câmera e luz iguais) e confere de novo uma vez (27/12) */
+  /* QUEM VESTE O QUÊ: a troca do elenco pôs a loira (Vanessa) no terno vinho da Helena (Knockout ep2 microdrama s21/s26, 28/12) e o
+     vídeo herdou o erro — o revisor confere cada pessoa do quadro com o retrato e o figurino dela; trocado → o Qwen corrige e confere de novo */
+  if (sp['storyboardCastCheck'] !== false) {
+    const cast = refs.pictures.map((p, i) => ({ p, f: refs.files[i] })).filter((x) => x.p.role === 'character' && x.f && fs.existsSync(x.f)).slice(0, 4);
+    if (cast.length) cur = await storyboardCastCheck(c, o, cur, dir, cast.map((x) => ({ name: x.p.name, file: x.f!, look: c.project.characters?.find((pc) => pc.name.toLowerCase() === String(x.p.name).toLowerCase())?.look ?? '' })));
+  }
   if (sp['storyboardTextCheck'] !== false) cur = await storyboardTextCheck(c, o, cur, dir);
   fs.copyFileSync(cur, out); fs.writeFileSync(meta, sig + h3sig);
   return out;
@@ -3779,6 +3785,31 @@ export async function storyboardTextCheck(c: ExecContext, o: ExecutorOptions, cu
   if (!ed || !fs.existsSync(ed)) return cur;
   const still = await ask(ed);
   c.log(still ? 'storyboard: o texto continuou depois da limpeza — fica a versão limpa mesmo assim' : 'storyboard: texto/mancha removido pelo Qwen no quadro inteiro');
+  return ed;
+}
+/** Confere no quadro pronto se cada personagem está com o próprio rosto, cabelo e figurino (sem troca entre eles, sem gente
+ *  duplicada, escala certa); se não, pede ao Qwen a correção que o revisor descreveu, com os retratos, e confere de novo uma vez. */
+export async function storyboardCastCheck(c: ExecContext, o: ExecutorOptions, cur: string, dir: string, cast: Array<{ name: string; file: string; look: string }>): Promise<string> {
+  const list = cast.map((x, i) => `image ${i + 2} = ${x.name}: ${x.look.slice(0, 260)}`).join('\n');
+  const ask = async (img: string): Promise<{ ok?: boolean; fix: string }> => {
+    const local = path.join(dir, 'confere-elenco' + path.extname(img)); fs.copyFileSync(img, local);
+    const ans = await askProjectHarnessJson(c, `Image 1 is a film still. The other images are the cast portraits:\n${list}\nCheck image 1: does every visible person match ONE cast member with that member's own face, hair color and outfit? Fail if two people swapped outfits or hair (e.g. the blonde wears the brunette's suit), a cast member appears twice, or a person is wildly out of scale (giant or miniature). Ignore camera angle and pose. Answer ONLY JSON: {"ok":true|false,"why":"short","fix":"one English edit instruction that fixes it, naming people by hair and position, e.g. 'the blonde woman on the left must wear the long dark green coat instead of the burgundy suit'"}`, [local, ...cast.map((x) => x.file)], dir).catch(() => '');
+    const m = /"ok"\s*:\s*(true|false)/i.exec(ans);
+    const why = (/"why"\s*:\s*"([^"]*)/.exec(ans)?.[1] ?? '').slice(0, 120), fix = /"fix"\s*:\s*"([^"]*)/.exec(ans)?.[1] ?? '';
+    if (m) c.log(`storyboard: conferência do elenco — ${m[1] === 'true' ? 'cada um com o próprio rosto e figurino' : `problema (${why})`}`);
+    return { ok: m ? m[1] === 'true' : undefined, fix };
+  };
+  const r = await ask(cur);
+  if (r.ok !== false || !r.fix) return cur;
+  const refsN = cast.map((x, i) => `<Picture ${i + 2}> is ${x.name}`).join('; ');
+  const prompt = `Edit <Picture 1>: ${r.fix}. ${refsN}; each person keeps their own face, hair and outfit exactly as in their picture. Keep everything else exactly the same: the place, camera angle, framing, poses, objects, lighting, colors and grain. No text.`;
+  const dest = path.join(dir, 'kf-elenco-qwen.png');
+  let ed: string | undefined;
+  try { ed = frameImageModel(c) === 'qwen21' ? await wan2gpH3ImageEdit(c, o, cur, prompt, dest, cast.map((x) => x.file), 4243) : await comfyQwenEdit(c, o, cur, prompt.replace(/<Picture (\d+)>/g, '<image$1>'), dest, cast.map((x) => x.file)); }
+  catch (e) { if (c.signal.aborted) throw e; c.log(`storyboard: correção do elenco pelo Qwen falhou (${(e as Error).message.slice(0, 140)}) — fica o quadro como está`); return cur; }
+  if (!ed || !fs.existsSync(ed)) return cur;
+  const again = await ask(ed);
+  c.log(again.ok === false ? 'storyboard: o elenco continuou trocado depois da correção — fica a versão corrigida mesmo assim' : 'storyboard: elenco corrigido pelo Qwen');
   return ed;
 }
 /** Pedido de vídeo que parte de um 1º quadro: tira do texto as peças de roupa do figurino ("in an oatmeal cable-knit sweater") e troca a
