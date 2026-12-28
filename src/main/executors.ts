@@ -3797,26 +3797,35 @@ async function storyboardKeyframe(c: ExecContext, o: ExecutorOptions, orig: stri
   /* QUEM VESTE O QUÊ: a troca do elenco pôs a loira (Vanessa) no terno vinho da Helena (Knockout ep2 microdrama s21/s26, 28/12) e o
      vídeo herdou o erro — o revisor confere cada pessoa do quadro com o retrato e o figurino dela; trocado → o Qwen corrige e confere de novo */
   if (sp['storyboardCastCheck'] !== false) {
-    const ccast = refs.pictures.map((p, i) => ({ p, f: refs.files[i] })).filter((x) => x.p.role === 'character' && x.f && fs.existsSync(x.f)).slice(0, 4);
+    /* um retrato por NOME: folha + retrato do mesmo personagem repetiam o nome, o corte em 4 deixava a Vanessa fora da lista ("loira fora do
+       elenco", ep2 s30) e a 2ª correção da mesma pessoa gravava por cima do próprio quadro de entrada (28/12) */
+    const seen = new Set<string>();
+    const ccast = refs.pictures.map((p, i) => ({ p, f: refs.files[i] })).filter((x) => x.p.role === 'character' && x.f && fs.existsSync(x.f) && !seen.has(upper(x.p.name)) && !!seen.add(upper(x.p.name))).slice(0, 5);
+    let fixN = 0;
     /* correção POR PESSOA: o recorte de quem está errado é refeito com a roupa do look escrita no pedido; só a caixa dela volta */
     const fixOne = async (frame: string, name: string, fix: string): Promise<string | undefined> => {
       const i = cast.findIndex((x) => upper(x.p.name) === upper(name)); const bx = i >= 0 ? boxes[i] : undefined;
       if (!bx || !realisticKf) return undefined;
       const d = await ff.run(c.settings.ffprobe, ['-v', 'error', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', frame], c.signal).then((x) => x.stdout.trim().split(',').map(Number));
       const W = d[0] || 1280, H = d[1] || 720, r = cropRect(bx, W, H, 0.35);
-      const crop = path.join(dir, `fix-${i + 1}-recorte.png`);
+      const k = ++fixN, crop = path.join(dir, `fix-${i + 1}-${k}-recorte.png`);
       await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-i', frame, '-vf', `crop=${r.w}:${r.h}:${r.x}:${r.y}`, crop], c.signal);
       const g = lookGarments(look(name));
       const pr = `Edit <Picture 1>, a frame of a live-action film: ${fix}. ${map?.[i] ?? 'That person'} is exactly the person from <Picture 2> (${name}): the same face, hair and ${g ? `clothes: ${g}` : 'clothes of <Picture 2>'}. Keep EXACTLY the same framing, body pose, gaze, lighting and background; no new people, nobody appears twice. Photorealistic film still.`;
-      const raw = await comfyH3ImageEdit(c, o, crop, pr, path.join(dir, `fix-${i + 1}-troca.png`), [cast[i]!.f!], ((projectSeed(c.project, c.settings) || 4243) + 3 * 7919) % 2147483647);
+      const raw = await comfyH3ImageEdit(c, o, crop, pr, path.join(dir, `fix-${i + 1}-${k}-troca.png`), [cast[i]!.f!], ((projectSeed(c.project, c.settings) || 4243) + 3 * 7919) % 2147483647);
       if (!raw) return undefined;
-      return pasteTight(c, frame, raw, r, bx, W, H, path.join(dir, `fix-${i + 1}.png`));
+      return pasteTight(c, frame, raw, r, bx, W, H, path.join(dir, `fix-${i + 1}-${k}.png`));
     };
     if (ccast.length) cur = await storyboardCastCheck(c, o, cur, dir, ccast.map((x) => ({ name: x.p.name, file: x.f!, look: c.project.characters?.find((pc) => pc.name.toLowerCase() === String(x.p.name).toLowerCase())?.look ?? '' })), fixOne);
   }
   if (sp['storyboardTextCheck'] !== false) cur = await storyboardTextCheck(c, o, cur, dir);
   fs.copyFileSync(cur, out); fs.writeFileSync(meta, sig + h3sig);
   return out;
+}
+/** Nomes do elenco citados num texto livre do revisor (palavra inteira, sem caixa). Função pura. */
+export function castNamedIn(text: string, names: string[]): string[] {
+  const t = text.toUpperCase();
+  return [...new Set(names.map((n) => n.trim().toUpperCase()).filter((n) => n && new RegExp(`(^|[^A-ZÀ-Ü])${n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}([^A-ZÀ-Ü]|$)`).test(t)))];
 }
 /** O quadro pronto ainda tem letra, legenda, marca d'água ou remendo listrado? Sim → edição de limpeza pelo Qwen (Wan2GP, ou ComfyUI)
  *  e nova conferência. Devolve o quadro a usar (o mesmo se estiver limpo ou se a limpeza falhar). */
@@ -3844,24 +3853,26 @@ export async function storyboardTextCheck(c: ExecContext, o: ExecutorOptions, cu
 export async function storyboardCastCheck(c: ExecContext, o: ExecutorOptions, cur: string, dir: string, cast: Array<{ name: string; file: string; look: string }>,
   fixOne?: (frame: string, name: string, fix: string) => Promise<string | undefined>): Promise<string> {
   const list = cast.map((x, i) => `image ${i + 2} = ${x.name}: ${x.look.slice(0, 260)}`).join('\n');
-  const ask = async (img: string): Promise<{ ok?: boolean; fix: string; wrong: string[] }> => {
+  const ask = async (img: string): Promise<{ ok?: boolean; fix: string; why: string; wrong: string[] }> => {
     const local = path.join(dir, 'confere-elenco' + path.extname(img)); fs.copyFileSync(img, local);
     const ans = await askProjectHarnessJson(c, `Image 1 is a film still. The other images are the cast portraits:\n${list}\nCheck image 1: does every visible person match ONE cast member with that member's own face, hair color and outfit? Fail if two people swapped outfits or hair (e.g. the blonde wears the brunette's suit), a cast member appears twice, or a person is wildly out of scale (giant or miniature). Ignore camera angle and pose. Answer ONLY JSON: {"ok":true|false,"why":"short","fix":"one English edit instruction that fixes it, naming people by hair and position, e.g. 'the blonde woman on the left must wear the long dark green coat instead of the burgundy suit'","wrong":["cast names that are wrong"]}`, [local, ...cast.map((x) => x.file)], dir).catch(() => '');
     const m = /"ok"\s*:\s*(true|false)/i.exec(ans);
     const why = (/"why"\s*:\s*"([^"]*)/.exec(ans)?.[1] ?? '').slice(0, 120), fix = /"fix"\s*:\s*"([^"]*)/.exec(ans)?.[1] ?? '';
     if (m) c.log(`storyboard: conferência do elenco — ${m[1] === 'true' ? 'cada um com o próprio rosto e figurino' : `problema (${why})`}`);
     const wrong = [...(/"wrong"\s*:\s*\[([^\]]*)\]/.exec(ans)?.[1] ?? '').matchAll(/"([^"]+)"/g)].map((x) => x[1]!.trim().toUpperCase());
-    return { ok: m ? m[1] === 'true' : undefined, fix, wrong };
+    return { ok: m ? m[1] === 'true' : undefined, fix, why: /"why"\s*:\s*"([^"]*)/.exec(ans)?.[1] ?? '', wrong };
   };
   const r = await ask(cur);
   if (r.ok !== false || !r.fix) return cur;
   /* POR PESSOA: refaz só quem está errado, no recorte dela, com a roupa escrita no pedido — a correção do quadro inteiro com os 4
      retratos duplicava gente (ep2 s26/s30, 28/12). Não passou na nova conferência → fica o quadro de antes (nunca um pior) */
   if (fixOne) {
-    const who = cast.filter((x) => r.wrong.includes(x.name.trim().toUpperCase()));
+    /* "wrong" vazio, mas o motivo cita o nome ("Lucas on the bottom left wears a dark grey shirt…") → quem é citado é refeito */
+    const named = r.wrong.length ? r.wrong : castNamedIn(`${r.why} ${r.fix}`, cast.map((x) => x.name));
+    const who = cast.filter((x, i) => named.includes(x.name.trim().toUpperCase()) && cast.findIndex((y) => y.name.trim().toUpperCase() === x.name.trim().toUpperCase()) === i);
     if (!who.length) { c.log('storyboard: conferência do elenco — o revisor não disse quem está errado; fica o quadro como está'); return cur; }
     let fixed = cur;
-    for (const x of who) { const g = await fixOne(fixed, x.name, r.fix).catch((e) => { if (c.signal.aborted) throw e; c.log(`storyboard: refazer ${x.name} falhou (${(e as Error).message.slice(0, 120)})`); return undefined; }); if (g) fixed = g; }
+    for (const x of who) { const g = await fixOne(fixed, x.name, r.fix).catch((e) => { if (c.signal.aborted) throw e; c.log(`storyboard: refazer ${x.name} falhou (${(e as Error).message.slice(-200)})`); return undefined; }); if (g) fixed = g; }
     if (fixed === cur) return cur;
     const again = await ask(fixed);
     if (again.ok === false) { c.log(`storyboard: ${who.map((x) => x.name).join(', ')} refeito(s) e ainda errado(s) — fica o quadro de antes`); return cur; }
