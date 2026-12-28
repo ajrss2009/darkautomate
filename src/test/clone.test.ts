@@ -628,5 +628,10 @@ main().catch((e) => { console.error(e); process.exit(1); });
     assert.ok(ex.hasJokeSection('# Análise\n\n## Piada / mecanismo da história\n- x')); assert.ok(!ex.hasJokeSection('# Análise\n## J01 · 0–15 s'));
     const ra = require('../main/remix-analysis') as typeof import('../main/remix-analysis');
     assert.ok(/Piada \/ mecanismo/.test(ra.analysisPrompt('M', 'reference/analysis.md')));
+    const rmc = { step: { params: {} }, scene: { id: 's1', shots: [] }, project: { id: 'p', scenes: [], characters: [] }, projectDir: 'Z:/nao-existe', settings: {} } as never;
+    assert.deepEqual(ex.h3RefMods(rmc, 'wan_text2video', {}), []);
+    assert.deepEqual(ex.h3RefMods({ ...(rmc as object), step: { params: { refMods: 'off' } } } as never, 'minimax_h3_ref2va_pruned_ultraframe', {}), []);
+    assert.deepEqual(ex.h3RefMods(rmc, 'minimax_h3_ref2va_pruned_ultraframe', { refMods: false }), []);
+    console.log('RefMods: só no H3, desligável: OK');
   }
 }

@@ -4,7 +4,7 @@ import * as path from 'node:path';
 import type { Wan2gpConfig } from '../shared/types';
 
 const TAG = '@@FORGE@@ ';
-type Msg = { id: number | null; ok?: boolean; ready?: boolean; error?: string; errors?: string[]; files?: string[]; unknownKeys?: string[]; models?: unknown; defaults?: unknown; cancelled?: boolean };
+type Msg = { id: number | null; ok?: boolean; ready?: boolean; error?: string; errors?: string[]; files?: string[]; unknownKeys?: string[]; notes?: string[]; models?: unknown; defaults?: unknown; cancelled?: boolean };
 
 export interface GenerateResult { files: string[]; unknownKeys: string[] }
 export interface Wan2gpAvailable { model_type: string; name: string; status: 'available' | 'partial'; main_output: string[]; inputs: string[]; family: string }
@@ -165,6 +165,7 @@ export class Wan2gpClient {
       await this.restart();
       r = await this.request({ op: 'generate', model_type: modelType, settings: wan2gpSafeSettings(settings) }, signal, log);
     }
+    for (const n of r.notes ?? []) log(`Wan2GP: ${n}`);
     if (r.cancelled || signal.aborted) throw new Error('cancelado');
     if (!r.ok || !r.files?.length) throw new Error(`Wan2GP: ${(r.errors?.length ? r.errors : [r.error ?? 'sem arquivos gerados']).join('; ')}`);
     return { files: r.files, unknownKeys: r.unknownKeys ?? [] };

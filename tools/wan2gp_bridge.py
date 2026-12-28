@@ -16,6 +16,65 @@ TAG = "@@FORGE@@ "
 def reply(obj):
     sys.stdout.write(TAG + json.dumps(obj, default=str, ensure_ascii=False) + "\n"); sys.stdout.flush()
 
+# RefMods (plugin Refmods Studio do Wan2GP): identidade dos personagens injetada no MiniMax H3. Carregado na partida, se instalado.
+REFMODS = {"patches": None, "api": None, "error": None}
+def load_refmods(root):
+    pdir = root / "plugins" / "refmods-studio"
+    if not (pdir / "__init__.py").exists():
+        REFMODS["error"] = "plugin refmods-studio não instalado"; return
+    try:
+        import importlib, importlib.util
+        spec = importlib.util.spec_from_file_location("refmods_studio", pdir / "__init__.py", submodule_search_locations=[str(pdir)])
+        pkg = importlib.util.module_from_spec(spec); sys.modules["refmods_studio"] = pkg; spec.loader.exec_module(pkg)
+        patches = importlib.import_module("refmods_studio.refmods.patches")
+        api = importlib.import_module("refmods_studio.refmods.studio_api")
+        patches.install_patches()
+        import wgp
+        wgp.refresh_model_defs()
+        # sem isto o custom_settings do pedido é descartado fora da interface
+        patches.install_collect_custom_settings_patch(wgp.collect_custom_settings_from_inputs, lambda n, v: setattr(wgp, n, v))
+        REFMODS["patches"], REFMODS["api"] = patches, api
+    except Exception as e:
+        REFMODS["error"] = f"{type(e).__name__}: {e}"
+
+def run_job(job, cancel):
+    while True:
+        if cancel.is_set():
+            try: job.cancel()
+            except Exception: pass
+            cancel.clear()
+        try: return job.result(timeout=0.5)
+        except TimeoutError: continue
+        except Exception as e:
+            if type(e).__name__ in ("TimeoutError", "Timeout"): continue
+            raise
+
+def refmods_state(session, mt, defaults, wanted, cancel, notes):
+    """wanted: [{"name", "images": [...]}] -> valor de custom_settings[h3_refmod_state]; extrai (modo encode) o que faltar."""
+    patches, api = REFMODS["patches"], REFMODS["api"]
+    if not patches:
+        notes.append(f"RefMods indisponível ({REFMODS['error']})"); return None
+    have = {str(m.get("id") or m.get("name") or "").split(":")[-1] for m in api.list_mods()}
+    picks = []
+    for w in wanted:
+        name = str(w.get("name") or ""); imgs = [p for p in (w.get("images") or []) if p and os.path.exists(p)]
+        if not name or not imgs: continue
+        if name not in have:
+            spec = {"name": name, "mode": "encode", "concept_type": "identity", "image_paths": imgs, "video_paths": [], "audio_path": None,
+                    "remove_background_images_ref": 0, "ref_resolution": 1024, "enc_resolution": 1024, "pool_h": 16, "pool_w": 16,
+                    "latent_frames": 90, "identity": 500, "multiplier": 1, "max_tokens": 65536, "description": w.get("label") or name, "save": True,
+                    "use_clip_audio": False, "video_trims": {}, "video_as_pictures": False, "pictures_per_second": 1.0, "merge": False,
+                    "audio_seconds": 4.0, "order": [["img", p] for p in imgs], "clean_audio": False}
+            t0 = time.time()
+            ex = {**defaults, "model_type": mt, "video_length": 107, "custom_settings": {patches.SETTING_GENERATE: json.dumps({patches.EXTRACT_WRAPPER_KEY: spec})}}
+            run_job(session.submit_task(ex), cancel)
+            have = {str(m.get("id") or m.get("name") or "").split(":")[-1] for m in api.list_mods()}
+            if name not in have:
+                notes.append(f"RefMod {name}: extração não salvou o mod"); continue
+            notes.append(f"RefMod {name} extraído em {time.time() - t0:.0f} s ({len(imgs)} imagem(ns))")
+        picks.append({"id": name, "strength": float(w.get("strength") or 1.0), "on": True})
+    return api.state_rows(picks) if picks else None
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--root", required=True)
@@ -29,7 +88,8 @@ def main():
         session = init(root=root, output_dir=out_dir, cli_args=a.cli_arg, console_output=False)
     except Exception as e:
         reply({"id": None, "ready": False, "error": f"falha ao iniciar Wan2GP em {root}: {e}"}); return 2
-    reply({"id": None, "ready": True})
+    load_refmods(root)
+    reply({"id": None, "ready": True, "refmods": REFMODS["patches"] is not None, "refmodsError": REFMODS["error"]})
 
     # WINDOWS: uma thread parada lendo o stdin (pipe síncrono) TRAVA qualquer processo filho que herde esse stdin — o
     # OmniVoice chama o Whisper/ffmpeg para transcrever a voz de referência e o job ficava parado para sempre (GPU a 0%).
@@ -94,7 +154,14 @@ def main():
                 try: defaults = dict(session.get_default_settings(mt))
                 except Exception: defaults = {}
                 user = dict(msg.get("settings") or {})
-                unknown = [k for k in user if defaults and k not in defaults]
+                wanted = user.pop("_refmods", None)
+                notes = []
+                if wanted:
+                    st = refmods_state(session, mt, defaults, wanted, cancel, notes)
+                    if st:
+                        cs = dict(user.get("custom_settings") or {}); cs[REFMODS["patches"].SETTING_GENERATE] = st; user["custom_settings"] = cs
+                        notes.append(f"RefMods no pedido: {', '.join(str(w.get('name')) for w in wanted)}")
+                unknown = [k for k in user if defaults and k not in defaults and k != "custom_settings"]
                 settings = {**defaults, **user, "model_type": mt}
                 job = session.submit_task(settings)
                 while True:
@@ -113,7 +180,7 @@ def main():
                 files = [str(f) for f in (getattr(result, "generated_files", None) or [])]
                 errs = [getattr(e, "message", str(e)) for e in (getattr(result, "errors", None) or [])]
                 ok = bool(getattr(result, "success", bool(files) and not errs))
-                reply({"id": rid, "ok": ok, "files": files, "errors": errs, "unknownKeys": unknown,
+                reply({"id": rid, "ok": ok, "files": files, "errors": errs, "unknownKeys": unknown, "notes": notes,
                        "cancelled": bool(getattr(result, "cancelled", False))})
             else:
                 reply({"id": rid, "ok": False, "errors": [f"op desconhecida: {op}"]})

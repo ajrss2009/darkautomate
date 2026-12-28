@@ -78,7 +78,7 @@ import { innerShots, innerFrames, snapToShotMap, onScreenIssues, offscreenSpeake
 import { buildRef2vPrompt, distantShot, closeShotsForBody, shotAddressees, type H3Shot } from './h3-ref2v';
 import { originalShotFrame, cleanFrameClause } from './story-refs';
 import { remixByDescription } from './story-refs';
-import { libPortrait, libImage, faceFile } from './story-refs';
+import { libPortrait, libImage, faceFile, projectSceneOutfit, sheetFile, sheetView } from './story-refs';
 import { sceneGuide3d, guide3dClause, guideLayout } from './storyboard-guides';
 import { cinemaOf, gradeFilters, episodeTitle, titleCardAt, exposureFix } from './cinema';
 import { castInShots, cloneCharacterRef, libraryRefsTool, nameTheBody, projectSeed, ref2vPictures, sceneSettingText, speechScore, storyStyle, voiceRefFile } from './story-refs';
@@ -2467,6 +2467,9 @@ const wan2gpExec = (o: ExecutorOptions): Executor => async (c) => {
   const h3 = isUltraFrame(tpl.model_type) ? applyH3Choice(tpl.model_type, settings, { model: tpl.model_type }) : h3Pick && (h3Pick.model || h3Pick.lora) ? applyH3Choice(tpl.model_type, settings, h3Pick) : (tpl as { keepModel?: boolean }).keepModel ? { modelType: tpl.model_type, settings } as ReturnType<typeof applyH3Choice> : applyHyperflowDefault(tpl.model_type, settings);
   if (h3.note) c.log(h3.note);
   saveScenePrompt(c, String((h3.settings as Record<string, unknown>)['prompt'] ?? ''), `Wan2GP ${h3.modelType}`);
+  /* RefMods: identidade de cada personagem em cena injetada no H3 (os mods são feitos uma vez e reaproveitados) */
+  const rmods = c.step.kind === 'video' && c.scene ? h3RefMods(c, h3.modelType, cfg as { refMods?: unknown }) : [];
+  if (rmods.length) { (h3.settings as Record<string, unknown>)['_refmods'] = rmods; c.log(`MiniMax H3: RefMods de ${rmods.map((r) => r.label).join(', ')} (rosto em close + folha do figurino da cena)`); }
   const res = await client.generate(h3.modelType, h3.settings, c.signal, c.log);
   if (res.unknownKeys.length) c.log(`Wan2GP: chaves desconhecidas para ${tpl.model_type} (confira com "Listar modelos"): ${res.unknownKeys.join(', ')}`);
   const wantExt = c.step.kind === 'image' || c.step.kind === 'thumbnail' ? /\.(png|jpe?g|webp)$/i : c.step.kind === 'video' ? /\.(mp4|mov|webm|mkv)$/i : /\.(mp3|wav|flac|ogg|m4a)$/i;
@@ -2520,6 +2523,30 @@ const wan2gpExec = (o: ExecutorOptions): Executor => async (c) => {
   } else if (c.step.kind === 'video' && c.sceneDir) fs.rmSync(path.join(c.sceneDir, 'clips', 'loop.json'), { force: true });
   return { files: [dest] };
 };
+
+/**
+ * RefMods (plugin Refmods Studio do Wan2GP) para o MiniMax H3 local: um mod de identidade por personagem em cena, feito do
+ * close do rosto + vista 3/4 de frente da folha do figurino DESTA cena (sem folha: o retrato). O nome leva um hash dos
+ * arquivos — figurino ou folha nova = mod novo; igual = reaproveitado. Ligado por padrão no UltraFrame (teste 28/12: elenco
+ * mais estável, +55% de tempo); desliga com refMods: false/'off' na etapa ou wan2gp.refMods = false; true liga nos outros H3.
+ */
+export function h3RefMods(c: Pick<ExecContext, 'step' | 'scene' | 'project' | 'projectDir' | 'settings'>, modelType: string, cfg: { refMods?: unknown }): Array<{ name: string; label: string; images: string[] }> {
+  const flag = (c.step.params as Record<string, unknown> | undefined)?.['refMods'] ?? cfg.refMods;
+  if (flag === false || flag === 'off' || !c.scene || !h3Family(modelType)) return [];
+  if (flag !== true && flag !== 'on' && !isUltraFrame(modelType)) return [];
+  const out: Array<{ name: string; label: string; images: string[] }> = [];
+  for (const ch of castInShots(c.projectDir, c.scene).slice(0, 4)) {
+    const outfit = projectSceneOutfit(c.project, c.scene, ch.name);
+    const sheet = sheetFile(c.projectDir, ch.name, outfit);
+    let images = [faceFile(c.projectDir, ch.name), fs.existsSync(sheet) ? sheetView(c.settings, sheet, 'front') : ''].filter((f) => f && fs.existsSync(f));
+    if (!images.length) images = [portraitFile(c.projectDir, ch.name)].filter((f) => fs.existsSync(f));
+    if (!images.length) continue;
+    const h = crypto.createHash('sha1').update(`${c.project.id}|${images.map((f) => { const st = fs.statSync(f); return `${path.basename(f)}:${st.size}:${Math.round(st.mtimeMs)}`; }).join('|')}`).digest('hex').slice(0, 10);
+    const slug = ch.name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^\w]+/g, '_').replace(/^_+|_+$/g, '').toLowerCase() || 'personagem';
+    out.push({ name: `ff_${slug}_${h}`, label: ch.name, images });
+  }
+  return out;
+}
 
 /**
  * Referência de áudio para o MiniMax H3: o modelo recusa áudio com menos de 2 s ("Audio Reference must be at least 2 seconds").
