@@ -11,6 +11,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import type { Binding, Project, Scene, Settings } from '../shared/types';
 import type { ExecContext, ExecResult, Executor } from './engine';
+import { saveProject } from './engine';
 import { nijiPhotoStyle, portraitStyleOf, NIJI_PHOTO, SEMI_REAL, SEMI_REAL_STYLE, STYLE_WORDS, styleKind, type StyleKind, applyCharacters, charDir, charFile, findByName, generateReferenceImage, getCharacter, isRealAnimal, listCharacters, lookSpecies, referenceFile } from './characters';
 import { createHash } from 'node:crypto';
 import { characterSheet } from './prompts';
@@ -109,6 +110,29 @@ function duplicateOf(s: Settings, item: ReturnType<typeof getCharacter>): string
 }
 
 /** Ferramenta interna library-refs (etapa da rota, escopo projeto). */
+/** Parte N: o revisor (harness do projeto) compara a aparência herdada com o roteiro desta parte e corrige o estado do corpo. */
+export async function continuityLooks(c: ExecContext): Promise<void> {
+  let script = ''; try { script = fs.readFileSync(path.join(c.projectDir, 'script.md'), 'utf8'); } catch { return; }
+  const cast = (c.project.characters ?? []).filter((x) => (x.entity ?? 'character') === 'character' && x.look);
+  if (!cast.length || !script.trim()) return;
+  const prev = c.project.continuationOf!;
+  const prompt = `This video is PART ${prev.part ?? 2} of a series; it continues "${prev.name}". The cast looks below were written for the PREVIOUS part. Read the script of THIS part and correct ONLY the body state the story changed since then: a pregnancy that ended (the baby was born — no belly any more), a time skip that changes someone's age, an injury that healed or a new one, a haircut the script states. Never change face, eyes, skin, hair color or clothes; keep every other word of the look.\n\nCAST:\n${cast.map((x) => `- ${x.name}: ${x.look}`).join('\n')}\n\nSCRIPT OF THIS PART:\n${script.slice(0, 14000)}\n\nAnswer ONLY JSON: {"changes":[{"name":"exact name","look":"the full corrected look","why":"short"}]} — [] if nothing changed.`;
+  const { askProjectHarnessJson } = await import('./executors');
+  const ans = await askProjectHarnessJson(c, prompt, [], c.projectDir);
+  let changes: Array<{ name?: string; look?: string; why?: string }> = [];
+  try { changes = (JSON.parse(ans.slice(ans.indexOf('{'), ans.lastIndexOf('}') + 1)) as { changes?: typeof changes }).changes ?? []; } catch { if (!ans.trim()) throw new Error('o revisor não respondeu'); }
+  for (const ch of changes) {
+    const pc = cast.find((x) => norm(x.name) === norm(ch.name ?? ''));
+    if (!pc || !ch.look || ch.look.trim().length < 20 || ch.look.trim() === pc.look.trim()) continue;
+    c.log(`continuidade do elenco: ${pc.name} — ${(ch.why ?? 'mudou desde a parte anterior').slice(0, 120)}`);
+    pc.look = ch.look.trim();
+    /* figurinos feitos com o corpo antigo: refeitos com o novo */
+    const pf = portraitFile(c.projectDir, pc.name), dir = path.dirname(pf), stem = path.basename(pf, '.png');
+    try { for (const f of fs.readdirSync(dir)) if (f.startsWith(stem + '--') && !/--(folha|rosto)/.test(f.slice(stem.length))) fs.renameSync(path.join(dir, f), path.join(dir, f + '.parte-anterior')); } catch { /* sem figurinos */ }
+  }
+  (c.project as { continuityLooksAt?: number }).continuityLooksAt = Date.now();
+  saveProject(c.projectDir, c.project);
+}
 export async function libraryRefsTool(c: ExecContext, executors: Partial<Record<Binding['type'], Executor>>): Promise<ExecResult> {
   const prm = (c.step.params ?? {}) as Record<string, unknown>;
   const KREA_NIJI = { type: 'comfyui', server: 'local', workflow: NIJI_PHOTO.test(c.project.videoStyle ?? '') ? 'krea2-niji-foto-t2i.json' : 'krea2-niji-t2i.json' } as Binding;
@@ -126,6 +150,10 @@ export async function libraryRefsTool(c: ExecContext, executors: Partial<Record<
   { const per = projectPeriod(c.project); if (per) c.log(`estilo de época: ${per.label}${per.imageLora ? ` — retratos no Z-Image com a LoRA ${per.imageLora.file}` : ''}${per.videoLora ? `; vídeo com a LoRA ${per.videoLora.file}` : ''}`); }
   const ids = (c.project.characters ?? []).map((x) => x.id);
   if (!ids.length) { c.log('referências: a bíblia não tem itens ligados à biblioteca — nada a gerar'); return { files: [] }; }
+  /* PARTE NOVA: o elenco vem com a aparência da parte anterior ao pé da letra — a Helena seguia GRÁVIDA no ep2 do Knockout, com o
+     filho já nascido (27/12). O revisor lê o roteiro desta parte e corrige só o estado do corpo (gravidez, idade, ferimento);
+     os retratos de figurino feitos com o corpo antigo são refeitos */
+  if (c.project.continuationOf && !(c.project as { continuityLooksAt?: number }).continuityLooksAt) await continuityLooks(c).catch((e: Error) => { if (c.signal.aborted) throw e; c.log(`continuidade do elenco: revisão falhou (${e.message.slice(0, 140)}) — segue com a aparência da parte anterior`); });
   const files: string[] = [];
   let made = 0;
   for (const id of ids) {
@@ -793,7 +821,7 @@ async function outfitRefs(c: ExecContext, executors: Partial<Record<Binding['typ
         const exec = executors[b.type]; if (!exec) continue;
         const withRef = b.type === 'flow' && !!base;
         const prompt = withRef
-          ? `The SAME person as in the attached reference picture (${name}: identical face, hair, skin, age and body), now wearing ${outfit}. One single full-body figure, front view, standing, neutral expression, plain light grey studio background, soft even light, sharp focus, ${styleKind(style) === 'photo' ? 'photorealistic' : STYLE_WORDS[styleKind(style) as Exclude<StyleKind, 'photo'>]}. Only the clothing changes. Style: ${style}.`
+          ? `The SAME person as in the attached reference picture (${name}: identical face, hair, skin and age; body exactly as described: ${identity}), now wearing ${outfit}. One single full-body figure, front view, standing, neutral expression, plain light grey studio background, soft even light, sharp focus, ${styleKind(style) === 'photo' ? 'photorealistic' : STYLE_WORDS[styleKind(style) as Exclude<StyleKind, 'photo'>]}. Only the clothing changes. Style: ${style}.`
           : `Full-body studio ${styleKind(style) === 'photo' ? 'photograph' : 'portrait'} of ${name} standing alone in the center of the frame: ${identity}, wearing ${outfit}${pc.look && /\b\d{1,3}[- ]year[- ]old\b/i.test(pc.look) ? '' : ''}. A single front-facing full-body figure filling the frame from head to feet, neutral expression, plain empty light grey backdrop around the figure, soft even studio light, sharp focus, ${styleKind(style) === 'photo' ? 'photorealistic, cinematic' : STYLE_WORDS[styleKind(style) as Exclude<StyleKind, 'photo'>]}. Style: ${style}.`;
         try {
           const img = await genOutfitImage(c, exec, b, prompt, name, withRef ? base : undefined);

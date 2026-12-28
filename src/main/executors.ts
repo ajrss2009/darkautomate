@@ -2887,7 +2887,7 @@ async function askProjectHarness(c: ExecContext, prompt: string, images: string[
 /** Como askProjectHarness, mas insiste até vir um JSON: cada harness da rota (na ordem), 2 tentativas cada, registrando o
  *  que veio quando não há JSON (futebol, 24/12: o revisor voltou sem JSON e o pedido em português — "gato cinza LISTRADO" —
  *  virou uma camiseta listrada no H3). Devolve o texto do JSON, ou '' se ninguém respondeu. */
-async function askProjectHarnessJson(c: ExecContext, prompt: string, images: string[], cwd: string): Promise<string> {
+export async function askProjectHarnessJson(c: ExecContext, prompt: string, images: string[], cwd: string): Promise<string> {
   const bs = (c.project.route?.steps ?? []).filter((st) => st.enabled !== false).flatMap((st) => st.bindings ?? []).filter((bb) => bb.type === 'harness') as HarnessBinding[];
   /* rota só com builtins (troca H3: edit + thumbnail): o harness do projeto — antes o revisor nem rodava e as duas passadas
      dos gatos trocaram o mesmo gato (27/12) */
@@ -3751,6 +3751,18 @@ export async function storyboardTextCheck(c: ExecContext, o: ExecutorOptions, cu
   c.log(still ? 'storyboard: o texto continuou depois da limpeza — fica a versão limpa mesmo assim' : 'storyboard: texto/mancha removido pelo Qwen no quadro inteiro');
   return ed;
 }
+/** Pedido de vídeo que parte de um 1º quadro: tira do texto as peças de roupa do figurino ("in an oatmeal cable-knit sweater") e troca a
+ *  frase do guarda-roupa por "a roupa do quadro inicial, sem mudar". Função pura. */
+export function framesWardrobe(prompt: string, wardrobe: string, looks: string[] = []): string {
+  const GARMENT = /\b(sweater|turtleneck|jeans|blazer|coat|jacket|dress|shirt|blouse|skirt|trousers|pants|hoodie|cardigan|vest|suit|socks|sneakers|boots|shoes|heels|scarf|hat|cap|gloves|t-shirt|tee|jumper|overalls|uniform|robe|apron|tie|necklace|earrings|belt|leggings|shorts|pajamas)\b/i;
+  const items = new Set<string>();
+  for (const part of wardrobe.split(/[;.]/)) { const m = /\bwears?\s+(.+)/i.exec(part); if (m) m[1]!.split(/,|\band\b/).forEach((x) => { const t = x.trim(); if (t.length > 3 && GARMENT.test(t)) items.add(t); }); }
+  for (const l of looks) l.split(',').forEach((x) => { const t = x.trim().replace(/\.$/, ''); if (t.length > 3 && GARMENT.test(t) && !/\b(eyes|hair|skin|face|years?)\b/i.test(t)) items.add(t); });
+  let out = prompt.replace(/Wardrobe and colors stay exactly the same in every shot:[^.]*\./i, 'Wardrobe: everyone wears exactly the clothes shown in the start frame, unchanged for the whole clip; no garment changes.');
+  const esc = (t: string) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  for (const it of [...items].sort((a, b) => b.length - a.length)) out = out.replace(new RegExp(`(?:,\\s*|\\s+)?(?:\\b(?:in|wearing|wears|with)\\s+(?:an?|the|her|his|their)\\s+)?${esc(it)}`, 'gi'), '');
+  return out.replace(/\s+,/g, ',').replace(/ {2,}/g, ' ');
+}
 export function cloneSwapPairs(script: string): Array<{ sai: string; entra?: string }> {
   const sai = [...script.matchAll(/^SAI(?:\s*(\d+))?\s*:\s*(.+)$/gim)].map((m) => ({ n: Number(m[1] ?? 1), v: m[2]!.trim() }));
   const ent = [...script.matchAll(/^ENTRA(?:\s*(\d+))?\s*:\s*(.+)$/gim)].map((m) => ({ n: Number(m[1] ?? 1), v: m[2]!.trim() }));
@@ -3792,10 +3804,12 @@ async function guruExec(c: ExecContext): Promise<ExecResult> {
     let prompt: string; let images: string[] = [];
     /* texto sem o mapa "<Picture N> é …" (modo quadros ou só texto: as imagens não são as referências) */
     let promptNoPics: string | undefined;
+    let wardrobeTxt = '';
     if (scene.shots?.length) {
       const body = nameTheBody(c.project, c.projectDir, scene);
       if (body) { scene.shots = body.shots; c.log(`o corpo da cena é ${body.name} (cenas vizinhas)`); }
       const refs = ref2vPictures(c.settings, c.project, c.projectDir, scene);
+      wardrobeTxt = refs.wardrobe ?? '';
       const n = Math.min(refs.files.length, GURU_MAX_REFS);
       for (const [i, f0] of refs.files.slice(0, n).entries()) {
         images.push(refs.pictures[i]?.role === 'character' && !/--(?:folha(?:--frente|--costas)?|rosto)\.png$/i.test(f0) ? await singleViewOf(c.settings.ffmpeg, f0, path.join(c.projectDir, 'cache', 'ref-vista-unica'), c.log) : f0);
@@ -3808,6 +3822,15 @@ async function guruExec(c: ExecContext): Promise<ExecResult> {
     } else {
       prompt = visualPrompt(c);
       images = charactersInScene(c.projectDir, scene, 4).map((ch) => characterPhoto(c.project, c.projectDir, ch.name) ?? portraitFile(c.projectDir, ch.name)).filter((f): f is string => !!f && fs.existsSync(f));
+    }
+    /* CENA COM 1º QUADRO: a roupa é a do quadro. O texto do figurino (suéter) contra o quadro (blazer) fazia o H3 trocar a roupa
+       no meio do clipe (Knockout ep2 s02/s04, 27/12) — as peças saem do texto e o pedido manda manter as do quadro */
+    const firstAbs = scene.firstFrame ? (path.isAbsolute(scene.firstFrame) ? scene.firstFrame : path.join(c.projectDir, scene.firstFrame)) : '';
+    if (firstAbs && fs.existsSync(firstAbs) && wardrobeTxt) {
+      const looks = (c.project.characters ?? []).map((x) => String(x.look ?? ''));
+      prompt = framesWardrobe(prompt, wardrobeTxt, looks);
+      if (promptNoPics) promptNoPics = framesWardrobe(promptNoPics, wardrobeTxt, looks);
+      c.log('Guru Studio: roupa pelo 1º quadro (as peças do figurino saem do texto do pedido)');
     }
     const sent = guruPrompt(prompt);
     if (sent.length < prompt.replace(/\s+/g, ' ').trim().length) c.log(`Guru Studio: prompt de ${prompt.length} caracteres cortado em ${sent.length} (limite ${GURU_MAX_PROMPT})`);
