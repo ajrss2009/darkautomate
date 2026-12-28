@@ -3209,6 +3209,34 @@ async function wan2gpH3ImageEdit(c: ExecContext, o: ExecutorOptions, frame: stri
   await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-i', out, ...(dims[0] && dims[1] ? ['-vf', `scale=${dims[0]}:${dims[1]}:flags=lanczos`] : []), '-frames:v', '1', dest], c.signal);
   return dest;
 }
+/** Quadro inteiro pelo Qwen Image 2.1 (Wan2GP) com ControlNet: a profundidade/pose do quadro do original como imagem de controle e as
+ *  folhas do elenco como referências de pessoas (video_prompt_type DVI/PVI). */
+async function wan2gpQwenControl(c: ExecContext, o: ExecutorOptions, frame: string, prompt: string, dest: string, refs: string[], seed: number, mode: 'depth' | 'pose'): Promise<string | undefined> {
+  const cfg = c.settings.wan2gp; if (!cfg?.root) return undefined;
+  const sp = (c.step.params ?? {}) as Record<string, unknown>;
+  const dq = await ff.run(c.settings.ffprobe, ['-v', 'error', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', frame], c.signal).then((r) => r.stdout.trim().split(',').map(Number)).catch(() => [720, 1280]);
+  const sq = fitArea(dq[0] || 720, dq[1] || 1280, 1, 16);
+  const model = String(sp['frameControlModel'] ?? 'qwen_image_21_turbo_7B');
+  c.log(`Qwen Image 2.1 no Wan2GP com ControlNet (${mode === 'pose' ? 'pose' : 'profundidade'}): quadro com ${refs.length} folha(s)…`);
+  const wq = Wan2gpClient.get(cfg, path.join(o.toolsDir ?? path.resolve(__dirname, '../../tools'), 'wan2gp_bridge.py'));
+  const rq = await wq.generate(model, {
+    prompt, image_guide: frame, image_refs: refs.filter((x) => fs.existsSync(x)).slice(0, 9), video_prompt_type: (mode === 'pose' ? 'PV' : 'DV') + 'I', image_mode: 1,
+    resolution: `${sq.width}x${sq.height}`, num_inference_steps: Number(sp['frameControlSteps'] ?? (/turbo/.test(model) ? 8 : 30)), guidance_scale: /turbo/.test(model) ? 1 : 4, seed, batch_size: 1, remove_background_images_ref: 0, denoising_strength: 1,
+  }, c.signal, c.log);
+  const oq = rq.files.find((x) => /\.(png|jpe?g|webp)$/i.test(x) && fs.existsSync(x));
+  if (!oq) throw new Error('o Wan2GP (Qwen Image 2.1 + ControlNet) não devolveu imagem');
+  fs.mkdirSync(path.dirname(dest), { recursive: true });
+  await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-i', oq, ...(dq[0] && dq[1] ? ['-vf', `scale=${dq[0]}:${dq[1]}:flags=lanczos`] : []), '-frames:v', '1', dest], c.signal);
+  return dest;
+}
+/** Onde a pessoa está no quadro, pela caixa do revisor (0–1000): "on the left, in the foreground". Função pura. */
+export function controlPlace(box?: number[] | null): string {
+  if (!box || box.length < 4) return 'in the same place';
+  const cx = (box[0]! + box[2]!) / 2, area = (box[2]! - box[0]!) * (box[3]! - box[1]!);
+  const h = cx < 340 ? 'on the left' : cx > 660 ? 'on the right' : 'in the center';
+  const d = area > 0.3e6 ? ', in the foreground, close to the camera' : area < 0.06e6 ? ', in the background' : '';
+  return h + d;
+}
 /** a troca do elenco no quadro vai pelo MiniMax H3 Image (padrão) ou pelo caminho antigo (Qwen 2.1 + Viggle / Wan2GP) */
 export function frameSwapUsesH3Image(params: Record<string, unknown> | undefined, workflowExists: boolean): boolean {
   const e = String(params?.['frameSwapEngine'] ?? 'h3image');
@@ -3622,7 +3650,7 @@ async function storyboardKeyframe(c: ExecContext, o: ExecutorOptions, orig: stri
   const out = path.join(dir, 'keyframe.png'), meta = path.join(dir, 'keyframe.json');
   const sp = (c.step.params ?? {}) as Record<string, unknown>;
   const sheetSig = refs.pictures.map((p, i) => ({ p, f: refs.files[i] })).filter((x) => (x.p.role === 'location' || x.p.role === 'prop') && x.f && fs.existsSync(x.f)).map((x) => [x.p.name, fs.statSync(x.f!).mtimeMs]);
-  const sig = JSON.stringify({ v: sp['storyboardClean'] !== false ? 9 : 1, cc: sp['storyboardCastCheck'] !== false ? 1 : 0, sheets: sheetSig, idea: sp['storyboardClean'] !== false ? c.project.idea : undefined, orig: path.basename(orig), cast: cast.map((x) => [x.p.name, path.basename(x.f!), fs.statSync(x.f!).mtimeMs]) });
+  const sig = JSON.stringify({ v: sp['storyboardClean'] !== false ? 9 : 1, cc: sp['storyboardCastCheck'] !== false ? 1 : 0, ctl: String(sp['frameControl'] ?? (/remix-microdrama/i.test(c.project.skillId ?? '') || /remix-microdrama/i.test(String(c.project.routeId ?? '')) ? 'depth' : '')), sheets: sheetSig, idea: sp['storyboardClean'] !== false ? c.project.idea : undefined, orig: path.basename(orig), cast: cast.map((x) => [x.p.name, path.basename(x.f!), fs.statSync(x.f!).mtimeMs]) });
   const h3sig = frameSwapUsesH3Image(sp, fs.existsSync(resolveWorkflowPath(o.workflowsDir, c.settings, 'minimax-h3-image-edit.json'))) ? 'h3img' : '';
   try { if (fs.existsSync(out) && fs.readFileSync(meta, 'utf8') === sig + h3sig) { c.log('storyboard do original: quadro-chave reaproveitado'); return out; } } catch { /* refaz */ }
   const look = (n: string) => refs.identities.find((x) => x.name.trim().toUpperCase() === n.trim().toUpperCase())?.look ?? String((c.project.characters ?? []).find((x) => upper(x.name) === upper(n))?.look ?? '');
@@ -3657,6 +3685,33 @@ async function storyboardKeyframe(c: ExecContext, o: ExecutorOptions, orig: stri
     const big = cast.findIndex((x, i) => !objects.includes(x as never) && !creatures.includes(x as never) && map[i] && boxes[i] && (boxes[i]![2] - boxes[i]![0]) * (boxes[i]![3] - boxes[i]![1]) >= 0.25 * 1e6);
     if (big >= 0) { bigFaceScenes.add(`${c.project.id}/${c.scene?.id}`); c.log(`storyboard do original: ${cast[big]!.p.name} aparece grande na abertura — cena sem quadros; o vídeo sai pelo H3 Taomate com o retrato`); return undefined; }
   }
+  /* CONTROLNET (Remix de microdrama, padrão): o quadro sai INTEIRO do Qwen Image 2.1 guiado pela PROFUNDIDADE (ou pose) do plano
+     do original, com a folha de cada personagem — composição, câmera e poses do original, rosto/cabelo/roupa só das folhas. A troca
+     pessoa a pessoa por edição deixava roupas trocadas, clones e o ator original aparecendo (Knockout ep2 s21/s26/s30, 28/12) */
+  let cur = local;
+  const ctrlMode = String(sp['frameControl'] ?? (/remix-microdrama/i.test(c.project.skillId ?? '') || /remix-microdrama/i.test(String(c.project.routeId ?? '')) ? 'depth' : ''));
+  let ctrlDone = false;
+  if (ctrlMode && ctrlMode !== 'off' && realistic0 && frameImageModel(c) === 'qwen21' && c.settings.wan2gp?.root) {
+    const people = cast.map((x, i) => ({ x, i })).filter(({ x, i }) => map[i] && !objects.includes(x as never));
+    const objs = cast.map((x, i) => ({ x, i })).filter(({ x, i }) => map[i] && objects.includes(x as never));
+    const locIdx = refs.pictures.findIndex((p, i) => p.role === 'location' && refs.files[i] && fs.existsSync(refs.files[i]!));
+    if (people.length) {
+      const files: string[] = []; const lines: string[] = [];
+      for (const { x, i } of people) {
+        files.push(x.f!); const k = files.length, g = lookGarments(look(x.p.name));
+        lines.push(`<image${k}> is ${x.p.name}${look(x.p.name) ? ` (${look(x.p.name).slice(0, 200)})` : ''}: in the picture ${x.p.name} is ${controlPlace(boxes[i])}, exactly where ${map[i]} is in the control image, with the same pose, gaze and gesture, with exactly the face, hair and ${g ? `clothes of <image${k}>: ${g}` : `clothes of <image${k}>`}.`);
+      }
+      for (const { x, i } of objs) { files.push(x.f!); lines.push(`<image${files.length}> is the ${x.p.name}, where ${map[i]} is in the control image. ${objectStateNote(map[i] ?? '')}`); }
+      if (locIdx >= 0 && files.length < 9) { files.push(refs.files[locIdx]!); lines.push(`<image${files.length}> is the place (${refs.pictures[locIdx]!.name}): its decor, colors and light.`); }
+      const setting = c.scene ? sceneSettingText(c.project as never, c.scene) : undefined;
+      const pr = `A photorealistic live-action film still. The camera, framing, composition, people's positions, body poses and gestures follow the control image exactly. ${lines.join(' ')} ${setting ? `Setting: ${setting}. ` : ''}Exactly ${people.length} ${people.length === 1 ? 'person' : 'people'} in the picture, each appears ONCE; nobody else, no duplicates. Each person wears only their own clothes. Natural skin, cinematic light, no text, no captions.`;
+      fs.writeFileSync(path.join(dir, 'controlnet-prompt.txt'), pr);
+      try {
+        const got = await wan2gpQwenControl(c, o, local, pr, path.join(dir, 'kf-controlnet.png'), files, ((projectSeed(c.project, c.settings) || 4243)) % 2147483647, ctrlMode === 'pose' ? 'pose' : 'depth');
+        if (got) { cur = got; ctrlDone = true; c.log(`storyboard do original: quadro pelo ControlNet (${ctrlMode === 'pose' ? 'pose' : 'profundidade'} do original + folhas de ${people.map((p) => p.x.p.name).join(', ')}) — sem troca pessoa a pessoa`); }
+      } catch (e) { if (c.signal.aborted) throw e; c.log(`storyboard do original: ControlNet falhou (${(e as Error).message.slice(0, 160)}) — segue com a troca pessoa a pessoa`); }
+    }
+  }
   /* troca pelo ComfyUI (Qwen Image 2.1 + Viggle) quando o workflow existe; senão Wan2GP */
   const viaComfy = (c.step.params as Record<string, unknown> | undefined)?.['frameSwapEngine'] !== 'wan2gp'
     && fs.existsSync(resolveWorkflowPath(o.workflowsDir, c.settings, String((c.step.params as Record<string, unknown> | undefined)?.['frameSwapWorkflow'] ?? 'qwen-image-21-viggle-swap.json')));
@@ -3666,11 +3721,10 @@ async function storyboardKeyframe(c: ExecContext, o: ExecutorOptions, orig: stri
     if (srv) { const cc = new ComfyClient(srv); const q = await cc.queue(); if (!q.running.length && !q.pending.length) { await cc.freeMemory(); c.log('storyboard do original: memória do ComfyUI liberada para a troca'); } }
   } catch { /* ComfyUI fora: segue */ }
   const realisticKf = !c.project.visualStyle || /realis|live|foto|photo|cinem/i.test(String(c.project.visualStyle));
-  let cur = local;
   /* MiniMax H3 Image: UMA pessoa por vez, com o retrato dela (<Picture 2>); só a região dela volta ao quadro. Com as três
      de uma vez o H3 Image trocava só uma (CAMILA seguia loira, o terno do HENRIQUE seguia azul — aos 52 s001, 18/12) */
   let h3done = false;
-  if (h3img) {
+  if (h3img && !ctrlDone) {
     const dims0 = await ff.run(c.settings.ffprobe, ['-v', 'error', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', local], c.signal).then((r) => r.stdout.trim().split(',').map(Number));
     const W0 = dims0[0] || 1280, H0 = dims0[1] || 720;
     for (const [i, x] of cast.entries()) {
@@ -3710,7 +3764,7 @@ async function storyboardKeyframe(c: ExecContext, o: ExecutorOptions, orig: stri
     /* sem o H3 Image (ComfyUI fora/reiniciando) NÃO cai no Qwen/Wan2GP: a etapa falha e tenta de novo (aos 52: s012–s020 saíram pelo Qwen) */
     if (!h3done && cast.some((_, i) => map[i])) throw new Error('MiniMax H3 Image indisponível (ComfyUI fora do ar?) — a troca do elenco espera o ComfyUI voltar');
   }
-  for (const [i, x] of (h3done ? [] : cast).entries()) {
+  for (const [i, x] of (h3done || ctrlDone ? [] : cast).entries()) {
     const t = map[i];
     if (!t) continue;
     const who = objects.includes(x as never) ? `the object ${x.p.name}${look(x.p.name) ? `, ${look(x.p.name)}` : ''}. It replaces ${t}; hands and fingers stay exactly as they are. ${objectStateNote(t)}` : `${x.p.name}${look(x.p.name) ? `, ${look(x.p.name)}` : ''}. It replaces ${t}.`;
