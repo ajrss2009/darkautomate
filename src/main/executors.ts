@@ -2938,6 +2938,40 @@ export function parseCastBoxes(out: string, n: number): Array<[number, number, n
   } catch { /* sem caixas */ }
   return r;
 }
+/** Roupa que cada alvo veste no quadro original ("outfit" na resposta do revisor), por personagem novo. Função pura. */
+export function parseCastOutfits(out: string, n: number): Array<string | undefined> {
+  const r: Array<string | undefined> = Array.from({ length: n }, () => undefined);
+  const m = /\{[\s\S]*"map"[\s\S]*\}/.exec(out);
+  if (!m) return r;
+  try {
+    for (const x of (JSON.parse(m[0]) as { map?: Array<{ n?: number; outfit?: unknown }> }).map ?? []) {
+      if (Number.isInteger(x.n) && x.n! >= 1 && x.n! <= n && typeof x.outfit === 'string' && x.outfit.trim()) r[x.n! - 1] = x.outfit.trim().slice(0, 160);
+    }
+  } catch { /* sem roupa */ }
+  return r;
+}
+/** As peças de roupa do look do personagem ("…, burgundy skirt suit, cream silk blouse") — sem olhos, cabelo, pele, idade. Função pura. */
+export function lookGarments(look: string): string {
+  const G = /\b(sweater|turtleneck|jeans|blazer|coat|overcoat|jacket|dress|minidress|shirt|blouse|skirt|suit|trousers|pants|hoodie|cardigan|vest|socks|sneakers|boots|shoes|heels|scarf|hat|cap|gloves|t-shirt|tee|jumper|overalls|uniform|robe|apron|tie|necklace|choker|watch|sobretudo|vestido|terno|conjunto|blusa|saia|camisa|calça|suéter|botas|tênis|gargantilha|relógio|casaco|jaqueta)\b/i;
+  return look.split(/[,;.]|\s(?:with|over|e|and)\s/i).map((x) => x.trim()).filter((x) => x.length > 3 && G.test(x) && !/\b(eyes?|hair|skin|face|years?|olhos|cabelos?|pele|rosto|anos)\b/i.test(x)).join(', ');
+}
+/** Retângulo apertado (pad) dentro do recorte ampliado r: só ele volta ao quadro — o resto do recorte (quem está ao lado)
+ *  fica o de antes. Pura: devolve o corte no patch (escala de r) e o destino no quadro. */
+export function tightInCrop(box: [number, number, number, number], W: number, H: number, r: { x: number; y: number; w: number; h: number }, pad = 0.08): { inPatch: { x: number; y: number; w: number; h: number }; onFrame: { x: number; y: number; w: number; h: number } } {
+  const t = cropRect(box, W, H, pad);
+  const x = Math.max(r.x, t.x), y = Math.max(r.y, t.y);
+  const e = (v: number) => Math.floor(v / 2) * 2;
+  const w = e(Math.min(r.x + r.w, t.x + t.w) - x), h = e(Math.min(r.y + r.h, t.y + t.h) - y);
+  return { inPatch: { x: x - r.x, y: y - r.y, w, h }, onFrame: { x, y, w, h } };
+}
+/** Cola só a caixa da pessoa (tightInCrop) do recorte trocado `raw` (gerado sobre o recorte ampliado r) em `base`. */
+async function pasteTight(c: ExecContext, base: string, raw: string, r: { x: number; y: number; w: number; h: number }, box: [number, number, number, number], W: number, H: number, dest: string): Promise<string> {
+  const t = tightInCrop(box, W, H, r);
+  if (t.onFrame.w < 32 || t.onFrame.h < 32) return featherPaste(c, base, raw, r, dest, false);
+  const sub = dest.replace(/\.png$/, '-caixa.png');
+  await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-i', raw, '-vf', `scale=${r.w}:${r.h},crop=${t.inPatch.w}:${t.inPatch.h}:${t.inPatch.x}:${t.inPatch.y}`, '-frames:v', '1', sub], c.signal);
+  return featherPaste(c, base, sub, t.onFrame, dest, false);
+}
 /** Caixas [x0,y0,x1,y1] (0–1000) de textos/marcas d'água ("text" na resposta do revisor). Função pura. */
 export function parseTextBoxes(out: string): Array<[number, number, number, number]> {
   const m = /\{[\s\S]*\}/.exec(out);
@@ -3241,7 +3275,7 @@ async function originalOpeningFrame(c: ExecContext, end = false): Promise<string
 /** NOVO ÂNGULO (Qwen Image 2.1 + LoRA QMA camera angles, gribbliest): renderiza o quadro de novo com a câmera levemente
  *  deslocada — a cena inteira é redesenhada, então borrões da legenda apagada e marcas somem (Knockout ep2, 27/12).
  *  Sobrescreve o arquivo; marca <arquivo>.angulo para não refazer. Sem a LoRA no disco ou com falha: mantém o quadro. */
-async function qwenAngleRefresh(c: ExecContext, o: ExecutorOptions, file: string, prompt: string, strength: number, extraRefs: string[] = [], fast = false): Promise<boolean> {
+async function qwenAngleRefresh(c: ExecContext, o: ExecutorOptions, file: string, prompt: string, strength: number, extraRefs: string[] = [], fast = false, seed = 1): Promise<boolean> {
   const root = c.settings.wan2gp?.root; if (!root) return false;
   /* fast: Qwen 2.1 Turbo pelo texto, sem a LoRA QMA (a QMA posava o elenco em fila e levava ~5 min por quadro) */
   const lora = path.join(root, 'loras', 'qwen21', 'qwen-image-2.1-qma-camera-angles.safetensors');
@@ -3252,7 +3286,7 @@ async function qwenAngleRefresh(c: ExecContext, o: ExecutorOptions, file: string
     const wan = Wan2gpClient.get(c.settings.wan2gp!, path.join(o.toolsDir ?? path.resolve(__dirname, '../../tools'), 'wan2gp_bridge.py'));
     const r = await wan.generate(fast ? 'qwen_image_21_turbo_7B' : 'qwen_image_21_7B', {
       prompt, image_refs: [file, ...extraRefs], video_prompt_type: 'KI', image_mode: 1, resolution: `${sz.width}x${sz.height}`,
-      ...(fast ? { num_inference_steps: 8, guidance_scale: 1 } : { activated_loras: [lora], loras_multipliers: String(strength), num_inference_steps: 30, guidance_scale: 3 }), seed: 1, batch_size: 1,
+      ...(fast ? { num_inference_steps: 8, guidance_scale: 1 } : { activated_loras: [lora], loras_multipliers: String(strength), num_inference_steps: 30, guidance_scale: 3 }), seed, batch_size: 1,
     }, c.signal, c.log);
     const out = r.files.find((x) => /\.(png|jpe?g|webp)$/i.test(x) && fs.existsSync(x));
     if (!out) return false;
@@ -3355,8 +3389,28 @@ async function remixStoryboardFrames(c: ExecContext, o: ExecutorOptions): Promis
       { const act = String(sc.videoPrompt ?? sc.visualIntent ?? sc.title ?? ''); const g = await qwenFirstFrame(c, o, auto, end ? `The END of the shot, the action already completed: ${act}` : `The START of the shot: ${act}`, end ? 7 : 1); if (g) { sc[key] = rel(g); files.push(g); c.log(`storyboard: ${label} gerado pelo Qwen Image 2.1 (${rel(g)})`); } }
       continue;
     }
+    /* OUTRO ÂNGULO (Remix de microdrama), ANTES da troca do elenco: o Qwen 2.1 Turbo redesenha o quadro do ORIGINAL com a câmera
+       um pouco deslocada, SEM retratos (com os retratos ele duplicava e posava o elenco — ep2 s03/s05/s09 e s21/s26/s30, 28/12), com a
+       MESMA semente do projeto em todos os episódios e o mesmo ângulo no início e no fim da cena; depois a troca é feita nesse quadro */
+    let src = orig;
+    if ((c.step.params as Record<string, unknown> | undefined)?.['newAngle']) {
+      const ANG = ['the camera is a little lower and slightly to the left', 'the camera is slightly higher and a little to the right', 'the camera moves a bit closer, seen slightly more from the side', 'the camera is a little further back and slightly to the right', 'the camera is slightly lower and a bit to the right'];
+      const ang = ANG[(Number(String(sc.id).replace(/\D/g, '')) || 0) % ANG.length]!;
+      const angled = path.join(dir, `${end ? 'fim' : 'inicio'}-original-angulo.png`);
+      if (fs.existsSync(angled) && fs.existsSync(angled + '.angulo')) src = angled;
+      else {
+        await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-i', orig, '-frames:v', '1', angled], c.signal);
+        const pr = `Same moment of the same scene seen from a slightly different camera angle: ${ang}. Exactly the same people (same number of people, same faces, hair and clothes) in the same places doing the same thing, the same room, objects, lighting and colors; natural film still, no text.`;
+        if (await qwenAngleRefresh(c, o, angled, pr, 0, [], true, projectSeed(c.project, c.settings) || 4243)) {
+          const ans = await askProjectHarnessJson(c, 'Image 1 is a film frame; image 2 should be THE SAME moment seen from a slightly different camera angle. Reject image 2 if: the people are posed standing and facing the camera like a catalog photo when they were not in image 1; the place or the action changed (e.g. they left the car, stood up, sat down); any person appears twice or a person was added or lost; faces or clothes changed. Answer ONLY JSON: {"ok":true|false,"why":"short"}', [orig, angled], dir).catch(() => '');
+          const why = (/"why"\s*:\s*"([^"]*)/.exec(ans)?.[1] ?? '').slice(0, 100);
+          if (/"ok"\s*:\s*false/i.test(ans)) { fs.rmSync(angled + '.angulo', { force: true }); fs.rmSync(angled, { force: true }); c.log(`storyboard: ${label} — outro ângulo reprovado (${why}); a troca usa o plano original`); }
+          else { src = angled; c.log(`storyboard: ${label} em outro ângulo (${ang}), antes da troca do elenco`); }
+        }
+      }
+    }
     let kf: string | undefined;
-    try { kf = await storyboardKeyframe(c, o, orig, refs, end ? 'last' : ''); }
+    try { kf = await storyboardKeyframe(c, o, src, refs, end ? 'last' : ''); }
     catch (e) { if (c.signal.aborted) throw e; if (/fetch failed|ECONNREFUSED|ECONNRESET|H3 Image indispon/i.test((e as Error).message)) throw e; c.log(`storyboard: troca do elenco no ${label} falhou (${(e as Error).message.slice(0, 140)})`); }
     /* plano sem ninguém do elenco (fachada, objeto): o quadro do original só sem legendas/logo */
     /* rosto grande na abertura: sem quadros (o 1º quadro do original traria o ator original) */
@@ -3370,27 +3424,7 @@ async function remixStoryboardFrames(c: ExecContext, o: ExecutorOptions): Promis
     fs.copyFileSync(kf, auto);
     /* OUTRO ÂNGULO (Remix de microdrama): o Qwen 2.1 Turbo redesenha o quadro com a câmera um pouco deslocada — o MESMO ângulo no
        início e no fim da cena (senão o clipe pula) — com o close do rosto de quem está na cena; tira a cara de cópia do original */
-    if ((c.step.params as Record<string, unknown> | undefined)?.['newAngle']) {
-      const ANG = ['the camera is a little lower and slightly to the left', 'the camera is slightly higher and a little to the right', 'the camera moves a bit closer, seen slightly more from the side', 'the camera is a little further back and slightly to the right', 'the camera is slightly lower and a bit to the right'];
-      const ang = ANG[(Number(String(sc.id).replace(/\D/g, '')) || 0) % ANG.length]!;
-      let txt = `${sc.visualIntent ?? ''} ${JSON.stringify(sc.shots ?? '')} ${sc.speaker ?? ''}`.toLowerCase();
-      const faces: Array<{ name: string; look: string; face: string }> = [];
-      for (const pc of [...(c.project.characters ?? [])].filter((x) => (x.entity ?? 'character') === 'character').sort((a, b) => b.name.length - a.name.length)) {
-        const k = pc.name.toLowerCase(); if (!k || !txt.includes(k)) continue; txt = txt.split(k).join(' ');
-        const fc = faceFile(c.projectDir, pc.name); if (fs.existsSync(fc) && faces.length < 4) faces.push({ name: pc.name, look: pc.look, face: fc });
-      }
-      const pr = `Same moment of the same scene seen from a slightly different camera angle: ${ang}. The same people in the same places doing the same thing, the same room, objects, lighting and colors; natural film still, no text.${faces.map((w, i) => ` ${w.name} has exactly the face and hair of image ${i + 2} and looks like: ${w.look}.`).join('')}`;
-      /* o redesenho às vezes posa o elenco de pé e de frente (catálogo), muda o lugar ou duplica alguém (ep2 microdrama s03/s05/s09,
-         28/12): o revisor compara com o quadro de antes; reprovado → fica o de antes */
-      const before = auto.replace(/\.png$/i, '.antes-angulo.png'); fs.copyFileSync(auto, before);
-      if (await qwenAngleRefresh(c, o, auto, pr, 0, faces.map((w) => w.face), true)) {
-        const dirA = path.dirname(auto);
-        const ans = await askProjectHarnessJson(c, 'Image 1 is a film frame; image 2 should be THE SAME moment seen from a slightly different camera angle. Reject image 2 if: the people are posed standing and facing the camera like a catalog photo when they were not in image 1; the place or the action changed (e.g. they left the car, stood up, sat down); any person appears twice or a person was added or lost; faces or clothes changed. Answer ONLY JSON: {"ok":true|false,"why":"short"}', [before, auto], dirA).catch(() => '');
-        const okA = /"ok"\s*:\s*true/i.test(ans), why = (/"why"\s*:\s*"([^"]*)/.exec(ans)?.[1] ?? '').slice(0, 100);
-        if (/"ok"\s*:\s*false/i.test(ans)) { fs.copyFileSync(before, auto); c.log(`storyboard: ${label} — outro ângulo reprovado (${why}); fica o quadro de antes`); }
-        else c.log(`storyboard: ${label} em outro ângulo (${ang})${okA ? '' : ' — sem resposta do revisor'}`);
-      }
-    }
+    /* o outro ângulo agora é feito ANTES da troca do elenco, no quadro do original (ver acima) */
     sc[key] = rel(auto);
     files.push(auto);
     c.log(`storyboard: ${label} pronto (${rel(auto)})`);
@@ -3594,15 +3628,18 @@ async function storyboardKeyframe(c: ExecContext, o: ExecutorOptions, orig: stri
   const roles = castRoles(scriptTxt);
   const prompt = `Image 1 is a frame of the ORIGINAL video. The NEW cast:\n${cast.map((x, i) => `${i + 1}. ${x.p.name}${roles.get(x.p.name.trim().toUpperCase()) ? ` — REPLACES ${roles.get(x.p.name.trim().toUpperCase())} (this role mapping is mandatory; find that original character in image 1 even if the new look is different)` : ''}: ${look(x.p.name).slice(0, 220)}${creatures.includes(x as never) ? ' (not in this scene\'s script: replace ONLY a creature/beast of the same role visible in image 1, never a human; null if there is none)' : ''}${extras.includes(x as never) ? ' (recurring character not named in this scene\'s text: replace ONLY the original person who plays this same role — same age and gender, e.g. the same child — if clearly visible in image 1, even in the background; null otherwise, never an unrelated extra)' : ''}${objects.includes(x as never) ? ' (an OBJECT, not a person: the object visible in image 1 that plays the same role in the story, e.g. the jewel or keepsake in a hand; null if no such object is visible)' : ''}`).join('\n')}\n`
     + 'For each new cast member, say which character VISIBLE in image 1 they replace, as a short phrase with species/kind, color and position (e.g. "the orange tabby cat on the left"), or null if none fits. Match by role and look; each visible character at most once.\n'
-    + 'Also give each target\'s bounding box in image 1 as [x0,y0,x1,y1] on a 0-1000 scale.\n'
+    + 'When no mapping is given, prefer matching by OUTFIT: a new cast member whose description wears the same garment colors as a visible person replaces THAT person (the new cast was dressed after the original actors).\n'
+    + 'Also give each target\'s bounding box in image 1 as [x0,y0,x1,y1] on a 0-1000 scale, covering the whole visible body.\n'
+    + 'Also give in "outfit" what that target wears in image 1 (garments and colors, a few words).\n'
     + 'Also list in "text" the box of EVERY caption, subtitle, watermark, channel logo or written text visible in image 1 (same 0-1000 scale; [] if none).\n'
-    + 'Answer ONLY JSON: {"map":[{"n":1,"target":"...","box":[x0,y0,x1,y1]}],"text":[[x0,y0,x1,y1]]}';
+    + 'Answer ONLY JSON: {"map":[{"n":1,"target":"...","box":[x0,y0,x1,y1],"outfit":"..."}],"text":[[x0,y0,x1,y1]]}';
   /* a imagem vai DENTRO da pasta do revisor (o harness só lê o que está nas raízes dele) */
   const local = path.join(dir, 'original' + path.extname(orig)); fs.copyFileSync(orig, local);
   const ans = await askProjectHarness(c, prompt, [local], dir);
   const map = parseCastMap(ans, cast.length);
   const boxes = parseCastBoxes(ans, cast.length);
   const textBoxes = parseTextBoxes(ans);
+  const outfits = parseCastOutfits(ans, cast.length);
   /* revisor SEM COTA ("You've hit your 5-hour limit"): a etapa falha — antes seguia com o guia desfocado e as 59 cenas do
      Knockout sairam sem troca de personagem (27/12) */
   if (/hit your .{0,20}limit|usage limit|rate.?limit|quota exceeded|limite de uso/i.test(ans)) throw new Error(`o revisor está sem cota (${ans.replace(/\s+/g, ' ').slice(0, 120)}) — tente depois que o limite liberar`);
@@ -3636,7 +3673,7 @@ async function storyboardKeyframe(c: ExecContext, o: ExecutorOptions, orig: stri
       const isObj = objects.includes(x as never);
       const one = isObj
         ? `Edit <Picture 1>, a frame of a live-action film: replace ${t} with the object from <Picture 2> (${x.p.name}); hands and fingers stay exactly as they are. Everything else stays exactly the same. Photorealistic film still.`
-        : `Edit <Picture 1>, a frame of a live-action film: ${t} becomes the person from <Picture 2> (${x.p.name}${look(x.p.name) ? `: ${look(x.p.name).slice(0, 220)}` : ''}) — exactly the face, facial features, apparent age, skin tone, hair color, hair length and hairstyle of <Picture 2>, and the clothes of <Picture 2>; nothing of the old person's face or hair remains. Keep EXACTLY the same framing, body pose, head turn, gaze direction and facial expression (eyes and mouth as in <Picture 1>), the same lighting, background and every other person and object unchanged. Photorealistic film still, natural skin texture.`;
+        : `Edit <Picture 1>, a frame of a live-action film: ${t} becomes the person from <Picture 2> (${x.p.name}${look(x.p.name) ? `: ${look(x.p.name).slice(0, 220)}` : ''}) — exactly the face, facial features, apparent age, skin tone, hair color, hair length and hairstyle of <Picture 2>, and the clothes of <Picture 2>${(() => { const g = lookGarments(look(x.p.name)); return g ? ` — CHANGE THE CLOTHES: ${outfits[i] ? `the ${outfits[i]} is removed and ` : ''}${x.p.name} now wears ${g}` : ''; })()}; nothing of the old person's face or hair remains. Keep EXACTLY the same framing, body pose, head turn, gaze direction and facial expression (eyes and mouth as in <Picture 1>), the same lighting, background and every other person and object unchanged. Photorealistic film still, natural skin texture.`;
       fs.writeFileSync(path.join(dir, `h3-image-prompt-${i + 1}.txt`), one);
       const bx = boxes[i];
       const tries = isObj || sp['storyboardFaceCheck'] === false ? 1 : 2;
@@ -3648,11 +3685,12 @@ async function storyboardKeyframe(c: ExecContext, o: ExecutorOptions, orig: stri
           const r = cropRect(bx, W0, H0, 0.35);
           const crop = dest.replace(/\.png$/, '-recorte.png');
           await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-i', base, '-vf', `crop=${r.w}:${r.h}:${r.x}:${r.y}`, crop], c.signal);
-          const raw = await comfyH3ImageEdit(c, o, crop, one, dest.replace(/\.png$/, '-recorte-troca.png'), [x.f!], 1 + Math.floor(Math.random() * 1e9));
+          const raw = await comfyH3ImageEdit(c, o, crop, one, dest.replace(/\.png$/, '-recorte-troca.png'), [x.f!], ((projectSeed(c.project, c.settings) || 4243) + k * 7919) % 2147483647);
           if (!raw) break;
-          cur = await featherPaste(c, base, raw, r, dest, false);
+          /* só a CAIXA da pessoa volta ao quadro: o recorte ampliado pegava quem estava ao lado (Vanessa no terno da Helena, ep2 s21, 28/12) */
+          cur = await pasteTight(c, base, raw, r, bx, W0, H0, dest);
         } else {
-          const raw = await comfyH3ImageEdit(c, o, base, one, dest.replace(/\.png$/, '-inteiro.png'), [x.f!], 1 + Math.floor(Math.random() * 1e9));
+          const raw = await comfyH3ImageEdit(c, o, base, one, dest.replace(/\.png$/, '-inteiro.png'), [x.f!], ((projectSeed(c.project, c.settings) || 4243) + k * 7919) % 2147483647);
           if (!raw) break;
           cur = bx && realisticKf ? await featherPaste(c, base, raw, cropRect(bx, W0, H0, 0.12), dest, true) : raw;
         }
@@ -3759,8 +3797,22 @@ async function storyboardKeyframe(c: ExecContext, o: ExecutorOptions, orig: stri
   /* QUEM VESTE O QUÊ: a troca do elenco pôs a loira (Vanessa) no terno vinho da Helena (Knockout ep2 microdrama s21/s26, 28/12) e o
      vídeo herdou o erro — o revisor confere cada pessoa do quadro com o retrato e o figurino dela; trocado → o Qwen corrige e confere de novo */
   if (sp['storyboardCastCheck'] !== false) {
-    const cast = refs.pictures.map((p, i) => ({ p, f: refs.files[i] })).filter((x) => x.p.role === 'character' && x.f && fs.existsSync(x.f)).slice(0, 4);
-    if (cast.length) cur = await storyboardCastCheck(c, o, cur, dir, cast.map((x) => ({ name: x.p.name, file: x.f!, look: c.project.characters?.find((pc) => pc.name.toLowerCase() === String(x.p.name).toLowerCase())?.look ?? '' })));
+    const ccast = refs.pictures.map((p, i) => ({ p, f: refs.files[i] })).filter((x) => x.p.role === 'character' && x.f && fs.existsSync(x.f)).slice(0, 4);
+    /* correção POR PESSOA: o recorte de quem está errado é refeito com a roupa do look escrita no pedido; só a caixa dela volta */
+    const fixOne = async (frame: string, name: string, fix: string): Promise<string | undefined> => {
+      const i = cast.findIndex((x) => upper(x.p.name) === upper(name)); const bx = i >= 0 ? boxes[i] : undefined;
+      if (!bx || !realisticKf) return undefined;
+      const d = await ff.run(c.settings.ffprobe, ['-v', 'error', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', frame], c.signal).then((x) => x.stdout.trim().split(',').map(Number));
+      const W = d[0] || 1280, H = d[1] || 720, r = cropRect(bx, W, H, 0.35);
+      const crop = path.join(dir, `fix-${i + 1}-recorte.png`);
+      await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-i', frame, '-vf', `crop=${r.w}:${r.h}:${r.x}:${r.y}`, crop], c.signal);
+      const g = lookGarments(look(name));
+      const pr = `Edit <Picture 1>, a frame of a live-action film: ${fix}. ${map?.[i] ?? 'That person'} is exactly the person from <Picture 2> (${name}): the same face, hair and ${g ? `clothes: ${g}` : 'clothes of <Picture 2>'}. Keep EXACTLY the same framing, body pose, gaze, lighting and background; no new people, nobody appears twice. Photorealistic film still.`;
+      const raw = await comfyH3ImageEdit(c, o, crop, pr, path.join(dir, `fix-${i + 1}-troca.png`), [cast[i]!.f!], ((projectSeed(c.project, c.settings) || 4243) + 3 * 7919) % 2147483647);
+      if (!raw) return undefined;
+      return pasteTight(c, frame, raw, r, bx, W, H, path.join(dir, `fix-${i + 1}.png`));
+    };
+    if (ccast.length) cur = await storyboardCastCheck(c, o, cur, dir, ccast.map((x) => ({ name: x.p.name, file: x.f!, look: c.project.characters?.find((pc) => pc.name.toLowerCase() === String(x.p.name).toLowerCase())?.look ?? '' })), fixOne);
   }
   if (sp['storyboardTextCheck'] !== false) cur = await storyboardTextCheck(c, o, cur, dir);
   fs.copyFileSync(cur, out); fs.writeFileSync(meta, sig + h3sig);
@@ -3789,18 +3841,33 @@ export async function storyboardTextCheck(c: ExecContext, o: ExecutorOptions, cu
 }
 /** Confere no quadro pronto se cada personagem está com o próprio rosto, cabelo e figurino (sem troca entre eles, sem gente
  *  duplicada, escala certa); se não, pede ao Qwen a correção que o revisor descreveu, com os retratos, e confere de novo uma vez. */
-export async function storyboardCastCheck(c: ExecContext, o: ExecutorOptions, cur: string, dir: string, cast: Array<{ name: string; file: string; look: string }>): Promise<string> {
+export async function storyboardCastCheck(c: ExecContext, o: ExecutorOptions, cur: string, dir: string, cast: Array<{ name: string; file: string; look: string }>,
+  fixOne?: (frame: string, name: string, fix: string) => Promise<string | undefined>): Promise<string> {
   const list = cast.map((x, i) => `image ${i + 2} = ${x.name}: ${x.look.slice(0, 260)}`).join('\n');
-  const ask = async (img: string): Promise<{ ok?: boolean; fix: string }> => {
+  const ask = async (img: string): Promise<{ ok?: boolean; fix: string; wrong: string[] }> => {
     const local = path.join(dir, 'confere-elenco' + path.extname(img)); fs.copyFileSync(img, local);
-    const ans = await askProjectHarnessJson(c, `Image 1 is a film still. The other images are the cast portraits:\n${list}\nCheck image 1: does every visible person match ONE cast member with that member's own face, hair color and outfit? Fail if two people swapped outfits or hair (e.g. the blonde wears the brunette's suit), a cast member appears twice, or a person is wildly out of scale (giant or miniature). Ignore camera angle and pose. Answer ONLY JSON: {"ok":true|false,"why":"short","fix":"one English edit instruction that fixes it, naming people by hair and position, e.g. 'the blonde woman on the left must wear the long dark green coat instead of the burgundy suit'"}`, [local, ...cast.map((x) => x.file)], dir).catch(() => '');
+    const ans = await askProjectHarnessJson(c, `Image 1 is a film still. The other images are the cast portraits:\n${list}\nCheck image 1: does every visible person match ONE cast member with that member's own face, hair color and outfit? Fail if two people swapped outfits or hair (e.g. the blonde wears the brunette's suit), a cast member appears twice, or a person is wildly out of scale (giant or miniature). Ignore camera angle and pose. Answer ONLY JSON: {"ok":true|false,"why":"short","fix":"one English edit instruction that fixes it, naming people by hair and position, e.g. 'the blonde woman on the left must wear the long dark green coat instead of the burgundy suit'","wrong":["cast names that are wrong"]}`, [local, ...cast.map((x) => x.file)], dir).catch(() => '');
     const m = /"ok"\s*:\s*(true|false)/i.exec(ans);
     const why = (/"why"\s*:\s*"([^"]*)/.exec(ans)?.[1] ?? '').slice(0, 120), fix = /"fix"\s*:\s*"([^"]*)/.exec(ans)?.[1] ?? '';
     if (m) c.log(`storyboard: conferência do elenco — ${m[1] === 'true' ? 'cada um com o próprio rosto e figurino' : `problema (${why})`}`);
-    return { ok: m ? m[1] === 'true' : undefined, fix };
+    const wrong = [...(/"wrong"\s*:\s*\[([^\]]*)\]/.exec(ans)?.[1] ?? '').matchAll(/"([^"]+)"/g)].map((x) => x[1]!.trim().toUpperCase());
+    return { ok: m ? m[1] === 'true' : undefined, fix, wrong };
   };
   const r = await ask(cur);
   if (r.ok !== false || !r.fix) return cur;
+  /* POR PESSOA: refaz só quem está errado, no recorte dela, com a roupa escrita no pedido — a correção do quadro inteiro com os 4
+     retratos duplicava gente (ep2 s26/s30, 28/12). Não passou na nova conferência → fica o quadro de antes (nunca um pior) */
+  if (fixOne) {
+    const who = cast.filter((x) => r.wrong.includes(x.name.trim().toUpperCase()));
+    if (!who.length) { c.log('storyboard: conferência do elenco — o revisor não disse quem está errado; fica o quadro como está'); return cur; }
+    let fixed = cur;
+    for (const x of who) { const g = await fixOne(fixed, x.name, r.fix).catch((e) => { if (c.signal.aborted) throw e; c.log(`storyboard: refazer ${x.name} falhou (${(e as Error).message.slice(0, 120)})`); return undefined; }); if (g) fixed = g; }
+    if (fixed === cur) return cur;
+    const again = await ask(fixed);
+    if (again.ok === false) { c.log(`storyboard: ${who.map((x) => x.name).join(', ')} refeito(s) e ainda errado(s) — fica o quadro de antes`); return cur; }
+    c.log(`storyboard: elenco corrigido — ${who.map((x) => x.name).join(', ')} refeito(s) no recorte`);
+    return fixed;
+  }
   const refsN = cast.map((x, i) => `<Picture ${i + 2}> is ${x.name}`).join('; ');
   const prompt = `Edit <Picture 1>: ${r.fix}. ${refsN}; each person keeps their own face, hair and outfit exactly as in their picture. Keep everything else exactly the same: the place, camera angle, framing, poses, objects, lighting, colors and grain. No text.`;
   const dest = path.join(dir, 'kf-elenco-qwen.png');
