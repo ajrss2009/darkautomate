@@ -67,7 +67,8 @@ export function wan2gpCliArgs(cliArgs: string[]): string[] {
  *  modelos de voz/música/efeito e quem já escolheu a atenção (VEDA, VSA) ficam como estão. Função pura. */
 export function withAttention(modelType: string, settings: Record<string, unknown>, mode = 'sol3'): Record<string, unknown> {
   if (!mode || mode === 'auto' || settings['override_attention'] || /attention_mode/.test(String(settings['overrides'] ?? ''))) return settings;
-  if (/tts|music|ace_step|voice|audio|sfx|foley|veda|vsa|yue|whisper|qwen3_tts/i.test(modelType)) return settings;
+  /* SEMPRE (pedido do usuário, 28/12): todo modelo do Wan2GP; só os que já trazem a própria atenção (VEDA, VSA) ficam como estão */
+  if (/veda|vsa/i.test(modelType)) return settings;
   const prev = String(settings['overrides'] ?? '').trim();
   return { ...settings, overrides: prev ? `${prev}, attention_mode='${mode}'` : `attention_mode='${mode}'` };
 }
@@ -152,6 +153,11 @@ export class Wan2gpClient {
   async generate(modelType: string, settings0: Record<string, unknown>, signal: AbortSignal, log: (l: string) => void): Promise<GenerateResult> {
     const settings = withAttention(modelType, settings0, this.cfg.attention);
     let r = await this.request({ op: 'generate', model_type: modelType, settings: wan2gpSafeSettings(settings) }, signal, log);
+    /* modelo que não aceita a atenção pedida: tenta de novo com a dele (só nesse caso) */
+    if (!r.ok && !r.cancelled && !signal.aborted && settings !== settings0 && /attention|sol3|sparse/i.test([...(r.errors ?? []), r.error ?? ''].join(' '))) {
+      log(`Wan2GP: ${modelType} não aceitou a Sol attention — tentando com a atenção padrão do modelo`);
+      r = await this.request({ op: 'generate', model_type: modelType, settings: wan2gpSafeSettings(settings0) }, signal, log);
+    }
     /* erro interno da GPU (cuDNN/CUDA): o processo fica com o contexto quebrado e TODA geração seguinte falha do mesmo jeito
        (Knockout 23/12: UltraFrame, depois HyperFlow, tudo "CUDNN_STATUS_INTERNAL_ERROR"). Reinicia o Wan2GP e tenta 1 vez. */
     if (!r.ok && !r.cancelled && !signal.aborted && gpuContextBroken([...(r.errors ?? []), r.error ?? ''].join(' '))) {
