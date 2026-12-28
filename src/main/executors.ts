@@ -3380,7 +3380,16 @@ async function remixStoryboardFrames(c: ExecContext, o: ExecutorOptions): Promis
         const fc = faceFile(c.projectDir, pc.name); if (fs.existsSync(fc) && faces.length < 4) faces.push({ name: pc.name, look: pc.look, face: fc });
       }
       const pr = `Same moment of the same scene seen from a slightly different camera angle: ${ang}. The same people in the same places doing the same thing, the same room, objects, lighting and colors; natural film still, no text.${faces.map((w, i) => ` ${w.name} has exactly the face and hair of image ${i + 2} and looks like: ${w.look}.`).join('')}`;
-      if (await qwenAngleRefresh(c, o, auto, pr, 0, faces.map((w) => w.face), true)) c.log(`storyboard: ${label} em outro ângulo (${ang})`);
+      /* o redesenho às vezes posa o elenco de pé e de frente (catálogo), muda o lugar ou duplica alguém (ep2 microdrama s03/s05/s09,
+         28/12): o revisor compara com o quadro de antes; reprovado → fica o de antes */
+      const before = auto.replace(/\.png$/i, '.antes-angulo.png'); fs.copyFileSync(auto, before);
+      if (await qwenAngleRefresh(c, o, auto, pr, 0, faces.map((w) => w.face), true)) {
+        const dirA = path.dirname(auto);
+        const ans = await askProjectHarnessJson(c, 'Image 1 is a film frame; image 2 should be THE SAME moment seen from a slightly different camera angle. Reject image 2 if: the people are posed standing and facing the camera like a catalog photo when they were not in image 1; the place or the action changed (e.g. they left the car, stood up, sat down); any person appears twice or a person was added or lost; faces or clothes changed. Answer ONLY JSON: {"ok":true|false,"why":"short"}', [before, auto], dirA).catch(() => '');
+        const okA = /"ok"\s*:\s*true/i.test(ans), why = (/"why"\s*:\s*"([^"]*)/.exec(ans)?.[1] ?? '').slice(0, 100);
+        if (/"ok"\s*:\s*false/i.test(ans)) { fs.copyFileSync(before, auto); c.log(`storyboard: ${label} — outro ângulo reprovado (${why}); fica o quadro de antes`); }
+        else c.log(`storyboard: ${label} em outro ângulo (${ang})${okA ? '' : ' — sem resposta do revisor'}`);
+      }
     }
     sc[key] = rel(auto);
     files.push(auto);
