@@ -3216,7 +3216,7 @@ async function wan2gpQwenControl(c: ExecContext, o: ExecutorOptions, frame: stri
   const sp = (c.step.params ?? {}) as Record<string, unknown>;
   const dq = await ff.run(c.settings.ffprobe, ['-v', 'error', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', frame], c.signal).then((r) => r.stdout.trim().split(',').map(Number)).catch(() => [720, 1280]);
   const sq = fitArea(dq[0] || 720, dq[1] || 1280, 1, 16);
-  const model = String(sp['frameControlModel'] ?? 'qwen_image_21_turbo_7B');
+  const model = String(sp['frameControlModel'] ?? 'qwen_image_21_7B') /* BASE (30 passos): no plano médio de 3 pessoas o Turbo perdia as roupas (Helena de bege) e o base acertou — Knockout ep2 s26, 28/12 */;
   c.log(`Qwen Image 2.1 no Wan2GP com ControlNet (${mode === 'pose' ? 'pose' : 'profundidade'}): quadro com ${refs.length} folha(s)…`);
   const wq = Wan2gpClient.get(cfg, path.join(o.toolsDir ?? path.resolve(__dirname, '../../tools'), 'wan2gp_bridge.py'));
   const rq = await wq.generate(model, {
