@@ -92,6 +92,7 @@ export const MCP_TOOLS: McpTool[] = [
       faceSheets: bool('folha de personagem em 2 imagens para o H3: close do rosto + corpo 3/4 frente e costas com o rosto borrado'),
       harness: str('harness de IA de texto/revisão do projeto (ex.: antigravity, claude, codex) — vai primeiro em todas as etapas de harness e vira o revisor do projeto; o Claude sai da rota quando outro é escolhido'),
       harnessModel: str('modelo do harness escolhido (opcional, ex.: gemini-4-hydrogen-medium)'),
+      videoEngine: str('vídeo SÓ num motor local: "ultraframe" = Wan2GP MiniMax H3 UltraFrame com o 1º e o último quadro do storyboard'),
       videoGuru: str('vídeo no Guru Studio com o MiniMax H3 (hailuo-03) usando o 1º e o último quadro do storyboard (Qwen Image 2.1): conta do Guru, ex.: g1'),
       continueFrom: str('➕ Parte N: id do projeto anterior — a parte nova herda elenco (retratos e vozes), rota, estilo e configurações dele e continua a história'),
       cloneEngine: str('clonar vídeo: h3swap (MiniMax H3 Character Swap, PADRÃO) | viggle (Viggle 2, quadro a quadro, lento) | h3 (MiniMax H3 vídeo-para-vídeo) | guru (Guru Motion Control) | h3wan (só a troca no H3 do Wan2GP direto no vídeo original, sem Guru) | guruh3 (Guru Motion e depois a troca no H3 do Wan2GP) | h3trechos (MiniMax H3 Ref2VA UltraFrame do Wan2GP em trechos de 5 s, vários personagens) — escolhe a skill e a rota do clone. Vídeo e anexos aceitam link (Instagram, TikTok, YouTube)'),
@@ -360,6 +361,13 @@ export function createMcpServer(deps: McpDeps) {
         if (typeof args.continueFrom === 'string' && args.continueFrom.trim()) {
           if (!deps.continuePart) notes.push('continuação: indisponível nesta versão');
           else { try { const c = deps.continuePart(args.continueFrom.trim(), p.id); notes.push(`parte ${c.part} de ${args.continueFrom.trim()}: ${c.characters} personagem(ns), ${c.copied} retrato(s)/cenário(s) copiados`); } catch (e) { notes.push(`continuação falhou (${(e as Error).message.slice(0, 120)})`); } }
+        }
+        /* depois da continuação (que copia a rota da parte anterior quando a skill é a mesma) */
+        if (args.videoEngine === 'ultraframe') {
+          const q = ops.readProject(s, p.id);
+          const vs = q.route?.steps.find((st) => st.kind === 'video');
+          if (vs) { vs.bindings = [{ type: 'wan2gp', template: 'wan2gp-h3-ultraframe-fl2va.json' } as never]; vs.label = 'Clipe no Wan2GP local — MiniMax H3 UltraFrame com o 1º e o último quadro'; }
+          ops.saveProjectFile(s, q); notes.push('vídeo só no Wan2GP local (MiniMax H3 UltraFrame, 1º e último quadro)');
         }
         return text(`projeto criado: ${p.id}${notes.length ? ` (${notes.join('; ')})` : ''}\n${JSON.stringify({ id: p.id, name: p.name, routeId: p.routeId, skillId: p.skillId, aspect: p.aspect, durationSec: p.targetDurationSec }, null, 1)}`);
       }
