@@ -2254,6 +2254,12 @@ const wan2gpExec = (o: ExecutorOptions): Executor => async (c) => {
   const firstFile = c.scene ? sceneFrameFile(c.project, c.scene, c.projectDir, 'first') : undefined;
   const firstImg = firstFile && fs.existsSync(firstFile) ? firstFile : prevImg;
   if (firstImg) vars['init_image'] = firstImg;                       // caminho absoluto local
+  /* 1º E ÚLTIMO QUADRO no H3 local (Remix de microdrama): o template só de início (S) vai com início+fim (SE) quando a cena tem os dois */
+  const lastFile = c.scene && firstFile && fs.existsSync(firstFile) ? sceneFrameFile(c.project, c.scene, c.projectDir, 'last') : undefined;
+  if (lastFile && fs.existsSync(lastFile) && path.resolve(lastFile) !== path.resolve(firstFile!) && c.step.kind === 'video' && /^minimax_h3/.test(tpl.model_type) && tpl.settings['image_prompt_type'] === 'S' && tpl.settings['image_start']) {
+    tpl.settings['image_prompt_type'] = 'SE'; tpl.settings['image_end'] = '{{end_image}}'; vars['end_image'] = lastFile;
+    c.log('Wan2GP: MiniMax H3 com o 1º e o último quadro da cena');
+  }
   /* imagem->vídeo SEM quadro de abertura (remix: cena além do fim do original, ou a troca no quadro falhou — Knockout ep1
      s27–s29, 27/12): o 1º quadro sai do Qwen Image 2.1 Turbo no Wan2GP com o elenco da cena como referência */
   if (!vars['init_image'] && c.step.kind === 'video' && c.scene && c.sceneDir && JSON.stringify(tpl.settings ?? {}).includes('{{init_image}}')) {
