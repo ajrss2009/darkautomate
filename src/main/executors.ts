@@ -3725,7 +3725,8 @@ async function storyboardKeyframe(c: ExecContext, o: ExecutorOptions, orig: stri
     if (people.length) {
       const files: string[] = []; const lines: string[] = [];
       for (const { x, i } of people) {
-        files.push(x.f!); const k = files.length, g = lookGarments(look(x.p.name));
+        /* roupa POR EXTENSO: sem ela o plano aberto saía com o casaco errado (s30: VANESSA de preto, folha verde) — o figurino da cena vale antes do look */
+        files.push(x.f!); const k = files.length, g = (c.scene ? projectSceneOutfit(c.project, c.scene, x.p.name) : '') || lookGarments(look(x.p.name));
         lines.push(`<image${k}> is ${x.p.name}${look(x.p.name) ? ` (${look(x.p.name).slice(0, 200)})` : ''}: in the picture ${x.p.name} is ${controlPlace(boxes[i])}, exactly where ${map[i]} is in the control image, with the same pose, gaze and gesture, with exactly the face, hair and ${g ? `clothes of <image${k}>: ${g}` : `clothes of <image${k}>`}.`);
       }
       for (const { x, i } of objs) { files.push(x.f!); lines.push(`<image${files.length}> is the ${x.p.name}, where ${map[i]} is in the control image. ${objectStateNote(map[i] ?? '')}`); }
