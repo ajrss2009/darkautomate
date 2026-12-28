@@ -3629,7 +3629,7 @@ async function storyboardKeyframe(c: ExecContext, o: ExecutorOptions, orig: stri
   /* quem substitui quem vem do ROTEIRO ("- LOIRA (replaces the red-haired fighter): …"): o revisor casava pela aparência e trocava os papéis (lutadoras s01) */
   let scriptTxt = ''; try { scriptTxt = fs.readFileSync(path.join(c.projectDir, 'script.md'), 'utf8'); } catch { /* sem roteiro */ }
   const roles = castRoles(scriptTxt);
-  const prompt = `Image 1 is a frame of the ORIGINAL video. The NEW cast:\n${cast.map((x, i) => `${i + 1}. ${x.p.name}${roles.get(x.p.name.trim().toUpperCase()) ? ` — REPLACES ${roles.get(x.p.name.trim().toUpperCase())} (this role mapping is mandatory; find that original character in image 1 even if the new look is different)` : ''}: ${look(x.p.name).slice(0, 220)}${creatures.includes(x as never) ? ' (not in this scene\'s script: replace ONLY a creature/beast of the same role visible in image 1, never a human; null if there is none)' : ''}${extras.includes(x as never) ? ' (recurring character not named in this scene\'s text: replace ONLY the original person who plays this same role — same age and gender, e.g. the same child — if clearly visible in image 1, even in the background; null otherwise, never an unrelated extra)' : ''}${objects.includes(x as never) ? ' (an OBJECT, not a person: the object visible in image 1 that plays the same role in the story, e.g. the jewel or keepsake in a hand; null if no such object is visible)' : ''}`).join('\n')}\n`
+  const prompt = `Image 1 is a frame of the ORIGINAL video. The NEW cast:\n${cast.map((x, i) => `${i + 1}. ${x.p.name}${roles.get(x.p.name.trim().toUpperCase()) ? ` — REPLACES ${roles.get(x.p.name.trim().toUpperCase())} (this role mapping is mandatory; find that original character in image 1 even if the new look is different)` : ''}: ${look(x.p.name).slice(0, 220)}${creatures.includes(x as never) ? ' (not in this scene\'s script: replace ONLY a creature/beast of the same role visible in image 1, never a human; null if there is none)' : ''}${extras.includes(x as never) ? ' (recurring character not named in this scene\'s text: replace ONLY the original person who plays this same role — same age and gender, e.g. the same child — if clearly visible in image 1, even in the background; null otherwise, never an unrelated extra)' : ''}${objects.includes(x as never) ? ' (an OBJECT, not a person: the object visible in image 1 that plays the same role in the story, e.g. the jewel or keepsake in a hand; say in the phrase if it is broken, shattered, open or spilled; null if no such object is visible)' : ''}`).join('\n')}\n`
     + 'For each new cast member, say which character VISIBLE in image 1 they replace, as a short phrase with species/kind, color and position (e.g. "the orange tabby cat on the left"), or null if none fits. Match by role and look; each visible character at most once.\n'
     + 'When no mapping is given, prefer matching by OUTFIT: a new cast member whose description wears the same garment colors as a visible person replaces THAT person (the new cast was dressed after the original actors).\n'
     + 'Also give each target\'s bounding box in image 1 as [x0,y0,x1,y1] on a 0-1000 scale, covering the whole visible body.\n'
@@ -3677,7 +3677,7 @@ async function storyboardKeyframe(c: ExecContext, o: ExecutorOptions, orig: stri
       const t = map[i]; if (!t) continue;
       const isObj = objects.includes(x as never);
       const one = isObj
-        ? `Edit <Picture 1>, a frame of a live-action film: replace ${t} with the object from <Picture 2> (${x.p.name}); hands and fingers stay exactly as they are. Everything else stays exactly the same. Photorealistic film still.`
+        ? `Edit <Picture 1>, a frame of a live-action film: replace ${t} with the object from <Picture 2> (${x.p.name}); hands and fingers stay exactly as they are. ${objectStateNote(t)}Everything else stays exactly the same. Photorealistic film still.`
         : `Edit <Picture 1>, a frame of a live-action film: ${t} becomes the person from <Picture 2> (${x.p.name}${look(x.p.name) ? `: ${look(x.p.name).slice(0, 220)}` : ''}) — exactly the face, facial features, apparent age, skin tone, hair color, hair length and hairstyle of <Picture 2>, and the clothes of <Picture 2>${(() => { const g = lookGarments(look(x.p.name)); return g ? ` — CHANGE THE CLOTHES: ${outfits[i] ? `the ${outfits[i]} is removed and ` : ''}${x.p.name} now wears ${g}` : ''; })()}; nothing of the old person's face or hair remains. Keep EXACTLY the same framing, body pose, head turn, gaze direction and facial expression (eyes and mouth as in <Picture 1>), the same lighting, background and every other person and object unchanged. Photorealistic film still, natural skin texture.`;
       fs.writeFileSync(path.join(dir, `h3-image-prompt-${i + 1}.txt`), one);
       const bx = boxes[i];
@@ -3713,7 +3713,7 @@ async function storyboardKeyframe(c: ExecContext, o: ExecutorOptions, orig: stri
   for (const [i, x] of (h3done ? [] : cast).entries()) {
     const t = map[i];
     if (!t) continue;
-    const who = objects.includes(x as never) ? `the object ${x.p.name}${look(x.p.name) ? `, ${look(x.p.name)}` : ''}. It replaces ${t}; hands and fingers stay exactly as they are.` : `${x.p.name}${look(x.p.name) ? `, ${look(x.p.name)}` : ''}. It replaces ${t}.`;
+    const who = objects.includes(x as never) ? `the object ${x.p.name}${look(x.p.name) ? `, ${look(x.p.name)}` : ''}. It replaces ${t}; hands and fingers stay exactly as they are. ${objectStateNote(t)}` : `${x.p.name}${look(x.p.name) ? `, ${look(x.p.name)}` : ''}. It replaces ${t}.`;
     const bx = boxes[i];
     /* com a caixa do revisor, a troca é SEMPRE no recorte e cola de volta: no quadro inteiro o Qwen mudava pouco o pequeno (gatinho tigrado)
        ou trocava os DOIS (a gata branca também virou o frajola, s01 15/12) */
@@ -3834,6 +3834,12 @@ export function sameTargetDrops(boxes: Array<number[] | undefined | null>): numb
   boxes.forEach((b, i) => { if (b && b.length >= 4 && boxes.slice(0, i).some((a, j) => a && a.length >= 4 && !out.includes(j) && iou(a, b) >= 0.6)) out.push(i); });
   return out;
 }
+/** O objeto do original está QUEBRADO/aberto/derramado ("the shattered snow globe…")? A troca pela folha (globo inteiro) desfazia o
+ *  estrago da história (Knockout ep2 s30, 28/12): o pedido manda o objeto novo ficar no MESMO estado. Função pura. */
+export function objectStateNote(target: string): string {
+  const m = /\b(shattered|broken|smashed|cracked|crushed|torn|ripped|burnt|burned|spilled|spilt|melted|open(?:ed)?|bent|dented|in pieces|destroyed)\b/i.exec(target);
+  return m ? `The new object is in exactly the same state as in <Picture 1>: ${m[1]!.toLowerCase()} (e.g. glass shards, pieces and debris on the floor stay), NOT intact. ` : '';
+}
 /** Nomes do elenco citados num texto livre do revisor (palavra inteira, sem caixa). Função pura. */
 export function castNamedIn(text: string, names: string[]): string[] {
   const t = text.toUpperCase();
@@ -3920,9 +3926,47 @@ export function cloneSwapPairs(script: string): Array<{ sai: string; entra?: str
   return sai.sort((x, y) => x.n - y.n).map((s) => ({ sai: s.v, entra: ent.find((e) => e.n === s.n)?.v }));
 }
 const guruLocks = new Map<string, { active: number; waiting: Array<() => void> }>();
+/** Cena do remix com CORTE (2+ planos) e 1º e último quadro: um clipe por plano — o 1º plano sai do 1º quadro, o 2º do último
+ *  quadro —, cada um cortado no tempo do plano e juntos com corte seco. Com os dois quadros num clipe só o H3 inventava o corte
+ *  e duplicava a Vanessa (Knockout ep2 s26, 28/12). Devolve os planos ou undefined quando a cena não se divide. Função pura. */
+export function guruShotParts(scene: Pick<Scene, 'shots' | 'durationSec' | 'firstFrame' | 'lastFrame'>): Array<{ first: string; start: number; dur: number; shots: NonNullable<Scene['shots']> }> | undefined {
+  const sh = scene.shots ?? [], dur = Number(scene.durationSec) || 0;
+  if (sh.length < 2 || !scene.firstFrame || !scene.lastFrame || !(dur > 0)) return undefined;
+  const cut = Number(sh[1]!.t);
+  if (!(cut >= 0.5) || !(dur - cut >= 0.5)) return undefined;
+  return [
+    { first: scene.firstFrame, start: 0, dur: cut, shots: [sh[0]!] },
+    { first: scene.lastFrame, start: cut, dur: dur - cut, shots: sh.slice(1).map((x) => ({ ...x, t: Math.max(0, Number(x.t ?? cut) - cut) })) },
+  ];
+}
+async function guruSplitShots(c: ExecContext, parts: NonNullable<ReturnType<typeof guruShotParts>>): Promise<ExecResult> {
+  const scene = c.scene!, dest = primaryFile('video', c);
+  const make = async (): Promise<void> => {
+    const segs: string[] = [];
+    for (const [n, pt] of parts.entries()) {
+      const sd = path.join(c.sceneDir!, 'planos', `p${n + 1}`); fs.mkdirSync(path.join(sd, 'clips'), { recursive: true });
+      const sub = { ...scene, firstFrame: pt.first, lastFrame: undefined, shots: pt.shots, durationSec: Math.max(5, Math.ceil(pt.dur)) } as Scene;
+      c.log(`Guru Studio: plano ${n + 1}/${parts.length} da cena (${pt.dur.toFixed(1)} s) a partir do ${n === 0 ? '1º' : 'último'} quadro`);
+      const r = await guruExec({ ...c, scene: sub, sceneDir: sd, step: { ...c.step, params: { ...(c.step.params ?? {}), _guruPart: n + 1 } } } as ExecContext);
+      const got = r.files[0]; if (!got || !fs.existsSync(got)) throw new Error(`Guru Studio: o plano ${n + 1} da cena não saiu`);
+      const cut = path.join(sd, 'plano.mp4');
+      await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-i', got, '-t', pt.dur.toFixed(3), '-c:v', 'libx264', '-crf', '17', '-pix_fmt', 'yuv420p', '-r', '24', '-c:a', 'aac', '-ar', '48000', '-ac', '2', cut], c.signal);
+      segs.push(cut);
+    }
+    fs.mkdirSync(path.dirname(dest), { recursive: true });
+    await ff.concat(c.settings.ffmpeg, segs, dest, c.signal);
+    c.log(`Guru Studio: cena com corte em ${parts.length} clipes (um por plano), juntos com corte seco`);
+  };
+  await make();
+  await remixFidelityPass(c, scene, dest, async () => { await make(); });
+  return { files: [dest] };
+}
 async function guruExec(c: ExecContext): Promise<ExecResult> {
   const b = c.binding as FlowBinding;
   const k = c.step.kind;
+  { const pr = (c.step.params ?? {}) as Record<string, unknown>;
+    const parts = k === 'video' && c.scene && c.sceneDir && !pr['_guruPart'] && pr['guruSplitShots'] !== false && /remix/i.test(c.project.skillId ?? '') ? guruShotParts(c.scene) : undefined;
+    if (parts) return guruSplitShots(c, parts); }
   if (k !== 'video' && k !== 'image' && k !== 'thumbnail') throw new Error(`o Guru Studio gera imagem ou vídeo (etapa "${k}" não suportada)`);
   if (k === 'video' && !c.scene) throw new Error('o Guru Studio gera o vídeo das cenas (etapa de vídeo)');
   const acc = flowAccount(c.settings, c.project.flowAccount || b.account);
@@ -4030,7 +4074,7 @@ async function guruExec(c: ExecContext): Promise<ExecResult> {
         if (defect) { fs.rmSync(dest, { force: true }); throw new Error(`Guru Studio: ${m.name} entregou ${defect}`); }
         guruNote(id, true);
         /* REVISOR DE FIDELIDADE DO REMIX: câmera, enquadramento, posição, luz e energia contra o plano do original; desvio → refaz 1 vez */
-        await remixFidelityPass(c, scene, dest, async (extra) => { await gen(guruPrompt(basePrompt + extra)); });
+        if (!(c.step.params as Record<string, unknown> | undefined)?.['_guruPart']) await remixFidelityPass(c, scene, dest, async (extra) => { await gen(guruPrompt(basePrompt + extra)); });
         if (id !== preferred) c.log(`Guru Studio: cena gerada com ${m.name} (${m.provider ?? 'Guru Studio'}) — o modelo pedido falhou`);
         return { files: [dest] };
       } catch (e) {
