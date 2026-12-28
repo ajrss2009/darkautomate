@@ -1807,17 +1807,17 @@ export const NS_ROUTES = [
     route.id = 'remix-microdrama';
     route.name = 'Remix de microdrama — Qwen 2.1 em outro ângulo + MiniMax H3 com 1º e último quadro (trilha de drama sempre)';
     /* QUADROS: Qwen Image 2.1 no Wan2GP com as folhas do elenco, redesenhados em outro ângulo (mesmo ângulo no início e no fim da cena);
-       VÍDEO: o 1º e o último quadro vão ao MiniMax H3 — Guru Studio, snapgen.ai, H3 FL2VA local; LTX local por último (27/12) */
+       VÍDEO, nesta ordem: Guru Studio (MiniMax H3), Wan2GP H3 UltraFrame, snapgen.ai, Wan2GP LTX (27/12) */
     for (const st of route.steps) {
       if (st.id === 'storyboard_frames') { st.enabled = true; st.params = { ...(st.params ?? {}), frameImageModel: 'qwen21', storyboardBigFaceRef2v: false, newAngle: true }; st.label = 'Quadros de início e fim — Qwen 2.1 com as folhas do elenco, em outro ângulo'; }
       if (st.kind === 'video') {
         st.bindings = [
           { type: 'flow', site: 'guru', account: 'g1', model: 'hailuo-03' },
+          { type: 'wan2gp', template: 'wan2gp-h3-ultraframe-fl2va.json' },
           { type: 'api', provider: 'snapgen', model: 'minimax-h3_standard' },
-          { type: 'wan2gp', template: 'wan2gp-h3-fl2va-hyperflow.json' },
           { type: 'wan2gp', template: 'wan2gp-ltx2-i2v.json' },
         ];
-        st.label = 'Clipe com o 1º e o último quadro — MiniMax H3 (Guru Studio → snapgen.ai → H3 local) ou LTX';
+        st.label = 'Clipe com o 1º e o último quadro — Guru H3 → Wan2GP UltraFrame → snapgen.ai → Wan2GP LTX';
         if (!st.dependsOn.includes('storyboard_frames')) st.dependsOn.push('storyboard_frames');
       }
       if (st.id === 'thumbnail') st.bindings = [{ type: 'builtin', tool: 'frame-thumbnail' }];
