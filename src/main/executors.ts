@@ -3723,8 +3723,33 @@ async function storyboardKeyframe(c: ExecContext, o: ExecutorOptions, orig: stri
       if (ed) { cur = ed; c.log(`storyboard do original: legendas/marcas removidas, ambiente ${set.strength === 'strong' ? 'redesenhado (forte, pelo pedido do projeto)' : set.strength === 'none' ? 'mantido (pedido do projeto)' : 'mudado (leve)'}: ${set.set.slice(0, 90)}…`); }
     } catch (e) { if (c.signal.aborted) throw e; c.log(`storyboard do original: limpeza/ambiente falhou (${(e as Error).message.slice(0, 160)}) — segue com o quadro trocado`); }
   }
+  /* CONFERÊNCIA FINAL DO TEXTO: a legenda do original passava sem ser achada (Knockout ep2 s02 'Surprise me', s04) e o delogo de
+     caixa grande deixava listras de código de barras (s16) — o revisor olha o quadro PRONTO; sobrou letra ou mancha → o Qwen
+     limpa o quadro inteiro (pessoas, câmera e luz iguais) e confere de novo uma vez (27/12) */
+  if (sp['storyboardTextCheck'] !== false) cur = await storyboardTextCheck(c, o, cur, dir);
   fs.copyFileSync(cur, out); fs.writeFileSync(meta, sig + h3sig);
   return out;
+}
+/** O quadro pronto ainda tem letra, legenda, marca d'água ou remendo listrado? Sim → edição de limpeza pelo Qwen (Wan2GP, ou ComfyUI)
+ *  e nova conferência. Devolve o quadro a usar (o mesmo se estiver limpo ou se a limpeza falhar). */
+export async function storyboardTextCheck(c: ExecContext, o: ExecutorOptions, cur: string, dir: string): Promise<string> {
+  const ask = async (img: string): Promise<boolean | undefined> => {
+    const local = path.join(dir, 'confere-texto' + path.extname(img)); fs.copyFileSync(img, local);
+    const ans = await askProjectHarness(c, 'Look at image 1, a film still. Is there ANY visible written text in it: a caption or subtitle, letters or words, a watermark or logo, a number overlay — or a smeared, streaked or barcode-like rectangular patch where text was erased? Signs or labels that are naturally part of the set do not count only if they are unreadable. Answer ONLY JSON: {"text":true|false,"what":"short"}', [local], dir).catch(() => '');
+    const m = /"text"\s*:\s*(true|false)/i.exec(ans);
+    if (m) c.log(`storyboard: conferência de texto — ${m[1] === 'true' ? `tem texto/mancha (${(/"what"\s*:\s*"([^"]*)/.exec(ans)?.[1] ?? '').slice(0, 80)})` : 'limpo'}`);
+    return m ? m[1] === 'true' : undefined;
+  };
+  if (!(await ask(cur))) return cur;
+  const prompt = 'Edit <Picture 1>: remove every caption, subtitle, written word, letter, number, watermark and logo, and any smeared, streaked or barcode-like patch; repaint those areas naturally with what is behind them. No text anywhere. Keep everything else exactly the same: every person, face, hair, clothes, pose, expression and position, the objects they hold, the camera angle, framing, lighting, colors and grain.';
+  const dest = path.join(dir, 'kf-sem-texto-qwen.png');
+  let ed: string | undefined;
+  try { ed = frameImageModel(c) === 'qwen21' ? await wan2gpH3ImageEdit(c, o, cur, prompt, dest, [], 4242) : await comfyQwenEdit(c, o, cur, prompt.replace('<Picture 1>', '<image1>'), dest, []); }
+  catch (e) { if (c.signal.aborted) throw e; c.log(`storyboard: limpeza do texto pelo Qwen falhou (${(e as Error).message.slice(0, 140)}) — fica o quadro como está`); return cur; }
+  if (!ed || !fs.existsSync(ed)) return cur;
+  const still = await ask(ed);
+  c.log(still ? 'storyboard: o texto continuou depois da limpeza — fica a versão limpa mesmo assim' : 'storyboard: texto/mancha removido pelo Qwen no quadro inteiro');
+  return ed;
 }
 export function cloneSwapPairs(script: string): Array<{ sai: string; entra?: string }> {
   const sai = [...script.matchAll(/^SAI(?:\s*(\d+))?\s*:\s*(.+)$/gim)].map((m) => ({ n: Number(m[1] ?? 1), v: m[2]!.trim() }));
