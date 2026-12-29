@@ -857,7 +857,7 @@ console.log('drama-extras tests: OK');
     const mr = ns.NS_ROUTES.find((r) => r.id === 'remix-microdrama-descricao');
     assert.ok(md && mr, 'skill e rota padrão "Microdrama por descrição"'); assert.equal(md!.aspect, '9:16'); assert.ok(md!.faceSheets);
     const sb = mr!.steps.find((st) => st.id === 'storyboard_frames'); assert.equal((sb?.params as Record<string, unknown>)?.['frameControl'], 'describe');
-    assert.equal((sb?.params as Record<string, unknown>)?.['describeEngine'], 'krea2-ident');
+    assert.equal((sb?.params as Record<string, unknown>)?.['describeEngine'], 'nano-banana');
     { const kp = kreaIdentPrompt(['<image1> is HELENA (32): HELENA has exactly the face, hair and clothes of <image1>: blazer.', '<image2> is LUCAS (5): clothes of <image2>.'], 'A medium shot in a car.', 'night limo', 2);
       assert.ok(/^image 1 is HELENA/.test(kp) && /clothes of image 2/.test(kp) && !/<image/.test(kp) && /Restage them/.test(kp) && /Exactly 2 people/.test(kp)); }
     assert.ok(/MICRODRAMA POR DESCRIÇÃO/.test(md!.steps.scene_plan) && /MESMO RITMO/.test(md!.steps.scene_plan));

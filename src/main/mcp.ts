@@ -81,6 +81,7 @@ export const MCP_TOOLS: McpTool[] = [
       aspect: { type: 'string', enum: ['9:16', '16:9', '1:1', '4:5'], description: 'formato' },
       durationSec: num('duração alvo em segundos'),
       period: str('estilo de época: anos50 | cinema-classico | none | auto (opcional)'),
+      videoStyle: str('estilo visual (texto do estilo, ex.: o de "Human After All" — estilos com LoRA de imagem fazem as folhas no Krea 2/Z-Image com a LoRA)'),
       language: str('idioma do vídeo (ex.: pt-BR)'),
       quality: { type: 'string', enum: ['standard', 'depth', 'polished', 'verified', 'ultra'], description: 'nível de qualidade' },
       plugins: arr('ids de plugins (formato Claude) aplicados ao projeto', { type: 'string' }),
@@ -287,6 +288,7 @@ export function createMcpServer(deps: McpDeps) {
           sceneConcurrency: typeof args.sceneConcurrency === 'number' ? args.sceneConcurrency : undefined,
           maxProductionMin: typeof args.maxProductionMin === 'number' ? args.maxProductionMin : undefined,
         });
+        if (typeof args.videoStyle === 'string' && args.videoStyle.trim()) ops.updateProject(s, p.id, { videoStyle: args.videoStyle.trim() });
         if (typeof args.period === 'string' && ['anos50', 'cinema-classico', 'none', 'auto'].includes(args.period)) ops.updateProject(s, p.id, { period: args.period });
         /* anexos (páginas de HQ, quadros de storyboard, folhas de personagem) e itens da biblioteca com folha */
         const notes: string[] = [];
