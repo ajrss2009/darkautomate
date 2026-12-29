@@ -82,8 +82,9 @@ export interface H3SceneSpec {
 
 const LANG: Record<string, string> = { pt: 'Portuguese', en: 'English', es: 'Spanish', fr: 'French', de: 'German', it: 'Italian', ja: 'Japanese', ko: 'Korean', zh: 'Chinese' };
 export const h3LanguageName = (code?: string): string => LANG[(code ?? 'pt').slice(0, 2).toLowerCase()] ?? 'Portuguese';
+/** Regra de sotaque das falas em português do Brasil. Função pura. */
+export const brazilianAccentNote = (): string => 'Every spoken line is Brazilian Portuguese (pt-BR) spoken by native Brazilians with a natural Brazilian accent and Brazilian intonation; never European Portuguese, never Spanish, never an English or foreign accent.';
 
-/** MM:SS.mmm */
 /** Personagens que o plano mostra só em parte ("HELENA's shoulder in the left foreground", "…, whose profile and hand … are
  *  visible on the left"). Função pura. */
 export function partialFigures(action: string, names: string[]): string[] {
@@ -274,6 +275,8 @@ export function buildRef2vPrompt(spec: H3SceneSpec): string {
   const pics = spec.pictures ?? [];
   const head: string[] = [];
   head.push(sentence(spec.style || 'Cinematic live-action, photorealistic, natural film grain'));
+  /* SOTAQUE: só "[Portuguese]" na fala fazia o H3 falar com sotaque estrangeiro/europeu (ep2 s01) */
+  if (/^pt/i.test(spec.language ?? 'pt') && (spec.shots ?? []).some((x) => !!x.line)) head.push(brazilianAccentNote());
   /* vídeo-para-vídeo: o trecho original manda em tudo, menos no personagem trocado */
   if (spec.sourceVideo) head.push('<Video 1> is the source video: the result follows its exact camera, shots, cuts, motion, timing, poses, the other characters, background, art style and soundtrack, frame by frame; ONLY the main character changes into the new character shown in the pictures, everywhere it appears. The video starts exactly on the opening frame picture.');
   /* remix com storyboard do original: o quadro-chave refeito com o elenco novo abre o vídeo — enquadramento do original */

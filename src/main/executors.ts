@@ -3282,6 +3282,22 @@ async function wan2gpQwenControl(c: ExecContext, o: ExecutorOptions, frame: stri
   return dest;
 }
 /** Onde a pessoa está no quadro, pela caixa do revisor (0–1000): "on the left, in the foreground". Função pura. */
+/** Pessoa que o original mostra só em parte na borda (caixa encostada na lateral, estreita, ou o revisor disse ombro/costas/perfil):
+ *  'left' | 'right' | undefined. Caixa em 0–1000. Função pura. */
+export function edgeFigure(box: number[] | null | undefined, who: string): 'left' | 'right' | undefined {
+  if (!box || box.length < 4) return undefined;
+  const side = box[0]! <= 25 ? 'left' : box[2]! >= 975 ? 'right' : undefined;
+  if (!side) return undefined;
+  return (box[2]! - box[0]!) < 260 || /shoulder|back of|from behind|profile|partial|cut off|cropped|edge|blurred|out of focus|over-the-shoulder/i.test(who) ? side : undefined;
+}
+/** Quem aparece MAIS de uma vez no quadro (contando ombro/costas/perfil na borda). Harness do projeto, com visão. */
+async function frameDuplicates(c: ExecContext, frame: string, cast: Array<{ name: string; look: string }>, dir: string): Promise<string[]> {
+  const local = path.join(dir, 'conta-pessoas' + path.extname(frame)); fs.copyFileSync(frame, local);
+  const list = cast.map((x) => `- ${x.name}: ${x.look.slice(0, 200)}`).join('\n');
+  const ans = await askProjectHarnessJson(c, `Image 1 is a film still. Cast:\n${list}\nCount every visible person, INCLUDING partial figures at the frame edges (a shoulder, a back, a profile, an arm with the same sleeve). Does any cast member appear MORE THAN ONCE — for example her shoulder and hair at the left edge AND her whole body again in the middle, with the same hair and the same outfit? Answer ONLY JSON: {"dup":["names that appear more than once"],"why":"short"}`, [local], dir).catch(() => '');
+  const names = cast.map((x) => x.name.trim().toUpperCase());
+  return [...(/"dup"\s*:\s*\[([^\]]*)\]/.exec(ans)?.[1] ?? '').matchAll(/"([^"]+)"/g)].map((x) => x[1]!.trim().toUpperCase()).filter((n) => names.includes(n));
+}
 export function controlPlace(box?: number[] | null): string {
   if (!box || box.length < 4) return 'in the same place';
   const cx = (box[0]! + box[2]!) / 2, area = (box[2]! - box[0]!) * (box[3]! - box[1]!);
@@ -3752,7 +3768,9 @@ async function storyboardKeyframe(c: ExecContext, o: ExecutorOptions, orig: stri
       for (const { x, i } of people) {
         /* roupa POR EXTENSO: sem ela o plano aberto saía com o casaco errado (s30: VANESSA de preto, folha verde) — o figurino da cena vale antes do look */
         files.push(x.f!); const k = files.length, g = (c.scene ? projectSceneOutfit(c.project, c.scene, x.p.name) : '') || lookGarments(look(x.p.name));
-        lines.push(`<image${k}> is ${x.p.name}${look(x.p.name) ? ` (${look(x.p.name).slice(0, 200)})` : ''}: in the picture ${x.p.name} is ${controlPlace(boxes[i])}, exactly where ${map[i]} is in the control image, with the same pose, gaze and gesture, with exactly the face, hair and ${g ? `clothes of <image${k}>: ${g}` : `clothes of <image${k}>`}.`);
+        /* só o ombro/costas/perfil na borda (plano por cima do ombro): a pessoa inteira NÃO volta no meio — ep2 s01/s06 */
+        const edge = edgeFigure(boxes[i], map[i] ?? '');
+        lines.push(`<image${k}> is ${x.p.name}${look(x.p.name) ? ` (${look(x.p.name).slice(0, 200)})` : ''}: in the picture ${x.p.name} is ${edge ? `ONLY the partial figure cut by the ${edge} edge of the frame (shoulder, back or profile, close to the camera)` : controlPlace(boxes[i])}, exactly where ${map[i]} is in the control image, with the same pose, gaze and gesture, with exactly the face, hair and ${g ? `clothes of <image${k}>: ${g}` : `clothes of <image${k}>`}.${edge ? ` ${x.p.name} appears ONLY there, never a second time anywhere else in the picture.` : ''}`);
       }
       for (const { x, i } of objs) { files.push(x.f!); lines.push(`<image${files.length}> is the ${x.p.name}, where ${map[i]} is in the control image. ${objectStateNote(map[i] ?? '')}`); }
       if (locIdx >= 0 && files.length < 9) { files.push(refs.files[locIdx]!); lines.push(`<image${files.length}> is the place (${refs.pictures[locIdx]!.name}): its decor, colors and light.`); }
@@ -3760,7 +3778,16 @@ async function storyboardKeyframe(c: ExecContext, o: ExecutorOptions, orig: stri
       const pr = `A photorealistic live-action film still. The camera, framing, composition, people's positions, body poses and gestures follow the control image exactly. ${lines.join(' ')} ${setting ? `Setting: ${setting}. ` : ''}Exactly ${people.length} ${people.length === 1 ? 'person' : 'people'} in the picture, each appears ONCE; nobody else, no duplicates. Each person wears only their own clothes. Natural skin, cinematic light, no text, no captions.`;
       fs.writeFileSync(path.join(dir, 'controlnet-prompt.txt'), pr);
       try {
-        const got = await wan2gpQwenControl(c, o, local, pr, path.join(dir, 'kf-controlnet.png'), files, ((projectSeed(c.project, c.settings) || 4243)) % 2147483647, ctrlMode === 'pose' ? 'pose' : 'depth');
+        const seed0 = (projectSeed(c.project, c.settings) || 4243) % 2147483647;
+        let got = await wan2gpQwenControl(c, o, local, pr, path.join(dir, 'kf-controlnet.png'), files, seed0, ctrlMode === 'pose' ? 'pose' : 'depth');
+        /* CONTA AS PESSOAS: a mesma pessoa duas vezes (ombro na borda + inteira no meio) passava pela conferência do elenco */
+        for (let k = 1; got && k <= 2 && !c.signal.aborted; k++) {
+          const dup = await frameDuplicates(c, got, people.map((p) => ({ name: p.x.p.name, look: look(p.x.p.name) })), dir);
+          if (!dup.length) break;
+          c.log(`storyboard do original: ${dup.join(', ')} aparece duas vezes no quadro do ControlNet — refazendo (${k}/2)`);
+          const g2 = await wan2gpQwenControl(c, o, local, `${pr} ${dup.map((n) => `${n} appears exactly ONCE in the picture: there is only one ${n}.`).join(' ')}`, path.join(dir, `kf-controlnet-${k + 1}.png`), files, (seed0 + k) % 2147483647, ctrlMode === 'pose' ? 'pose' : 'depth');
+          if (g2) got = g2;
+        }
         if (got) { cur = got; ctrlDone = true; c.log(`storyboard do original: quadro pelo ControlNet (${ctrlMode === 'pose' ? 'pose' : 'profundidade'} do original + folhas de ${people.map((p) => p.x.p.name).join(', ')}) — sem troca pessoa a pessoa`); }
       } catch (e) { if (c.signal.aborted) throw e; c.log(`storyboard do original: ControlNet falhou (${(e as Error).message.slice(0, 160)}) — segue com a troca pessoa a pessoa`); }
     }
