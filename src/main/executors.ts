@@ -3321,7 +3321,17 @@ async function guruImageFrame(c: ExecContext, frame: string, prompt: string, des
     const port = await ensureFlowBrowser(c.settings, acc.id, c.log, { headless: !c.settings.automations?.showGuruBrowser });
     const relogin = isHeadlessBrowser(acc.id) ? () => withVisibleBrowser(c.settings, acc.id, 'about:blank', c.log, (p) => guruLoginAt(p, c.log, c.signal)) : undefined;
     const raw = dest.replace(/\.png$/i, '') + '-guru.png';
-    await guruGenerate({ port, prompt: prompt.replace(/<image(\d+)>/g, 'image $1'), images: refs.filter((x) => fs.existsSync(x)).slice(0, 14), aspect: c.project.aspect ?? '9:16', media: 'image', dest: raw, log: c.log, signal: c.signal, relogin });
+    /* erro da conta/rede (página demorou: "tempo esgotado em Runtime.evaluate", vez da conta, rede) não é do quadro:
+       repete no mesmo modelo — o pedido já pago é recuperado pelo registro ao lado do destino (ep2 s25/s27–s30) */
+    for (let k = 1; ; k++) {
+      try { await guruGenerate({ port, prompt: prompt.replace(/<image(\d+)>/g, 'image $1'), images: refs.filter((x) => fs.existsSync(x)).slice(0, 14), aspect: c.project.aspect ?? '9:16', media: 'image', dest: raw, log: c.log, signal: c.signal, relogin }); break; }
+      catch (e) {
+        const msg = (e as Error).message;
+        if (k >= 5 || c.signal?.aborted || !guruAccountError(msg)) throw e;
+        c.log(`Guru Studio: ${msg.slice(0, 120)} — erro da conta/rede, nova tentativa ${k + 1}/5 em 45 s no mesmo modelo`);
+        await new Promise((r) => setTimeout(r, 45_000));
+      }
+    }
     const dq = await ff.run(c.settings.ffprobe, ['-v', 'error', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', frame], c.signal).then((r) => r.stdout.trim().split(',').map(Number)).catch(() => [] as number[]);
     await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-i', raw, ...(dq[0] && dq[1] ? ['-vf', `scale=${dq[0]}:${dq[1]}:force_original_aspect_ratio=increase:flags=lanczos,crop=${dq[0]}:${dq[1]}`] : []), '-frames:v', '1', dest], c.signal);
     return dest;
