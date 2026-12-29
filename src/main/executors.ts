@@ -2568,6 +2568,27 @@ async function h3RefAudio(c: ExecContext, file: string): Promise<string> {
  * Fala gerada pelo MiniMax H3 no vídeo: o áudio do clipe vira a narração da cena (scenes/<id>/audio/narration.wav),
  * assim a montagem, as legendas e a duração usam a voz do próprio vídeo. Clipe sem áudio: o motor narra por TTS.
  */
+/**
+ * Antes da timeline: cena com FALA DENTRO DO CLIPE (Guru/H3, Muse…) sem transcrição — o Whisper transcreve o clipe e a voz
+ * dele vira a narração (.from-video + words.json). Sem isto a montagem cortava a fala no tempo do plano original (ep2: quase
+ * toda fala decepada — o teto speechMax só cede a palavra transcrita). Uma vez por clipe (words.json mais novo que o clipe).
+ */
+async function transcribeClipSpeech(c: ExecContext, o: ExecutorOptions): Promise<void> {
+  const tools = o.toolsDir ?? path.resolve(__dirname, '../../tools');
+  for (const sc of c.project.scenes ?? []) {
+    if (c.signal.aborted) return;
+    if (!sc.narration?.trim() || sc.keepSpeech === false) continue;
+    const dir = path.join(c.projectDir, 'scenes', sc.id), clip = path.join(dir, 'clips', 'clip.mp4');
+    if (!fs.existsSync(clip)) continue;
+    const words = wordsPath(dir), tts = sceneAudio(dir);
+    if (tts && !fs.existsSync(path.join(dir, 'audio', '.from-video'))) continue;
+    try { if (fs.existsSync(words) && fs.statSync(words).mtimeMs >= fs.statSync(clip).mtimeMs) continue; } catch { continue; }
+    if (!(await ff.hasAudioStream(c.settings.ffprobe, clip, c.signal).catch(() => false))) continue;
+    c.log(`cena ${sc.id}: transcrevendo a fala do clipe (a cena vai até o fim da fala)`);
+    await keepVideoSpeech({ ...c, scene: sc, sceneDir: dir } as ExecContext, clip, tools);
+  }
+}
+
 async function keepVideoSpeech(c: ExecContext, video: string, toolsDir?: string): Promise<void> {
   if (!c.sceneDir) return;
   const dir = path.join(c.sceneDir, 'audio');
@@ -2588,6 +2609,8 @@ async function keepVideoSpeech(c: ExecContext, video: string, toolsDir?: string)
   try {
     const cfg = c.settings.whisper ?? { python: 'python', model: 'small', device: 'cpu' };
     const w = await transcribe(cfg, path.join(toolsDir, 'whisper_words.py'), out, wordsPath(c.sceneDir), c.project.language, c.signal);
+    /* o que o clipe FALOU inteiro, antes de silenciar a fala extra: a conferência da fala usa isto */
+    try { fs.writeFileSync(`${wordsPath(c.sceneDir)}.raw.txt`, w.text); } catch { /* só conferência */ }
     const total = await ff.duration(c.settings.ffprobe, out);
     const win = speechWindow(w.words, c.scene.narration);
     if (!win || total <= 0) { c.log(`MiniMax H3: a fala esperada não foi reconhecida no áudio ("${w.text.slice(0, 80)}") — cena mantida inteira`); return; }
@@ -2818,11 +2841,13 @@ const flowLocks = new Map<string, Promise<unknown>>();
  * antiga ("primeira com perfil do navegador") ficava presa numa conta cujo login expirou mesmo com outra conta logada.
  */
 let flowGoodAccount: string | undefined;
+/** pasta tools (Whisper) para a conferência da fala dos clipes do Guru */
+let guruToolsDir: string | undefined;
 const flowExec = (o: ExecutorOptions): Executor => {
   const one = flowExecFor(o);
   return async (c) => {
     const b = c.binding as FlowBinding;
-    if (b.site === 'guru') return guruExec(c);
+    if (b.site === 'guru') { guruToolsDir = o.toolsDir ?? guruToolsDir; return guruExec(c); }
     const fixed = c.project.flowAccount || b.account;
     if (fixed) return one(c, fixed);
     const ids = [...new Set([flowGoodAccount, ...(c.settings.automations?.accounts ?? []).map((a) => a.id)].filter((x): x is string => !!x))];
@@ -4021,6 +4046,37 @@ export function guruShotParts(scene: Pick<Scene, 'shots' | 'durationSec' | 'firs
     { first: scene.lastFrame, start: cut, dur: dur - cut, shots: sh.slice(1).map((x) => ({ ...x, t: Math.max(0, Number(x.t ?? cut) - cut) })) },
   ];
 }
+/**
+ * FALA DO CLIPE DO GURU (MiniMax H3): a voz do clipe vira a narração da cena (.from-video — a montagem não corta a fala no
+ * tempo do plano original) e é conferida pela transcrição × roteiro. Fala errada, cortada, ausente ou com a descrição da voz
+ * lida em voz alta → 1 nova tomada; fica a melhor. Sem isto o ep2 saiu com "voz infantil clara e aguda" no lugar da fala (s06)
+ * e frases decepadas no tempo do original (s01, s07, s08…).
+ */
+async function guruSpeechPass(c: ExecContext, scene: Scene, dest: string, regen: () => Promise<void>): Promise<void> {
+  if (!scene.narration?.trim() || !c.sceneDir) return;
+  const raw = () => { try { return fs.readFileSync(`${wordsPath(c.sceneDir!)}.raw.txt`, 'utf8'); } catch { return undefined; } };
+  const listen = async () => { fs.rmSync(`${wordsPath(c.sceneDir!)}.raw.txt`, { force: true }); await keepVideoSpeech(c, dest, guruToolsDir); const h = raw(); return h === undefined ? undefined : { h, ...speechScore(h, scene.narration!) }; };
+  const first = await listen();
+  if (!first) { c.log(`Guru Studio: cena ${scene.id} — fala não conferida (sem transcrição)`); return; }
+  if (first.score >= 0.8) { c.log(`Guru Studio: cena ${scene.id} — fala conferida (${Math.round(first.score * 100)}%)`); return; }
+  c.log(`Guru Studio: cena ${scene.id} — fala ${first.why || 'diferente do roteiro'} (${Math.round(first.score * 100)}%: "${first.h.slice(0, 90)}") — nova tomada`);
+  const dir = path.join(c.sceneDir, '.takes'); fs.mkdirSync(dir, { recursive: true });
+  const files = [dest, path.join(c.sceneDir, 'audio', 'narration.wav'), wordsPath(c.sceneDir), path.join(c.sceneDir, 'audio', '.from-video')];
+  const bak = (f: string) => path.join(dir, `fala1-${path.basename(f)}`);
+  for (const f of files) { try { if (fs.existsSync(f)) fs.copyFileSync(f, bak(f)); else fs.rmSync(bak(f), { force: true }); } catch { /* opcional */ } }
+  const restore = () => { for (const f of files) { try { if (fs.existsSync(bak(f))) fs.copyFileSync(bak(f), f); else fs.rmSync(f, { force: true }); } catch { /* opcional */ } } };
+  try {
+    await regen();
+    const again = await listen();
+    if (again && again.score > first.score) c.log(`Guru Studio: cena ${scene.id} — tomada 2 com a fala melhor (${Math.round(again.score * 100)}% contra ${Math.round(first.score * 100)}%)`);
+    else { restore(); c.log(`Guru Studio: cena ${scene.id} — tomada 2 não melhorou a fala${again ? ` (${Math.round(again.score * 100)}%)` : ''} — fica a 1ª`); }
+    if (Math.max(first.score, again?.score ?? 0) < 0.8) c.log(`⚠ Guru Studio: cena ${scene.id} ficou com a fala imperfeita — confira na revisão`);
+  } catch (e) {
+    if (c.signal.aborted) throw e;
+    restore(); c.log(`Guru Studio: nova tomada da fala falhou (${(e as Error).message.slice(0, 120)}) — fica a 1ª`);
+  }
+}
+
 async function guruSplitShots(c: ExecContext, parts: NonNullable<ReturnType<typeof guruShotParts>>): Promise<ExecResult> {
   const scene = c.scene!, dest = primaryFile('video', c);
   const make = async (): Promise<void> => {
@@ -4032,7 +4088,10 @@ async function guruSplitShots(c: ExecContext, parts: NonNullable<ReturnType<type
       const r = await guruExec({ ...c, scene: sub, sceneDir: sd, step: { ...c.step, params: { ...(c.step.params ?? {}), _guruPart: n + 1 } } } as ExecContext);
       const got = r.files[0]; if (!got || !fs.existsSync(got)) throw new Error(`Guru Studio: o plano ${n + 1} da cena não saiu`);
       const cut = path.join(sd, 'plano.mp4');
-      await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-i', got, '-t', pt.dur.toFixed(3), '-c:v', 'libx264', '-crf', '17', '-pix_fmt', 'yuv420p', '-r', '24', '-c:a', 'aac', '-ar', '48000', '-ac', '2', cut], c.signal);
+      /* plano COM FALA vai inteiro: cortado no tempo do original a fala ficava pela metade (ep2 s26 "Devolve o globo…", s30) */
+      const talks = pt.shots.some((x) => !!x.line);
+      const keepSec = talks ? Math.max(pt.dur, await ff.duration(c.settings.ffprobe, got).catch(() => pt.dur)) : pt.dur;
+      await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-i', got, '-t', keepSec.toFixed(3), '-c:v', 'libx264', '-crf', '17', '-pix_fmt', 'yuv420p', '-r', '24', '-c:a', 'aac', '-ar', '48000', '-ac', '2', cut], c.signal);
       segs.push(cut);
     }
     fs.mkdirSync(path.dirname(dest), { recursive: true });
@@ -4041,6 +4100,7 @@ async function guruSplitShots(c: ExecContext, parts: NonNullable<ReturnType<type
   };
   await make();
   await remixFidelityPass(c, scene, dest, async () => { await make(); });
+  await guruSpeechPass(c, scene, dest, make);
   return { files: [dest] };
 }
 async function guruExec(c: ExecContext): Promise<ExecResult> {
@@ -4157,6 +4217,7 @@ async function guruExec(c: ExecContext): Promise<ExecResult> {
         guruNote(id, true);
         /* REVISOR DE FIDELIDADE DO REMIX: câmera, enquadramento, posição, luz e energia contra o plano do original; desvio → refaz 1 vez */
         if (!(c.step.params as Record<string, unknown> | undefined)?.['_guruPart']) await remixFidelityPass(c, scene, dest, async (extra) => { await gen(guruPrompt(basePrompt + extra)); });
+        if (!(c.step.params as Record<string, unknown> | undefined)?.['_guruPart']) await guruSpeechPass(c, scene, dest, async () => { await gen(basePrompt); });
         if (id !== preferred) c.log(`Guru Studio: cena gerada com ${m.name} (${m.provider ?? 'Guru Studio'}) — o modelo pedido falhou`);
         return { files: [dest] };
       } catch (e) {
@@ -5147,6 +5208,7 @@ const builtinExec = (o: ExecutorOptions): Executor => async (c) => {
       return { files: [] };
     }
     /* UM RELÓGIO SÓ: a duração de cada cena vem da timeline (a mesma que a montagem usa) */
+    await transcribeClipSpeech(c, o);
     const timeline = await ensureTimeline(c.settings, c.projectDir, c.project);
     const pairs = timeline.scenes
       .map((ts) => ({ ts, scene: scenes.find((s) => s.id === ts.id) }))
@@ -5264,6 +5326,7 @@ const builtinExec = (o: ExecutorOptions): Executor => async (c) => {
   if (tool === 'assemble') {
     const params = (c.step.params ?? {}) as Record<string, unknown>;
     /* a montagem lê a MESMA timeline que as legendas, os capítulos e a thumb */
+    await transcribeClipSpeech(c, o);
     const timeline = await ensureTimeline(c.settings, c.projectDir, c.project);
     const segDir = path.join(c.outDir, 'segments');
     try { fs.rmSync(segDir, { recursive: true, force: true }); } catch { /* arquivos imutáveis: sobrescreve com -y */ }

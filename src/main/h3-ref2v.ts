@@ -84,6 +84,28 @@ const LANG: Record<string, string> = { pt: 'Portuguese', en: 'English', es: 'Spa
 export const h3LanguageName = (code?: string): string => LANG[(code ?? 'pt').slice(0, 2).toLowerCase()] ?? 'Portuguese';
 
 /** MM:SS.mmm */
+/** Personagens que o plano mostra só em parte ("HELENA's shoulder in the left foreground", "…, whose profile and hand … are
+ *  visible on the left"). Função pura. */
+export function partialFigures(action: string, names: string[]): string[] {
+  const part = '(?:profile|shoulder|shoulders|back|hand|hands|arm|head|hair|silhouette|sleeve)';
+  const out: string[] = [];
+  for (const n0 of names) {
+    const n = n0.trim().toUpperCase(); if (!n) continue;
+    const e = n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const re1 = new RegExp(`(?<![\\p{L}])${e}(?:'s)?\\s+${part}\\b[^.;]{0,80}\\b(?:visible|foreground|edge|blurred|out of focus)`, 'iu');
+    const re2 = new RegExp(`(?<![\\p{L}])${e}\\b[^.;]{0,25}\\bwhose\\s+(?:\\w+\\s+){0,2}${part}\\b[^.;]{0,80}\\b(?:visible|foreground|edge)`, 'iu');
+    const re3 = new RegExp(`(?:over|past)\\s+${e}'s\\s+shoulder`, 'iu');
+    if (re1.test(action) || re2.test(action) || re3.test(action)) out.push(n);
+  }
+  return out;
+}
+
+/** Descrição de voz que não está em inglês (português: anos, voz, timbre, fala, ritmo, acentos…). Função pura. */
+export function nonEnglishVoice(v: string): boolean {
+  return /[ãõçáéíóúâêô]|\b(?:anos|voz|timbre|fala|ritmo|feminina|masculina|calma|firme|aguda|grave|rouca|infantil|sotaque)\b/i.test(v);
+}
+
+/** MM:SS.mmm */
 export function h3Clock(sec: number): string {
   const ms = Math.max(0, Math.round(sec * 1000));
   const m = Math.floor(ms / 60000), s = Math.floor((ms % 60000) / 1000), r = ms % 1000;
@@ -336,6 +358,9 @@ export function buildRef2vPrompt(spec: H3SceneSpec): string {
     if (s.action) bits.push(sentence(talksToLens ? s.action : unfront(s.action)));
     /* plano que não cita o morto (o padre apontando para o altar): onde está o corpo, para o retrato não virar gente em pé */
     for (const n of dead) if (!lifelessNames([s.action ?? ''], [n]).length) bits.push(`${n} is visible only as the lifeless body lying flat and still, never standing.`);
+    /* QUEM APARECE SÓ EM PARTE (ombro, perfil, mão na borda — plano por cima do ombro): o H3 desenhava o ombro E a pessoa
+       inteira de novo no meio (ep2 s01/s06: duas HELENAS na limusine) */
+    for (const n of partialFigures(s.action ?? '', pics.filter((p) => p.role === 'character').map((p) => p.name))) bits.push(`${n} is ONLY that partial figure at the edge of the frame (over-the-shoulder): ${n} is NOT shown a second time anywhere else in this shot — one ${n} only.`);
     /* CAVALEIRO: "LUCAS rides into the clearing" + "os dois se olham" fazia o H3 pôr um LUCAS montado e OUTRO em pé (s189) */
     {
       const rider = /(?<![\p{L}\p{N}_])([\p{Lu}][\p{Lu}\p{N}_-]+)(?:\s+\p{Ll}+)?\s+(?:rides?|riding|rode|is on horseback|sits in the saddle|is mounted)(?![\p{L}])/u.exec(s.action ?? '');
@@ -370,7 +395,8 @@ export function buildRef2vPrompt(spec: H3SceneSpec): string {
       const first = !ids.has(s.speaker.trim().toUpperCase());
       const id = idOf(s.speaker);
       const va = voiceOf(s.speaker);
-      const desc = s.voice ? `, ${flat(s.voice).replace(/[\s.,;:!?]+$/, '')}` : '';
+      /* descrição da voz SÓ em inglês: em português o H3 a LIA em voz alta ("voz infantil clara e aguda" no lugar da fala — ep2 s01/s06/s09) */
+      const desc = s.voice && !nonEnglishVoice(s.voice) ? `, ${flat(s.voice).replace(/[\s.,;:!?]+$/, '')}` : '';
       const who = first ? `${s.speaker} (${id})${va ? `, speaking with the exact voice timbre of <Audio ${va}>` : ''}${desc}${va || desc ? ',' : ''}` : `${s.speaker} (${id})`;
       const said = `<d>[${lang}] ${h3CleanLine(s.line)}</d>`;
       /* PENSAMENTO: a voz interior do personagem, boca fechada (fórmula do voiceover do H3) e olhar perdido */

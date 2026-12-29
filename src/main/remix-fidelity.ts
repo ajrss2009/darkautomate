@@ -22,6 +22,7 @@ export const FIDELITY_CHECKS = [
   'POSIÇÃO: o mesmo número de personagens em quadro e cada um do MESMO LADO do quadro que o correspondente do original, em cada instante; quem entra/sai, entra/sai no mesmo momento',
   'LUZ: mesma direção da luz principal, mesma dureza (suave/dura), mesma chave (clara/escura) e mesma temperatura de cor',
   'ENERGIA: a ação e a reação têm a mesma intensidade do original no mesmo instante (um grito/susto/raiva explosiva no original não pode virar um gesto contido)',
+  'DUPLOS: a MESMA pessoa duas vezes no quadro do remix (o ombro/perfil dela na borda E ela inteira no meio, gêmeos, clones) ou uma pessoa a mais que não existe no plano original — aponte SEMPRE, mesmo que o resto esteja fiel (fix: "NAME appears only once: …")',
   'FIGURINO DE BICHO: bicho sem roupa no original continua sem roupa no remix (a não ser que o pedido diga o contrário)',
 ];
 

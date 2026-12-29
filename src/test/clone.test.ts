@@ -633,5 +633,11 @@ main().catch((e) => { console.error(e); process.exit(1); });
     assert.deepEqual(ex.h3RefMods({ ...(rmc as object), step: { params: { refMods: 'off' } } } as never, 'minimax_h3_ref2va_pruned_ultraframe', {}), []);
     assert.deepEqual(ex.h3RefMods(rmc, 'minimax_h3_ref2va_pruned_ultraframe', { refMods: false }), []);
     console.log('RefMods: só no H3, desligável: OK');
+    const hr = require('../main/h3-ref2v') as typeof import('../main/h3-ref2v');
+    assert.deepEqual(hr.partialFigures('LUCAS sits center-right grinning as he speaks to HELENA, whose profile and hand in her dark burgundy skirt suit are visible on the left.', ['HELENA', 'LUCAS']), ['HELENA']);
+    assert.deepEqual(hr.partialFigures("Over HELENA's shoulder, LUCAS smiles.", ['HELENA', 'LUCAS']), ['HELENA']);
+    assert.deepEqual(hr.partialFigures('HELENA sits on the left and LUCAS on the right.', ['HELENA', 'LUCAS']), []);
+    assert.ok(hr.nonEnglishVoice('masculina, 5 anos, voz infantil clara e aguda')); assert.ok(!hr.nonEnglishVoice('young boy, bright high-pitched voice, energetic pace'));
+    console.log('H3: figura parcial não duplica, voz só em inglês: OK');
   }
 }
