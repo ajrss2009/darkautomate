@@ -38,5 +38,13 @@ export const IMAGE_LORA_STYLES: ImageLoraStyle[] = [
     image: 'Photorealistic cinematic photo, masterpiece, best quality, cinematic lighting, dramatic lighting, bokeh, high quality, high detail',
     video: 'Cinematic live-action film, photorealistic, cinematic dramatic lighting, shallow depth of field with bokeh',
   },
+  {
+    /* NexBlend 1.2 (Krea 2): retrato fotorrealista com estética coreana (K-drama, moda, Seul, hanbok/Joseon); sem gatilho;
+       prompts curtos e naturais como os exemplos do autor; a etnia NÃO vai no prompt (vem do elenco do projeto) */
+    id: 'nexblend', test: /nexblend/i, template: 'wan2gp-image-nexblend.json',
+    family: 'krea2', file: 'NexBlend12kr2.safetensors', trigger: '',
+    image: 'high-quality photorealistic portrait in a trendy Korean drama and fashion photography aesthetic, refined natural facial features, realistic skin, soft natural lighting or warm city lights, elegant poised posture, shallow depth of field, no text, no watermark',
+    video: 'Cinematic live-action Korean drama look, photorealistic, refined natural features, realistic skin, soft natural lighting or warm city lights, shallow depth of field',
+  },
 ];
 export const imageLoraStyle = (style = ''): ImageLoraStyle | undefined => IMAGE_LORA_STYLES.find((s) => s.test.test(style));

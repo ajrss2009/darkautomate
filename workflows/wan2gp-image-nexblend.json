@@ -1,0 +1,20 @@
+{
+  "_doc": "Wan2GP texto->imagem com Krea 2 Turbo + LoRA NexBlend 1.2 (sem gatilho, força 1,0): retrato fotorrealista com estética coreana. Estilo visual 'NexBlend K-drama'.",
+  "model_type": "krea2_turbo",
+  "maxSide": 1280,
+  "multiple": 16,
+  "settings": {
+    "prompt": "{{prompt}}",
+    "resolution": "{{resolution}}",
+    "seed": "{{seed}}",
+    "num_inference_steps": 8,
+    "guidance_scale": 0,
+    "batch_size": 1,
+    "activated_loras": [
+      "NexBlend12kr2.safetensors"
+    ],
+    "loras_multipliers": "1"
+  },
+  "label": "Wan2GP · imagem NexBlend K-drama (Krea 2 Turbo + LoRA)",
+  "capability": "image"
+}

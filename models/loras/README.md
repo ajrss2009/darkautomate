@@ -9,3 +9,4 @@ e, se não achar, copia daqui (`models/loras/<família>/`). Guardadas pelo Git L
 | 🌙 Noirven | `krea2/noirvenkr-krea-2-base7.safetensors` (Civitai 3462380) | Krea 2 Turbo | `noirvenKR` | 1,0 |
 | 📷 Digicam 2010 | `krea2/SEEDRAAI-Early-2010s-Digicam-Photography-Krea2Turbo-v2.safetensors` (Civitai 3473766) | Krea 2 Turbo | — | 1,0 |
 | ✨ What I like | `krea2/what-i-like-krea-2-epoch-10.safetensors` (Civitai 3489108; feita para prompts curtos, força -1..2) | Krea 2 Turbo | — | 1,0 |
+| 🇰🇷 NexBlend K-drama | `krea2/NexBlend12kr2.safetensors` (Civitai 3445430) | Krea 2 Turbo | — | 1,0 |

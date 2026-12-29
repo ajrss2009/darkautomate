@@ -637,7 +637,7 @@ main().catch((e) => { console.error(e); process.exit(1); });
       const il = require('../shared/image-loras') as typeof import('../shared/image-loras');
       const vs = require('../shared/visual-styles') as typeof import('../shared/visual-styles');
       const sr2 = require('../main/story-refs') as typeof import('../main/story-refs');
-      for (const id of ['realistic-snapshot', 'noirven', 'seedraai-2010']) {
+      for (const id of ['realistic-snapshot', 'noirven', 'seedraai-2010', 'nexblend']) {
         const v = vs.visualStyleById(id)!; assert.ok(v, id); const l = il.imageLoraStyle(v.text); assert.equal(l?.id, id, id);
         assert.ok(!/niji|semi.?real/i.test(v.text), 'não vira Niji: ' + id);
         assert.ok(v.previews?.length && v.previews.every((p) => fs.existsSync(path.join(__dirname, '../../src/renderer', p))) && v.engine, 'cartão com imagens: ' + id);
