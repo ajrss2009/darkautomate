@@ -25,6 +25,8 @@ async function main() {
   assert.equal(attachKind('a.JPG'), 'image'); assert.equal(attachKind('b.mkv'), 'video'); assert.equal(attachKind('c.flac'), 'audio'); assert.equal(attachKind('d.md'), 'text'); assert.equal(attachKind('e.zip'), 'other');
 
   const p = createProject(s, { name: 'Anexos', idea: 'farol', videoType: 'custom', routeId: 'dorama-elenco' });
+  assert.equal(p.faceSheets, true, 'folhas de personagem: close do rosto + corpo 3/4 por padrão');
+  assert.equal(createProject(s, { name: 'Sem folhas', idea: 'x', videoType: 'custom', routeId: 'dorama-elenco', faceSheets: false } as never).faceSheets, undefined);
   const dir = projectDirOf(s, p.id);
   const added = addAttachments(p, dir, [path.join(src, 'foto.jpg'), path.join(src, 'tema.wav'), path.join(src, 'pasta')]);
   assert.deepEqual(added.map((a) => `${a.file}|${a.kind}|${a.use}`).sort(), ['foto.jpg|image|scene', 'pasta/roteiro.txt|text|reference', 'pasta/sub/praia.mov|video|scene', 'tema.wav|audio|music'], 'pasta copiada (sem ocultos) com usos padrão');
