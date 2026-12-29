@@ -3263,16 +3263,16 @@ async function wan2gpH3ImageEdit(c: ExecContext, o: ExecutorOptions, frame: stri
 }
 /** Quadro inteiro pelo Qwen Image 2.1 (Wan2GP) com ControlNet: a profundidade/pose do quadro do original como imagem de controle e as
  *  folhas do elenco como referências de pessoas (video_prompt_type DVI/PVI). */
-async function wan2gpQwenControl(c: ExecContext, o: ExecutorOptions, frame: string, prompt: string, dest: string, refs: string[], seed: number, mode: 'depth' | 'pose'): Promise<string | undefined> {
+async function wan2gpQwenControl(c: ExecContext, o: ExecutorOptions, frame: string, prompt: string, dest: string, refs: string[], seed: number, mode: 'depth' | 'pose' | 'none'): Promise<string | undefined> {
   const cfg = c.settings.wan2gp; if (!cfg?.root) return undefined;
   const sp = (c.step.params ?? {}) as Record<string, unknown>;
   const dq = await ff.run(c.settings.ffprobe, ['-v', 'error', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', frame], c.signal).then((r) => r.stdout.trim().split(',').map(Number)).catch(() => [720, 1280]);
   const sq = fitArea(dq[0] || 720, dq[1] || 1280, 1, 16);
   const model = String(sp['frameControlModel'] ?? 'qwen_image_21_7B') /* BASE (30 passos): no plano médio de 3 pessoas o Turbo perdia as roupas (Helena de bege) e o base acertou — Knockout ep2 s26, 28/12 */;
-  c.log(`Qwen Image 2.1 no Wan2GP com ControlNet (${mode === 'pose' ? 'pose' : 'profundidade'}): quadro com ${refs.length} folha(s)…`);
+  c.log(mode === 'none' ? `Qwen Image 2.1 no Wan2GP pela descrição do plano: quadro com ${refs.length} referência(s)…` : `Qwen Image 2.1 no Wan2GP com ControlNet (${mode === 'pose' ? 'pose' : 'profundidade'}): quadro com ${refs.length} folha(s)…`);
   const wq = Wan2gpClient.get(cfg, path.join(o.toolsDir ?? path.resolve(__dirname, '../../tools'), 'wan2gp_bridge.py'));
   const rq = await wq.generate(model, {
-    prompt, image_guide: frame, image_refs: refs.filter((x) => fs.existsSync(x)).slice(0, 9), video_prompt_type: (mode === 'pose' ? 'PV' : 'DV') + 'I', image_mode: 1,
+    prompt, ...(mode === 'none' ? {} : { image_guide: frame }), image_refs: refs.filter((x) => fs.existsSync(x)).slice(0, 9), video_prompt_type: mode === 'none' ? 'I' : (mode === 'pose' ? 'PV' : 'DV') + 'I', image_mode: 1,
     resolution: `${sq.width}x${sq.height}`, num_inference_steps: Number(sp['frameControlSteps'] ?? (/turbo/.test(model) ? 8 : 30)), guidance_scale: /turbo/.test(model) ? 1 : 4, seed, batch_size: 1, remove_background_images_ref: 0, denoising_strength: 1,
   }, c.signal, c.log);
   const oq = rq.files.find((x) => /\.(png|jpe?g|webp)$/i.test(x) && fs.existsSync(x));
@@ -3291,6 +3291,16 @@ export function edgeFigure(box: number[] | null | undefined, who: string): 'left
   return (box[2]! - box[0]!) < 260 || /shoulder|back of|from behind|profile|partial|cut off|cropped|edge|blurred|out of focus|over-the-shoulder/i.test(who) ? side : undefined;
 }
 /** Quem aparece MAIS de uma vez no quadro (contando ombro/costas/perfil na borda). Harness do projeto, com visão. */
+/** Descrição do plano do ORIGINAL com os nomes novos (câmera, enquadramento, posições, gestos, olhares, objetos, luz), sem rostos
+ *  nem roupas — elas vêm das folhas. Harness do projeto com visão. '' = falhou. */
+async function describeOriginalShot(c: ExecContext, frame: string, people: Array<{ name: string; who: string; edge?: 'left' | 'right' }>, objs: Array<{ name: string; who: string }>, dir: string): Promise<string> {
+  const local = path.join(dir, 'descreve-original' + path.extname(frame)); fs.copyFileSync(frame, local);
+  const cast = people.map((p) => `- ${p.who} → ${p.name}${p.edge ? ` (only a partial figure at the ${p.edge} edge)` : ''}`).join('\n');
+  const props = objs.map((p) => `- ${p.who} → the ${p.name}`).join('\n');
+  const ans = await askProjectHarnessJson(c, `Image 1 is one frame of the ORIGINAL video of a short drama that is being remade with a new cast. Recasting:\n${cast}${props ? `\nObjects:\n${props}` : ''}\nDescribe THIS exact frame so an image generator can recreate it without seeing it, using the NEW names. In English, 110–170 words, one paragraph: shot size and lens feel (e.g. medium close-up, 50mm, shallow depth of field); camera height and angle; where each person is (left/center/right, foreground/background, how much of the body is in frame); if someone is only a partial figure at the frame edge (a shoulder, the back of the head, a profile) say so and say that this person appears ONLY there; each person's pose, gesture, gaze direction and facial expression; the objects and their state; the background and set; the lighting (direction of the key light, soft or hard, bright or dark key, color temperature, practical lights). Never describe faces, hair, skin or clothes (they come from reference pictures). Never mention the original actors. Answer ONLY JSON: {"description":"…"}`, [local], dir).catch(() => '');
+  try { const d = String((JSON.parse(ans) as { description?: string }).description ?? '').replace(/\s+/g, ' ').trim(); if (d.length > 60) { fs.writeFileSync(path.join(dir, 'descricao-original.txt'), d); return d; } } catch { /* falhou */ }
+  return '';
+}
 async function frameDuplicates(c: ExecContext, frame: string, cast: Array<{ name: string; look: string }>, dir: string): Promise<string[]> {
   const local = path.join(dir, 'conta-pessoas' + path.extname(frame)); fs.copyFileSync(frame, local);
   const list = cast.map((x) => `- ${x.name}: ${x.look.slice(0, 200)}`).join('\n');
@@ -3718,7 +3728,7 @@ async function storyboardKeyframe(c: ExecContext, o: ExecutorOptions, orig: stri
   const out = path.join(dir, 'keyframe.png'), meta = path.join(dir, 'keyframe.json');
   const sp = (c.step.params ?? {}) as Record<string, unknown>;
   const sheetSig = refs.pictures.map((p, i) => ({ p, f: refs.files[i] })).filter((x) => (x.p.role === 'location' || x.p.role === 'prop') && x.f && fs.existsSync(x.f)).map((x) => [x.p.name, fs.statSync(x.f!).mtimeMs]);
-  const sig = JSON.stringify({ v: sp['storyboardClean'] !== false ? 9 : 1, cc: sp['storyboardCastCheck'] !== false ? 1 : 0, ctl: String(sp['frameControl'] ?? (/remix-microdrama/i.test(c.project.skillId ?? '') || /remix-microdrama/i.test(String(c.project.routeId ?? '')) ? 'depth' : '')), sheets: sheetSig, idea: sp['storyboardClean'] !== false ? c.project.idea : undefined, orig: path.basename(orig), cast: cast.map((x) => [x.p.name, path.basename(x.f!), fs.statSync(x.f!).mtimeMs]) });
+  const sig = JSON.stringify({ v: sp['storyboardClean'] !== false ? 9 : 1, cc: sp['storyboardCastCheck'] !== false ? 1 : 0, ctl: String(sp['frameControl'] ?? (/remix-microdrama/i.test(c.project.skillId ?? '') || /remix-microdrama/i.test(String(c.project.routeId ?? '')) ? 'describe' : '')), sheets: sheetSig, idea: sp['storyboardClean'] !== false ? c.project.idea : undefined, orig: path.basename(orig), cast: cast.map((x) => [x.p.name, path.basename(x.f!), fs.statSync(x.f!).mtimeMs]) });
   const h3sig = frameSwapUsesH3Image(sp, fs.existsSync(resolveWorkflowPath(o.workflowsDir, c.settings, 'minimax-h3-image-edit.json'))) ? 'h3img' : '';
   try { if (fs.existsSync(out) && fs.readFileSync(meta, 'utf8') === sig + h3sig) { c.log('storyboard do original: quadro-chave reaproveitado'); return out; } } catch { /* refaz */ }
   const look = (n: string) => refs.identities.find((x) => x.name.trim().toUpperCase() === n.trim().toUpperCase())?.look ?? String((c.project.characters ?? []).find((x) => upper(x.name) === upper(n))?.look ?? '');
@@ -3757,7 +3767,7 @@ async function storyboardKeyframe(c: ExecContext, o: ExecutorOptions, orig: stri
      do original, com a folha de cada personagem — composição, câmera e poses do original, rosto/cabelo/roupa só das folhas. A troca
      pessoa a pessoa por edição deixava roupas trocadas, clones e o ator original aparecendo (Knockout ep2 s21/s26/s30, 28/12) */
   let cur = local;
-  const ctrlMode = String(sp['frameControl'] ?? (/remix-microdrama/i.test(c.project.skillId ?? '') || /remix-microdrama/i.test(String(c.project.routeId ?? '')) ? 'depth' : ''));
+  const ctrlMode = String(sp['frameControl'] ?? (/remix-microdrama/i.test(c.project.skillId ?? '') || /remix-microdrama/i.test(String(c.project.routeId ?? '')) ? 'describe' : ''));
   let ctrlDone = false;
   if (ctrlMode && ctrlMode !== 'off' && realistic0 && frameImageModel(c) === 'qwen21' && c.settings.wan2gp?.root) {
     const people = cast.map((x, i) => ({ x, i })).filter(({ x, i }) => map[i] && !objects.includes(x as never));
@@ -3770,25 +3780,35 @@ async function storyboardKeyframe(c: ExecContext, o: ExecutorOptions, orig: stri
         files.push(x.f!); const k = files.length, g = (c.scene ? projectSceneOutfit(c.project, c.scene, x.p.name) : '') || lookGarments(look(x.p.name));
         /* só o ombro/costas/perfil na borda (plano por cima do ombro): a pessoa inteira NÃO volta no meio — ep2 s01/s06 */
         const edge = edgeFigure(boxes[i], map[i] ?? '');
+        if (ctrlMode === 'describe') { lines.push(`<image${k}> is ${x.p.name}${look(x.p.name) ? ` (${look(x.p.name).slice(0, 200)})` : ''}: ${x.p.name} has exactly the face, hair and ${g ? `clothes of <image${k}>: ${g}` : `clothes of <image${k}>`}.`); continue; }
         lines.push(`<image${k}> is ${x.p.name}${look(x.p.name) ? ` (${look(x.p.name).slice(0, 200)})` : ''}: in the picture ${x.p.name} is ${edge ? `ONLY the partial figure cut by the ${edge} edge of the frame (shoulder, back or profile, close to the camera)` : controlPlace(boxes[i])}, exactly where ${map[i]} is in the control image, with the same pose, gaze and gesture, with exactly the face, hair and ${g ? `clothes of <image${k}>: ${g}` : `clothes of <image${k}>`}.${edge ? ` ${x.p.name} appears ONLY there, never a second time anywhere else in the picture.` : ''}`);
       }
-      for (const { x, i } of objs) { files.push(x.f!); lines.push(`<image${files.length}> is the ${x.p.name}, where ${map[i]} is in the control image. ${objectStateNote(map[i] ?? '')}`); }
+      for (const { x, i } of objs) { files.push(x.f!); lines.push(ctrlMode === 'describe' ? `<image${files.length}> is the ${x.p.name}. ${objectStateNote(map[i] ?? '')}` : `<image${files.length}> is the ${x.p.name}, where ${map[i]} is in the control image. ${objectStateNote(map[i] ?? '')}`); }
       if (locIdx >= 0 && files.length < 9) { files.push(refs.files[locIdx]!); lines.push(`<image${files.length}> is the place (${refs.pictures[locIdx]!.name}): its decor, colors and light.`); }
       const setting = c.scene ? sceneSettingText(c.project as never, c.scene) : undefined;
-      const pr = `A photorealistic live-action film still. The camera, framing, composition, people's positions, body poses and gestures follow the control image exactly. ${lines.join(' ')} ${setting ? `Setting: ${setting}. ` : ''}Exactly ${people.length} ${people.length === 1 ? 'person' : 'people'} in the picture, each appears ONCE; nobody else, no duplicates. Each person wears only their own clothes. Natural skin, cinematic light, no text, no captions.`;
-      fs.writeFileSync(path.join(dir, 'controlnet-prompt.txt'), pr);
+      /* PELA DESCRIÇÃO: o harness do projeto (com visão) descreve o plano do original com os nomes novos — câmera, enquadramento,
+         posições, gestos, olhares e luz — e o quadro nasce do texto + folhas, sem a imagem do original (que trazia os corpos de
+         lá e duplicava gente). O ritmo continua o do original: mesmos cortes, tempos e planos. */
+      const shotDesc = ctrlMode === 'describe' ? await describeOriginalShot(c, local, people.map((p) => ({ name: p.x.p.name, who: map[p.i] ?? '', edge: edgeFigure(boxes[p.i], map[p.i] ?? '') })), objs.map((p) => ({ name: p.x.p.name, who: map[p.i] ?? '' })), dir) : '';
+      if (ctrlMode === 'describe' && !shotDesc) c.log('storyboard do original: a descrição do plano falhou — segue pelo ControlNet');
+      const viaText = ctrlMode === 'describe' && !!shotDesc;
+      const pr = viaText ? `A photorealistic live-action film still. ${shotDesc} ${lines.join(' ')} ${c.scene ? `Setting: ${sceneSettingText(c.project as never, c.scene) ?? ''}. ` : ''}Exactly ${people.length} ${people.length === 1 ? 'person' : 'people'} in the picture, each appears ONCE; nobody else, no duplicates. Each person wears only their own clothes. Natural skin, cinematic light, no text, no captions.`
+        : `A photorealistic live-action film still. The camera, framing, composition, people's positions, body poses and gestures follow the control image exactly. ${lines.join(' ')} ${setting ? `Setting: ${setting}. ` : ''}Exactly ${people.length} ${people.length === 1 ? 'person' : 'people'} in the picture, each appears ONCE; nobody else, no duplicates. Each person wears only their own clothes. Natural skin, cinematic light, no text, no captions.`;
+      fs.writeFileSync(path.join(dir, viaText ? 'descricao-prompt.txt' : 'controlnet-prompt.txt'), pr);
+      const gmode = viaText ? 'none' as const : ctrlMode === 'pose' ? 'pose' as const : 'depth' as const;
       try {
         const seed0 = (projectSeed(c.project, c.settings) || 4243) % 2147483647;
-        let got = await wan2gpQwenControl(c, o, local, pr, path.join(dir, 'kf-controlnet.png'), files, seed0, ctrlMode === 'pose' ? 'pose' : 'depth');
+        let got = await wan2gpQwenControl(c, o, local, pr, path.join(dir, viaText ? 'kf-descricao.png' : 'kf-controlnet.png'), files, seed0, gmode);
         /* CONTA AS PESSOAS: a mesma pessoa duas vezes (ombro na borda + inteira no meio) passava pela conferência do elenco */
         for (let k = 1; got && k <= 2 && !c.signal.aborted; k++) {
           const dup = await frameDuplicates(c, got, people.map((p) => ({ name: p.x.p.name, look: look(p.x.p.name) })), dir);
           if (!dup.length) break;
           c.log(`storyboard do original: ${dup.join(', ')} aparece duas vezes no quadro do ControlNet — refazendo (${k}/2)`);
-          const g2 = await wan2gpQwenControl(c, o, local, `${pr} ${dup.map((n) => `${n} appears exactly ONCE in the picture: there is only one ${n}.`).join(' ')}`, path.join(dir, `kf-controlnet-${k + 1}.png`), files, (seed0 + k) % 2147483647, ctrlMode === 'pose' ? 'pose' : 'depth');
+          const g2 = await wan2gpQwenControl(c, o, local, `${pr} ${dup.map((n) => `${n} appears exactly ONCE in the picture: there is only one ${n}.`).join(' ')}`, path.join(dir, `kf-${viaText ? 'descricao' : 'controlnet'}-${k + 1}.png`), files, (seed0 + k) % 2147483647, gmode);
           if (g2) got = g2;
         }
-        if (got) { cur = got; ctrlDone = true; c.log(`storyboard do original: quadro pelo ControlNet (${ctrlMode === 'pose' ? 'pose' : 'profundidade'} do original + folhas de ${people.map((p) => p.x.p.name).join(', ')}) — sem troca pessoa a pessoa`); }
+        if (got && viaText) { cur = got; ctrlDone = true; c.log(`storyboard do original: quadro pela DESCRIÇÃO do plano (Qwen 2.1 + folhas de ${people.map((p) => p.x.p.name).join(', ')}; sem a imagem do original)`); }
+        else if (got) { cur = got; ctrlDone = true; c.log(`storyboard do original: quadro pelo ControlNet (${ctrlMode === 'pose' ? 'pose' : 'profundidade'} do original + folhas de ${people.map((p) => p.x.p.name).join(', ')}) — sem troca pessoa a pessoa`); }
       } catch (e) { if (c.signal.aborted) throw e; c.log(`storyboard do original: ControlNet falhou (${(e as Error).message.slice(0, 160)}) — segue com a troca pessoa a pessoa`); }
     }
   }

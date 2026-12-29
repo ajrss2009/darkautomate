@@ -595,6 +595,13 @@ export interface Ref2vRefs { pictures: RefPicture[]; files: string[]; wardrobe: 
 
 /** Referências de UMA cena, na ordem: personagens em quadro, cenário, objetos e o painel de composição (máx. 9). */
 /** skill "Remix pela descrição": quadros e vídeo gerados pela descrição das cenas, sem imagens do vídeo original */
+/** remix de microdrama com quadros PELA DESCRIÇÃO (padrão; frameControl "depth"/"pose" volta ao ControlNet): o guia desfocado do
+ *  original também não vai ao vídeo — ele trazia os corpos do original (ombro na borda + pessoa inteira = duplo). Função pura. */
+export function microdramaDescribes(p: { skillId?: string; routeId?: string; route?: { steps?: Array<{ id: string; params?: Record<string, unknown> }> } }): boolean {
+  if (!/remix-microdrama/.test(`${p.skillId ?? ""} ${p.routeId ?? ""}`)) return false;
+  const fc = p.route?.steps?.find((st) => st.id === "storyboard_frames")?.params?.["frameControl"];
+  return fc === undefined || fc === "describe";
+}
 export function remixByDescription(p: Pick<Project, 'skillId' | 'routeId'> & { skill?: { id?: string }; route?: { id?: string } }): boolean {
   return /remix-descricao/.test(`${p.skillId ?? p.skill?.id ?? ''} ${p.routeId ?? p.route?.id ?? ''}`);
 }
@@ -666,7 +673,7 @@ export function ref2vPictures(s: Settings, p: Project, projectDir: string, scene
      (test-remix-3, s01). Vai um GUIA DESFOCADO: posições, distância, ângulo, luz e cor — sem rosto nenhum. */
   const isOrig = !!pf && /[\\/]targets[\\/]p\d+\.jpg$/i.test(pf);
   /* REMIX PELA DESCRIÇÃO: nenhuma imagem do vídeo original vai ao gerador (nem guia desfocado) — o quadro sai do texto da cena */
-  if (isOrig && remixByDescription(p)) pf = undefined;
+  if (isOrig && (remixByDescription(p) || microdramaDescribes(p))) pf = undefined;
   if (pf && isOrig) pf = guideFrame(s, pf);
   else if (pf) pf = descreenPanel(s, panelCrop(s, pf, scene.panelNote));
   /* quadro de GIBI num vídeo REALISTA: nítido, o H3 copiava os traços — chuva em riscos, balões, árvore e gente desenhada
