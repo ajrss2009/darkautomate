@@ -3307,6 +3307,26 @@ async function wan2gpKreaIdent(c: ExecContext, o: ExecutorOptions, frame: string
   await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-i', oq, ...(dq[0] && dq[1] ? ['-vf', `scale=${dq[0]}:${dq[1]}:flags=lanczos`] : []), '-frames:v', '1', dest], c.signal);
   return dest;
 }
+/** Quadro pela DESCRIÇÃO no Nano Banana 2.1 do Guru Studio (nuvem, 0 crédito, até 14 referências): todo o elenco, objetos e lugar.
+ *  Não usa a placa de vídeo; divide a vez da conta com os vídeos (GURU_SLOTS). */
+async function guruImageFrame(c: ExecContext, frame: string, prompt: string, dest: string, refs: string[]): Promise<string | undefined> {
+  const acc = flowAccount(c.settings, c.project.flowAccount);
+  const sem = guruLocks.get(acc.id) ?? { active: 0, waiting: [] as Array<() => void> };
+  guruLocks.set(acc.id, sem);
+  if (sem.active >= GURU_SLOTS) await new Promise<void>((r) => sem.waiting.push(r)); else sem.active++;
+  let freed = false;
+  const release = () => { if (freed) return; freed = true; const next = sem.waiting.shift(); if (next) next(); else sem.active--; };
+  try {
+    c.log(`Nano Banana 2.1 (Guru Studio) pela descrição do plano: quadro com ${refs.length} referência(s)…`);
+    const port = await ensureFlowBrowser(c.settings, acc.id, c.log, { headless: !c.settings.automations?.showGuruBrowser });
+    const relogin = isHeadlessBrowser(acc.id) ? () => withVisibleBrowser(c.settings, acc.id, 'about:blank', c.log, (p) => guruLoginAt(p, c.log, c.signal)) : undefined;
+    const raw = dest.replace(/\.png$/i, '') + '-guru.png';
+    await guruGenerate({ port, prompt: prompt.replace(/<image(\d+)>/g, 'image $1'), images: refs.filter((x) => fs.existsSync(x)).slice(0, 14), aspect: c.project.aspect ?? '9:16', media: 'image', dest: raw, log: c.log, signal: c.signal, relogin });
+    const dq = await ff.run(c.settings.ffprobe, ['-v', 'error', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', frame], c.signal).then((r) => r.stdout.trim().split(',').map(Number)).catch(() => [] as number[]);
+    await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-i', raw, ...(dq[0] && dq[1] ? ['-vf', `scale=${dq[0]}:${dq[1]}:force_original_aspect_ratio=increase,crop=${dq[0]}:${dq[1]}:flags=lanczos`] : []), '-frames:v', '1', dest], c.signal);
+    return dest;
+  } finally { release(); }
+}
 /** Krea 2 Identity v2 pela descrição: as linhas de identidade numeradas só com as pessoas (image 1, image 2), depois o plano. Função pura. */
 export function kreaIdentPrompt(idLines: string[], shotDesc: string, setting: string, count: number): string {
   return `${idLines.map((l, i) => l.replace(/<image\d+>/g, `image ${i + 1}`)).join(' ')} Restage them as a new photograph, a photorealistic live-action film still: ${shotDesc} ${setting ? `Setting: ${setting}. ` : ''}Exactly ${count} ${count === 1 ? 'person' : 'people'} in the picture, each appears ONCE; nobody else, no duplicates. Each person wears only their own clothes. Natural skin, cinematic light, no text.`.replace(/\s+/g, ' ').trim();
@@ -3841,11 +3861,12 @@ async function storyboardKeyframe(c: ExecContext, o: ExecutorOptions, orig: stri
       fs.writeFileSync(path.join(dir, viaText ? 'descricao-prompt.txt' : 'controlnet-prompt.txt'), pr);
       const gmode = viaText ? 'none' as const : ctrlMode === 'pose' ? 'pose' as const : 'depth' as const;
       /* motor do quadro pela descrição: Krea 2 Identity v2 (até 2 pessoas) ou Qwen 2.1 */
+      const viaNano = viaText && String(sp['describeEngine'] ?? '') === 'nano-banana';
       const viaKrea = viaText && String(sp['describeEngine'] ?? '') === 'krea2-ident' && people.length <= 2;
       if (viaText && String(sp['describeEngine'] ?? '') === 'krea2-ident' && !viaKrea) c.log(`storyboard do original: ${people.length} pessoas no plano — o Krea 2 Identity aceita 2 folhas; este quadro vai pelo Qwen 2.1`);
       const kpr = viaKrea ? kreaIdentPrompt(lines.slice(0, people.length), shotDesc, c.scene ? sceneSettingText(c.project as never, c.scene) ?? '' : '', people.length) : '';
       if (viaKrea) fs.writeFileSync(path.join(dir, 'descricao-prompt-krea.txt'), kpr);
-      const gen = (prompt: string, dest: string, seed: number) => viaKrea ? wan2gpKreaIdent(c, o, local, viaKrea && prompt.startsWith(pr) ? kpr + prompt.slice(pr.length) : prompt, dest, files.slice(0, people.length), seed) : wan2gpQwenControl(c, o, local, prompt, dest, files, seed, gmode);
+      const gen = (prompt: string, dest: string, seed: number) => viaNano ? guruImageFrame(c, local, prompt, dest, files) : viaKrea ? wan2gpKreaIdent(c, o, local, viaKrea && prompt.startsWith(pr) ? kpr + prompt.slice(pr.length) : prompt, dest, files.slice(0, people.length), seed) : wan2gpQwenControl(c, o, local, prompt, dest, files, seed, gmode);
       try {
         const seed0 = (projectSeed(c.project, c.settings) || 4243) % 2147483647;
         let got = await gen(pr, path.join(dir, viaText ? 'kf-descricao.png' : 'kf-controlnet.png'), seed0);
@@ -3857,7 +3878,7 @@ async function storyboardKeyframe(c: ExecContext, o: ExecutorOptions, orig: stri
           const g2 = await gen(`${pr} ${dup.map((n) => `${n} appears exactly ONCE in the picture: there is only one ${n}.`).join(' ')}`, path.join(dir, `kf-${viaText ? 'descricao' : 'controlnet'}-${k + 1}.png`), (seed0 + k) % 2147483647);
           if (g2) got = g2;
         }
-        if (got && viaText) { cur = got; ctrlDone = true; c.log(`storyboard do original: quadro pela DESCRIÇÃO do plano (${viaKrea ? 'Krea 2 Identity v2' : 'Qwen 2.1'} + folhas de ${people.map((p) => p.x.p.name).join(', ')}; sem a imagem do original)`); }
+        if (got && viaText) { cur = got; ctrlDone = true; c.log(`storyboard do original: quadro pela DESCRIÇÃO do plano (${viaNano ? 'Nano Banana 2.1' : viaKrea ? 'Krea 2 Identity v2' : 'Qwen 2.1'} + folhas de ${people.map((p) => p.x.p.name).join(', ')}; sem a imagem do original)`); }
         else if (got) { cur = got; ctrlDone = true; c.log(`storyboard do original: quadro pelo ControlNet (${ctrlMode === 'pose' ? 'pose' : 'profundidade'} do original + folhas de ${people.map((p) => p.x.p.name).join(', ')}) — sem troca pessoa a pessoa`); }
       } catch (e) { if (c.signal.aborted) throw e; c.log(`storyboard do original: ControlNet falhou (${(e as Error).message.slice(0, 160)}) — segue com a troca pessoa a pessoa`); }
     }
