@@ -1019,7 +1019,7 @@ export async function runRoute(opts: RunOptions): Promise<{ ok: boolean; error?:
   }
 
   /* sem GPU local: o Whisper das legendas e das conferências roda na CPU */
-  const execSettings = () => project.localGpu === false ? { ...deps.settings, whisper: { ...(deps.settings.whisper ?? { python: 'python', model: 'small' }), device: 'cpu' } } as typeof deps.settings : deps.settings;
+  function execSettings(): typeof deps.settings { return project.localGpu === false ? { ...deps.settings, whisper: { ...(deps.settings.whisper ?? { python: 'python', model: 'small' }), device: 'cpu' } } as typeof deps.settings : deps.settings; }
   async function runUnit(step: RouteStep, scene?: Scene): Promise<{ ok: boolean; reason?: string; cached?: boolean }> {
     const sceneId = scene?.id;
     let bindings: Binding[] = (scene?.overrides?.[step.id] as Binding[] | undefined) ?? step.bindings;
