@@ -3323,7 +3323,7 @@ async function guruImageFrame(c: ExecContext, frame: string, prompt: string, des
     const raw = dest.replace(/\.png$/i, '') + '-guru.png';
     await guruGenerate({ port, prompt: prompt.replace(/<image(\d+)>/g, 'image $1'), images: refs.filter((x) => fs.existsSync(x)).slice(0, 14), aspect: c.project.aspect ?? '9:16', media: 'image', dest: raw, log: c.log, signal: c.signal, relogin });
     const dq = await ff.run(c.settings.ffprobe, ['-v', 'error', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', frame], c.signal).then((r) => r.stdout.trim().split(',').map(Number)).catch(() => [] as number[]);
-    await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-i', raw, ...(dq[0] && dq[1] ? ['-vf', `scale=${dq[0]}:${dq[1]}:force_original_aspect_ratio=increase,crop=${dq[0]}:${dq[1]}:flags=lanczos`] : []), '-frames:v', '1', dest], c.signal);
+    await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-i', raw, ...(dq[0] && dq[1] ? ['-vf', `scale=${dq[0]}:${dq[1]}:force_original_aspect_ratio=increase:flags=lanczos,crop=${dq[0]}:${dq[1]}`] : []), '-frames:v', '1', dest], c.signal);
     return dest;
   } finally { release(); }
 }
@@ -3579,9 +3579,9 @@ async function remixStoryboardFrames(c: ExecContext, o: ExecutorOptions): Promis
         }
       }
     }
-    let kf: string | undefined;
+    let kf: string | undefined; let swapErr = '';
     try { kf = await storyboardKeyframe(c, o, src, refs, end ? 'last' : ''); }
-    catch (e) { if (c.signal.aborted) throw e; if (/fetch failed|ECONNREFUSED|ECONNRESET|H3 Image indispon/i.test((e as Error).message)) throw e; c.log(`storyboard: troca do elenco no ${label} falhou (${(e as Error).message.slice(0, 140)})`); }
+    catch (e) { if (c.signal.aborted) throw e; if (/fetch failed|ECONNREFUSED|ECONNRESET|H3 Image indispon/i.test((e as Error).message)) throw e; swapErr = (e as Error).message; c.log(`storyboard: troca do elenco no ${label} falhou (${(e as Error).message.slice(0, 140)})`); }
     /* plano sem ninguém do elenco (fachada, objeto): o quadro do original só sem legendas/logo */
     /* rosto grande na abertura: sem quadros (o 1º quadro do original traria o ator original) */
     if (!kf && bigFaceScenes.has(`${c.project.id}/${sc.id}`)) {
@@ -3590,6 +3590,9 @@ async function remixStoryboardFrames(c: ExecContext, o: ExecutorOptions): Promis
       const guide = await cleanTextFrame(c, orig, path.join(board, `${sc.id}-guia.png`));
       return { files: [guide] };
     }
+    /* a troca FALHOU (não é plano sem elenco): o quadro do original traria os ATORES ORIGINAIS e a legenda meio apagada para o vídeo
+       (ep2 s17–s30, 29/12, com o ffmpeg do Nano Banana quebrado) — a etapa falha e tenta de novo */
+    if (!kf && swapErr) throw new Error(`troca do elenco no ${label} falhou — o quadro do original (atores originais) não é usado: ${swapErr.slice(0, 300)}`);
     if (!kf) kf = await cleanTextFrame(c, orig, path.join(dir, end ? 'last-limpo.png' : 'first-limpo.png'));
     fs.copyFileSync(kf, auto);
     /* OUTRO ÂNGULO (Remix de microdrama): o Qwen 2.1 Turbo redesenha o quadro com a câmera um pouco deslocada — o MESMO ângulo no
@@ -3857,8 +3860,8 @@ async function storyboardKeyframe(c: ExecContext, o: ExecutorOptions, orig: stri
       if (ctrlMode === 'describe' && !shotDesc && c.project.localGpu === false) throw new Error('a descrição do plano falhou e o projeto é sem GPU local (o ControlNet é local) — a etapa tenta de novo');
       if (ctrlMode === 'describe' && !shotDesc) c.log('storyboard do original: a descrição do plano falhou — segue pelo ControlNet');
       const viaText = ctrlMode === 'describe' && !!shotDesc;
-      const pr = viaText ? `A photorealistic live-action film still. ${shotDesc} ${lines.join(' ')} ${c.scene ? `Setting: ${sceneSettingText(c.project as never, c.scene) ?? ''}. ` : ''}Exactly ${people.length} ${people.length === 1 ? 'person' : 'people'} in the picture, each appears ONCE; nobody else, no duplicates. Each person wears only their own clothes. Natural skin, cinematic light, no text, no captions.`
-        : `A photorealistic live-action film still. The camera, framing, composition, people's positions, body poses and gestures follow the control image exactly. ${lines.join(' ')} ${setting ? `Setting: ${setting}. ` : ''}Exactly ${people.length} ${people.length === 1 ? 'person' : 'people'} in the picture, each appears ONCE; nobody else, no duplicates. Each person wears only their own clothes. Natural skin, cinematic light, no text, no captions.`;
+      const pr = viaText ? `A photorealistic live-action film still. ${shotDesc} ${lines.join(' ')} ${c.scene ? `Setting: ${sceneSettingText(c.project as never, c.scene) ?? ''}. ` : ''}Exactly ${people.length} ${people.length === 1 ? 'person' : 'people'} in the picture, each appears ONCE; nobody else, no duplicates. Each person wears only their own clothes. Natural skin, cinematic light, no text, no captions, no subtitles, no written dialogue anywhere in the picture.`
+        : `A photorealistic live-action film still. The camera, framing, composition, people's positions, body poses and gestures follow the control image exactly. ${lines.join(' ')} ${setting ? `Setting: ${setting}. ` : ''}Exactly ${people.length} ${people.length === 1 ? 'person' : 'people'} in the picture, each appears ONCE; nobody else, no duplicates. Each person wears only their own clothes. Natural skin, cinematic light, no text, no captions, no subtitles, no written dialogue anywhere in the picture.`;
       fs.writeFileSync(path.join(dir, viaText ? 'descricao-prompt.txt' : 'controlnet-prompt.txt'), pr);
       const gmode = viaText ? 'none' as const : ctrlMode === 'pose' ? 'pose' as const : 'depth' as const;
       /* motor do quadro pela descrição: Krea 2 Identity v2 (até 2 pessoas) ou Qwen 2.1 */
@@ -3997,7 +4000,10 @@ async function storyboardKeyframe(c: ExecContext, o: ExecutorOptions, orig: stri
      d'água recebem a versão limpa (o resto do quadro não é tocado). */
   const realistic = !c.project.visualStyle || /realis|live|foto|photo|cinem/i.test(String(c.project.visualStyle));
   if (sp['storyboardClean'] !== false && realistic && sp['storyboardCleanFull'] !== true) {
-    if (textBoxes.length) try {
+    /* quadro NOVO (pela descrição ou ControlNet): as caixas de texto são as do ORIGINAL — o delogo borrava o Lucas, o globo e o casaco onde
+       a legenda do original estava (ep2 s22–s27, 29/12); o texto de verdade do quadro novo fica com a conferência final */
+    if (textBoxes.length && ctrlDone) c.log('storyboard do original: quadro novo — as caixas de texto do original não se aplicam (sem delogo); a conferência final olha o texto');
+    else if (textBoxes.length) try {
       /* delogo do ffmpeg: preenche a caixa com os pixels em volta — sem IA, sem mudar luz nem deslocar o quadro
          (o remendo pelo Qwen saía mais claro e desalinhado) */
       const dims = await ff.run(c.settings.ffprobe, ['-v', 'error', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', cur], c.signal).then((r) => r.stdout.trim().split(',').map(Number));
