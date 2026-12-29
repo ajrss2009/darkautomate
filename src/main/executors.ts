@@ -3289,6 +3289,28 @@ async function wan2gpQwenControl(c: ExecContext, o: ExecutorOptions, frame: stri
   await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-i', oq, ...(dq[0] && dq[1] ? ['-vf', `scale=${dq[0]}:${dq[1]}:flags=lanczos`] : []), '-frames:v', '1', dest], c.signal);
   return dest;
 }
+/** Quadro pela DESCRIÇÃO no Krea 2 Turbo Identity Edit v2 (Wan2GP): reencena até 2 pessoas das folhas num quadro novo, 8 passos.
+ *  Escolhido pelo usuário para o microdrama por descrição (29/12); com 3+ pessoas no plano segue o Qwen 2.1 (aceita até 9 referências). */
+async function wan2gpKreaIdent(c: ExecContext, o: ExecutorOptions, frame: string, prompt: string, dest: string, refs: string[], seed: number): Promise<string | undefined> {
+  const cfg = c.settings.wan2gp; if (!cfg?.root) return undefined;
+  const dq = await ff.run(c.settings.ffprobe, ['-v', 'error', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', frame], c.signal).then((r) => r.stdout.trim().split(',').map(Number)).catch(() => [720, 1280]);
+  const sq = fitArea(dq[0] || 720, dq[1] || 1280, 1, 16);
+  c.log(`Krea 2 Turbo Identity v2 no Wan2GP pela descrição do plano: quadro com ${refs.length} folha(s)…`);
+  const wq = Wan2gpClient.get(cfg, path.join(o.toolsDir ?? path.resolve(__dirname, '../../tools'), 'wan2gp_bridge.py'));
+  const rq = await wq.generate('krea2_turbo_identity_edit_v2', {
+    prompt, image_refs: refs.filter((x) => fs.existsSync(x)).slice(0, 2), video_prompt_type: 'KI', image_mode: 1,
+    resolution: `${sq.width}x${sq.height}`, num_inference_steps: 8, guidance_scale: 0, seed, batch_size: 1, remove_background_images_ref: 0,
+  }, c.signal, c.log);
+  const oq = rq.files.find((x) => /\.(png|jpe?g|webp)$/i.test(x) && fs.existsSync(x));
+  if (!oq) throw new Error('o Wan2GP (Krea 2 Identity v2) não devolveu imagem');
+  fs.mkdirSync(path.dirname(dest), { recursive: true });
+  await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-i', oq, ...(dq[0] && dq[1] ? ['-vf', `scale=${dq[0]}:${dq[1]}:flags=lanczos`] : []), '-frames:v', '1', dest], c.signal);
+  return dest;
+}
+/** Krea 2 Identity v2 pela descrição: as linhas de identidade numeradas só com as pessoas (image 1, image 2), depois o plano. Função pura. */
+export function kreaIdentPrompt(idLines: string[], shotDesc: string, setting: string, count: number): string {
+  return `${idLines.map((l, i) => l.replace(/<image\d+>/g, `image ${i + 1}`)).join(' ')} Restage them as a new photograph, a photorealistic live-action film still: ${shotDesc} ${setting ? `Setting: ${setting}. ` : ''}Exactly ${count} ${count === 1 ? 'person' : 'people'} in the picture, each appears ONCE; nobody else, no duplicates. Each person wears only their own clothes. Natural skin, cinematic light, no text.`.replace(/\s+/g, ' ').trim();
+}
 /** Onde a pessoa está no quadro, pela caixa do revisor (0–1000): "on the left, in the foreground". Função pura. */
 /** Pessoa que o original mostra só em parte na borda (caixa encostada na lateral, estreita, ou o revisor disse ombro/costas/perfil):
  *  'left' | 'right' | undefined. Caixa em 0–1000. Função pura. */
@@ -3818,18 +3840,24 @@ async function storyboardKeyframe(c: ExecContext, o: ExecutorOptions, orig: stri
         : `A photorealistic live-action film still. The camera, framing, composition, people's positions, body poses and gestures follow the control image exactly. ${lines.join(' ')} ${setting ? `Setting: ${setting}. ` : ''}Exactly ${people.length} ${people.length === 1 ? 'person' : 'people'} in the picture, each appears ONCE; nobody else, no duplicates. Each person wears only their own clothes. Natural skin, cinematic light, no text, no captions.`;
       fs.writeFileSync(path.join(dir, viaText ? 'descricao-prompt.txt' : 'controlnet-prompt.txt'), pr);
       const gmode = viaText ? 'none' as const : ctrlMode === 'pose' ? 'pose' as const : 'depth' as const;
+      /* motor do quadro pela descrição: Krea 2 Identity v2 (até 2 pessoas) ou Qwen 2.1 */
+      const viaKrea = viaText && String(sp['describeEngine'] ?? '') === 'krea2-ident' && people.length <= 2;
+      if (viaText && String(sp['describeEngine'] ?? '') === 'krea2-ident' && !viaKrea) c.log(`storyboard do original: ${people.length} pessoas no plano — o Krea 2 Identity aceita 2 folhas; este quadro vai pelo Qwen 2.1`);
+      const kpr = viaKrea ? kreaIdentPrompt(lines.slice(0, people.length), shotDesc, c.scene ? sceneSettingText(c.project as never, c.scene) ?? '' : '', people.length) : '';
+      if (viaKrea) fs.writeFileSync(path.join(dir, 'descricao-prompt-krea.txt'), kpr);
+      const gen = (prompt: string, dest: string, seed: number) => viaKrea ? wan2gpKreaIdent(c, o, local, viaKrea && prompt.startsWith(pr) ? kpr + prompt.slice(pr.length) : prompt, dest, files.slice(0, people.length), seed) : wan2gpQwenControl(c, o, local, prompt, dest, files, seed, gmode);
       try {
         const seed0 = (projectSeed(c.project, c.settings) || 4243) % 2147483647;
-        let got = await wan2gpQwenControl(c, o, local, pr, path.join(dir, viaText ? 'kf-descricao.png' : 'kf-controlnet.png'), files, seed0, gmode);
+        let got = await gen(pr, path.join(dir, viaText ? 'kf-descricao.png' : 'kf-controlnet.png'), seed0);
         /* CONTA AS PESSOAS: a mesma pessoa duas vezes (ombro na borda + inteira no meio) passava pela conferência do elenco */
         for (let k = 1; got && k <= 2 && !c.signal.aborted; k++) {
           const dup = await frameDuplicates(c, got, people.map((p) => ({ name: p.x.p.name, look: look(p.x.p.name) })), dir);
           if (!dup.length) break;
           c.log(`storyboard do original: ${dup.join(', ')} aparece duas vezes no quadro do ControlNet — refazendo (${k}/2)`);
-          const g2 = await wan2gpQwenControl(c, o, local, `${pr} ${dup.map((n) => `${n} appears exactly ONCE in the picture: there is only one ${n}.`).join(' ')}`, path.join(dir, `kf-${viaText ? 'descricao' : 'controlnet'}-${k + 1}.png`), files, (seed0 + k) % 2147483647, gmode);
+          const g2 = await gen(`${pr} ${dup.map((n) => `${n} appears exactly ONCE in the picture: there is only one ${n}.`).join(' ')}`, path.join(dir, `kf-${viaText ? 'descricao' : 'controlnet'}-${k + 1}.png`), (seed0 + k) % 2147483647);
           if (g2) got = g2;
         }
-        if (got && viaText) { cur = got; ctrlDone = true; c.log(`storyboard do original: quadro pela DESCRIÇÃO do plano (Qwen 2.1 + folhas de ${people.map((p) => p.x.p.name).join(', ')}; sem a imagem do original)`); }
+        if (got && viaText) { cur = got; ctrlDone = true; c.log(`storyboard do original: quadro pela DESCRIÇÃO do plano (${viaKrea ? 'Krea 2 Identity v2' : 'Qwen 2.1'} + folhas de ${people.map((p) => p.x.p.name).join(', ')}; sem a imagem do original)`); }
         else if (got) { cur = got; ctrlDone = true; c.log(`storyboard do original: quadro pelo ControlNet (${ctrlMode === 'pose' ? 'pose' : 'profundidade'} do original + folhas de ${people.map((p) => p.x.p.name).join(', ')}) — sem troca pessoa a pessoa`); }
       } catch (e) { if (c.signal.aborted) throw e; c.log(`storyboard do original: ControlNet falhou (${(e as Error).message.slice(0, 160)}) — segue com a troca pessoa a pessoa`); }
     }

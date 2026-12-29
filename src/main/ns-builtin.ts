@@ -1890,7 +1890,7 @@ export const NS_ROUTES = [
     const route = JSON.parse(JSON.stringify(rt));
     route.id = 'remix-microdrama-descricao';
     route.name = 'Microdrama por descrição — quadros pela descrição (Qwen 2.1 + folhas) + Guru H3 com 1º e último quadro';
-    for (const st of route.steps) if (st.id === 'storyboard_frames') { st.params = { ...(st.params ?? {}), frameControl: 'describe', newAngle: false }; st.label = 'Quadros de início e fim pela DESCRIÇÃO de cada plano do original — Qwen 2.1 + folhas de rosto (sem a imagem do original)'; }
+    for (const st of route.steps) if (st.id === 'storyboard_frames') { st.params = { ...(st.params ?? {}), frameControl: 'describe', newAngle: false, describeEngine: 'krea2-ident' }; st.label = 'Quadros de início e fim pela DESCRIÇÃO de cada plano do original — Krea 2 Turbo Identity v2 + folhas de rosto (3+ pessoas: Qwen 2.1)'; }
     NS_ROUTES.push(route);
   }
 }

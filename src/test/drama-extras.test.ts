@@ -4,7 +4,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { dramaticSfxPlan } from '../main/sfx';
-import { nameCardPlan, viggleSigmas, storyboardCleanPrompt, parseRemakeSet, parseTextBoxes, delogoRect, scriptSpeechWords, isCreatureLook, continuousShots, featherFilter, stripWardrobe, crowdAsked } from '../main/executors';
+import { nameCardPlan, viggleSigmas, storyboardCleanPrompt, parseRemakeSet, parseTextBoxes, delogoRect, scriptSpeechWords, isCreatureLook, continuousShots, featherFilter, stripWardrobe, crowdAsked, kreaIdentPrompt } from '../main/executors';
 import { withDramaExtras, withMusicStep } from '../main/engine';
 import { nameCardFilters } from '../main/ffmpeg';
 import { BUILTIN_SKILLS as SKILLS } from '../main/skills-builtin';
@@ -857,6 +857,9 @@ console.log('drama-extras tests: OK');
     const mr = ns.NS_ROUTES.find((r) => r.id === 'remix-microdrama-descricao');
     assert.ok(md && mr, 'skill e rota padrão "Microdrama por descrição"'); assert.equal(md!.aspect, '9:16'); assert.ok(md!.faceSheets);
     const sb = mr!.steps.find((st) => st.id === 'storyboard_frames'); assert.equal((sb?.params as Record<string, unknown>)?.['frameControl'], 'describe');
+    assert.equal((sb?.params as Record<string, unknown>)?.['describeEngine'], 'krea2-ident');
+    { const kp = kreaIdentPrompt(['<image1> is HELENA (32): HELENA has exactly the face, hair and clothes of <image1>: blazer.', '<image2> is LUCAS (5): clothes of <image2>.'], 'A medium shot in a car.', 'night limo', 2);
+      assert.ok(/^image 1 is HELENA/.test(kp) && /clothes of image 2/.test(kp) && !/<image/.test(kp) && /Restage them/.test(kp) && /Exactly 2 people/.test(kp)); }
     assert.ok(/MICRODRAMA POR DESCRIÇÃO/.test(md!.steps.scene_plan) && /MESMO RITMO/.test(md!.steps.scene_plan));
     assert.ok(sr.microdramaDescribes({ skillId: md!.routeId, routeId: md!.routeId, route: mr as never }));
     assert.ok(!sr.microdramaDescribes({ skillId: 'remix-microdrama', routeId: 'remix-microdrama', route: { steps: [{ id: 'storyboard_frames', params: { frameControl: 'depth' } }] } }));
