@@ -1843,10 +1843,10 @@ export const NS_ROUTES = [
   const sk = NS_SKILLS.find((s) => s.id === 'remix-video-referencia');
   const rt = NS_ROUTES.find((r) => r.id === 'remix-video-referencia');
   if (sk && rt && !NS_SKILLS.some((s) => s.id === 'remix-descricao')) {
-    const rules = `\n\nREMIX PELA DESCRIÇÃO: as imagens do vídeo original servem só para você ENTENDER a história (quem é quem, o que acontece, em que ordem). Elas NÃO vão para os geradores e NÃO há quadros de storyboard: cada clipe é gerado pelo MiniMax H3 só com as REFERÊNCIAS da biblioteca (retratos/folhas do elenco, cenários, objetos) e o TEXTO da cena. Por isso cada cena precisa de uma descrição visual COMPLETA e autossuficiente em INGLÊS: em cada plano (shots) diga o enquadramento (wide/medium/close-up), onde cada personagem está no quadro (esquerda/direita/centro, em pé/sentado/deitado), para onde olha, o que segura, o cenário (lugar, época, mobília), a hora do dia e a luz. Nunca escreva "como no original" nem "same as the reference": o gerador não vê o original.`;
+    const rules = `\n\nREMIX PELA DESCRIÇÃO: as imagens do vídeo original servem só para você ENTENDER a história (quem é quem, o que acontece, em que ordem). Elas NÃO vão para os geradores e NÃO há quadros de storyboard: cada clipe é gerado pelo MiniMax H3 só com as REFERÊNCIAS da biblioteca (retratos/folhas do elenco, cenários, objetos) e o TEXTO da cena. Por isso cada cena precisa de uma descrição visual COMPLETA e autossuficiente em INGLÊS: em cada plano (shots) diga o enquadramento (wide/medium/close-up), onde cada personagem está no quadro (esquerda/direita/centro, em pé/sentado/deitado), para onde olha, o que segura, o cenário (lugar, época, mobília), a hora do dia e a luz. Nunca escreva "como no original" nem "same as the reference": o gerador não vê o original.\n\nDESCRIÇÃO PLANO A PLANO: a análise do original (reference/analysis.md) é por janelas de 15 s e uma janela tem vários cortes — então descreva CADA plano olhando o quadro DELE (folhas de quadros/quadro-chave do plano) e use as medições DAQUELE plano que vêm no contexto (luz medida, movimento medido, som medido): "framing" e "camera" (enquadramento, ângulo, altura, lente, movimento), "setting" com a LUZ e a COR em inglês (fonte e direção, hard/soft, high/low-key, temperatura, grade) e "soundscape" com o som ambiente. FOLHAS DE ROSTO: a aparência de cada personagem vem da bíblia e das folhas de rosto do elenco (close + corpo 3/4) da Biblioteca.`;
     const skill = JSON.parse(JSON.stringify(sk));
     Object.assign(skill, {
-      id: 'remix-descricao', routeId: 'remix-descricao',
+      id: 'remix-descricao', routeId: 'remix-descricao', faceSheets: true,
       name: 'Remix pela descrição — sem quadros, vídeo pelas referências e o texto das cenas · MiniMax H3 ref2v',
       description: 'Remix de um vídeo de referência (mesmas medições, transcrição e modos do Remix de vídeo), mas os clipes são criados pela DESCRIÇÃO de cada cena com as REFERÊNCIAS da biblioteca (retratos do elenco, cenários, objetos) no MiniMax H3 ref2v: sem quadros de storyboard e sem nenhuma imagem do vídeo original nos geradores.',
       global: String(sk.global ?? '') + rules,
@@ -1863,6 +1863,34 @@ export const NS_ROUTES = [
   }
 }
 
+
+/* MICRODRAMA POR DESCRIÇÃO (padrão do microdrama a partir de um vídeo): a skill "Remix por descrição" (o original só para
+   ENTENDER; cada plano descrito pelo quadro dele + medições; folhas de rosto) com as regras do microdrama vertical e o
+   storyboard PELA DESCRIÇÃO: o harness descreve cada plano do original com os nomes novos e o Qwen 2.1 cria o 1º e o último
+   quadro só com o texto + folhas (nenhuma imagem do original nos geradores); o Guru H3 anima os dois quadros. Mesmo ritmo. */
+{
+  const sk = NS_SKILLS.find((s) => s.id === 'remix-microdrama');
+  const desc = NS_SKILLS.find((s) => s.id === 'remix-descricao');
+  const rt = NS_ROUTES.find((r) => r.id === 'remix-microdrama');
+  if (sk && desc && rt && !NS_SKILLS.some((s) => s.id === 'remix-microdrama-descricao')) {
+    const rules = `\n\nMICRODRAMA POR DESCRIÇÃO: as imagens do vídeo original servem só para você ENTENDER a história (quem é quem, o que acontece, em que ordem). Elas NÃO vão para os geradores: o 1º e o último quadro de cada cena são criados pela DESCRIÇÃO do plano + as folhas de rosto do elenco, e o vídeo anima esses dois quadros. Cada cena precisa de uma descrição visual COMPLETA e autossuficiente em INGLÊS, plano a plano, olhando o quadro DE CADA PLANO (a análise reference/analysis.md é por janelas de 15 s): enquadramento (wide/medium/close-up), ângulo, altura e lente, movimento de câmera (movimento medido), onde cada personagem está (esquerda/centro/direita, em pé/sentado), quem aparece só em parte na borda (ombro/costas) e que essa pessoa NÃO aparece de novo no meio, para onde olha, o que segura, cenário, hora do dia e a LUZ e COR medidas (fonte e direção, hard/soft, high/low-key, temperatura). Nunca escreva "como no original": o gerador não vê o original. MESMO RITMO: uma cena por plano do original, mesma duração, mesma ordem, cortes nos mesmos tempos; as mudanças de plano, os cortes e a iluminação de cada plano seguem o original. GANCHO: abra com o momento mais forte que o ORIGINAL tem; o final em gancho só se o original terminar assim (regra 8: nada de gancho inventado).`;
+    const skill = JSON.parse(JSON.stringify(sk));
+    Object.assign(skill, {
+      id: 'remix-microdrama-descricao', routeId: 'remix-microdrama-descricao', faceSheets: true,
+      name: 'Microdrama por descrição — vertical 9:16, quadros pela descrição dos planos + folhas de rosto · Guru H3',
+      description: 'Remix de um vídeo de referência no formato microdrama, PELA DESCRIÇÃO: mede cortes, luz e movimento e transcreve o original; cada plano é descrito pelo quadro dele e o 1º e o último quadro de cada cena nascem desse texto + as folhas de rosto do elenco (nenhuma imagem do original nos geradores, sem duplos herdados). Mesmo ritmo do original (planos, cortes, tempos, luz). Três modos: mesmas falas · falas novas · nova história no molde. Vídeo no Guru H3 com 1º e último quadro, trilha de drama sempre.',
+      global: String(sk.global ?? '') + rules,
+      outputStyle: '🎞 Microdrama por descrição · mede cortes, luz e movimento, transcreve as falas\n🔁 3 modos: mesmas falas · falas novas · nova história no molde\n⏱ mesmo ritmo: cada plano do original = uma cena com a mesma duração\n✍ cada plano descrito pelo quadro dele → 1º e último quadro pelo texto + folhas de rosto\n🚫 nenhuma imagem do original nos geradores · sem clones\n🎬 Guru H3 (1º e último quadro) · trilha de drama',
+    });
+    if (skill.steps?.scene_plan) skill.steps.scene_plan = String(skill.steps.scene_plan) + rules;
+    NS_SKILLS.push(skill);
+    const route = JSON.parse(JSON.stringify(rt));
+    route.id = 'remix-microdrama-descricao';
+    route.name = 'Microdrama por descrição — quadros pela descrição (Qwen 2.1 + folhas) + Guru H3 com 1º e último quadro';
+    for (const st of route.steps) if (st.id === 'storyboard_frames') { st.params = { ...(st.params ?? {}), frameControl: 'describe', newAngle: false }; st.label = 'Quadros de início e fim pela DESCRIÇÃO de cada plano do original — Qwen 2.1 + folhas de rosto (sem a imagem do original)'; }
+    NS_ROUTES.push(route);
+  }
+}
 
 /** Ponto de corte da referência: o corte de cena mais perto de `want` (entre 80% e 125% dele); sem corte por perto, `want`. Função pura. */
 export function refTrimPoint(cuts: number[], want: number, total: number): number {

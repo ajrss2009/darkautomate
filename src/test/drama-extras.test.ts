@@ -852,6 +852,15 @@ console.log('drama-extras tests: OK');
   assert.ok(!sr.remixByDescription({ skillId: 'remix-video-referencia', routeId: 'remix-video-referencia' }));
   { const ff = require('../main/ffmpeg') as typeof import('../main/ffmpeg'); assert.equal(ff.thoughtGainDb(-32), 13); assert.equal(ff.thoughtGainDb(-15), 0); assert.equal(ff.thoughtGainDb(-60), 18); assert.equal(ff.thoughtGainDb(undefined), 2); }
   console.log('ok   remix pela descrição: sem quadros, referências + texto · pensamento no volume das falas');
+  { const sd = sk as unknown as { faceSheets?: boolean; steps: Record<string, string> }; assert.ok(sd.faceSheets && /PLANO A PLANO/.test(sd.steps.scene_plan) && /luz medida/.test(sd.steps.scene_plan), 'remix pela descrição: plano a plano + medições + folhas de rosto');
+    const md = ns.NS_SKILLS.find((s) => s.id === 'remix-microdrama-descricao') as unknown as { aspect: string; faceSheets: boolean; routeId: string; steps: Record<string, string> } | undefined;
+    const mr = ns.NS_ROUTES.find((r) => r.id === 'remix-microdrama-descricao');
+    assert.ok(md && mr, 'skill e rota padrão "Microdrama por descrição"'); assert.equal(md!.aspect, '9:16'); assert.ok(md!.faceSheets);
+    const sb = mr!.steps.find((st) => st.id === 'storyboard_frames'); assert.equal((sb?.params as Record<string, unknown>)?.['frameControl'], 'describe');
+    assert.ok(/MICRODRAMA POR DESCRIÇÃO/.test(md!.steps.scene_plan) && /MESMO RITMO/.test(md!.steps.scene_plan));
+    assert.ok(sr.microdramaDescribes({ skillId: md!.routeId, routeId: md!.routeId, route: mr as never }));
+    assert.ok(!sr.microdramaDescribes({ skillId: 'remix-microdrama', routeId: 'remix-microdrama', route: { steps: [{ id: 'storyboard_frames', params: { frameControl: 'depth' } }] } }));
+    console.log('ok   microdrama por descrição: quadros pela descrição + folhas de rosto, mesmo ritmo'); }
 }
 
 {

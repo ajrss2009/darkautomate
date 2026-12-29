@@ -76,7 +76,7 @@ import { REMIX_SINGLE_PASS_MAX, continuousJoins, linesIn, remixBlocks, remixPace
 import { analysisMdPath, analysisPrompt, measureReference, measuresText, readAnalysis } from './remix-analysis';
 import { innerShots, innerFrames, snapToShotMap, onScreenIssues, offscreenSpeakers, type InnerShot, type OnScreenRow } from './remix-long';
 import { buildRef2vPrompt, distantShot, closeShotsForBody, shotAddressees, type H3Shot } from './h3-ref2v';
-import { originalShotFrame, cleanFrameClause } from './story-refs';
+import { microdramaDescribes, originalShotFrame, cleanFrameClause } from './story-refs';
 import { remixByDescription } from './story-refs';
 import { libPortrait, libImage, faceFile, projectSceneOutfit, sheetFile, sheetView } from './story-refs';
 import { sceneGuide3d, guide3dClause, guideLayout } from './storyboard-guides';
@@ -3499,7 +3499,8 @@ async function remixStoryboardFrames(c: ExecContext, o: ExecutorOptions): Promis
        um pouco deslocada, SEM retratos (com os retratos ele duplicava e posava o elenco — ep2 s03/s05/s09 e s21/s26/s30, 28/12), com a
        MESMA semente do projeto em todos os episódios e o mesmo ângulo no início e no fim da cena; depois a troca é feita nesse quadro */
     let src = orig;
-    if ((c.step.params as Record<string, unknown> | undefined)?.['newAngle']) {
+    /* pela DESCRIÇÃO o enquadramento é o do original (mesmo ritmo e planos) e a imagem nem vai ao gerador: sem outro ângulo */
+    if ((c.step.params as Record<string, unknown> | undefined)?.['newAngle'] && !microdramaDescribes(c.project as never)) {
       const ANG = ['the camera is a little lower and slightly to the left', 'the camera is slightly higher and a little to the right', 'the camera moves a bit closer, seen slightly more from the side', 'the camera is a little further back and slightly to the right', 'the camera is slightly lower and a bit to the right'];
       const ang = ANG[(Number(String(sc.id).replace(/\D/g, '')) || 0) % ANG.length]!;
       const angled = path.join(dir, `${end ? 'fim' : 'inicio'}-original-angulo.png`);
