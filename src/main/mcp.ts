@@ -288,7 +288,6 @@ export function createMcpServer(deps: McpDeps) {
           sceneConcurrency: typeof args.sceneConcurrency === 'number' ? args.sceneConcurrency : undefined,
           maxProductionMin: typeof args.maxProductionMin === 'number' ? args.maxProductionMin : undefined,
         });
-        if (typeof args.videoStyle === 'string' && args.videoStyle.trim()) ops.updateProject(s, p.id, { videoStyle: args.videoStyle.trim() });
         if (typeof args.period === 'string' && ['anos50', 'cinema-classico', 'none', 'auto'].includes(args.period)) ops.updateProject(s, p.id, { period: args.period });
         /* anexos (páginas de HQ, quadros de storyboard, folhas de personagem) e itens da biblioteca com folha */
         const notes: string[] = [];
@@ -371,6 +370,8 @@ export function createMcpServer(deps: McpDeps) {
           if (vs) { vs.bindings = [{ type: 'wan2gp', template: 'wan2gp-h3-ultraframe-fl2va.json' } as never]; vs.label = 'Clipe no Wan2GP local — MiniMax H3 UltraFrame com o 1º e o último quadro'; }
           ops.saveProjectFile(s, q); notes.push('vídeo só no Wan2GP local (MiniMax H3 UltraFrame, 1º e último quadro)');
         }
+        /* estilo visual por último: os passos acima regravam o projeto com o objeto antigo e apagavam o estilo (Your Part Your Bill, 29/12) */
+        if (typeof args.videoStyle === 'string' && args.videoStyle.trim()) ops.updateProject(s, p.id, { videoStyle: args.videoStyle.trim() });
         return text(`projeto criado: ${p.id}${notes.length ? ` (${notes.join('; ')})` : ''}\n${JSON.stringify({ id: p.id, name: p.name, routeId: p.routeId, skillId: p.skillId, aspect: p.aspect, durationSec: p.targetDurationSec }, null, 1)}`);
       }
       case 'filmforge_run': {
