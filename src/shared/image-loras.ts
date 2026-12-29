@@ -30,5 +30,13 @@ export const IMAGE_LORA_STYLES: ImageLoraStyle[] = [
     image: 'A candid early-2010s digicam photo, direct on-camera flash with natural hard shadows and slightly imperfect exposure, casual framing, washed-out colors, soft digital sharpness, realistic skin, subtle grain and a little motion blur, vintage Instagram snapshot, spontaneous expression, no text, no watermark',
     video: 'Cinematic live-action film, photorealistic, early-2010s amateur digital camera look, direct flash, washed-out colors, soft digital sharpness, subtle grain, realistic skin, casual handheld framing',
   },
+  {
+    /* "What I like" (Krea 2): estética do autor a partir de prompts CURTOS (prompt longo perde efeito); força útil -1..2; sem gatilho;
+       "amplificador" do autor no fim */
+    id: 'what-i-like', test: /what i like/i, template: 'wan2gp-image-what-i-like.json',
+    family: 'krea2', file: 'what-i-like-krea-2-epoch-10.safetensors', trigger: '',
+    image: 'Photorealistic cinematic photo, masterpiece, best quality, cinematic lighting, dramatic lighting, bokeh, high quality, high detail',
+    video: 'Cinematic live-action film, photorealistic, cinematic dramatic lighting, shallow depth of field with bokeh',
+  },
 ];
 export const imageLoraStyle = (style = ''): ImageLoraStyle | undefined => IMAGE_LORA_STYLES.find((s) => s.test.test(style));

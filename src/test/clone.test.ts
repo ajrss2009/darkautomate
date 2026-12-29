@@ -647,6 +647,7 @@ main().catch((e) => { console.error(e); process.exit(1); });
         const t = JSON.parse(fs.readFileSync(path.join(__dirname, '../../workflows', l!.template), 'utf8'));
         assert.deepEqual(t.settings.activated_loras, [l!.file]); assert.ok(String(t.settings.prompt).startsWith(l!.trigger ? l!.trigger + ', ' : '{{prompt}}'));
       }
+      assert.equal(il.imageLoraStyle(vs.visualStyleById('what-i-like')!.text)?.file, 'what-i-like-krea-2-epoch-10.safetensors');
       assert.equal(il.imageLoraStyle('Estilo visual: realista'), undefined);
       const tmp = fs.mkdtempSync(path.join(require('os').tmpdir(), 'w2g-'));
       fs.mkdirSync(path.join(tmp, 'loras', 'krea2'), { recursive: true }); fs.writeFileSync(path.join(tmp, 'loras', 'krea2', 'x.safetensors'), '');
