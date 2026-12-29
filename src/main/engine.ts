@@ -1090,7 +1090,9 @@ export async function runRoute(opts: RunOptions): Promise<{ ok: boolean; error?:
     }
     /* quadro inicial escolhido (storyboard) ou continuidade da cena anterior: vira a imagem da cena */
     /* novo ângulo pedido (angleRefresh): a etapa roda mesmo com quadro escolhido — ela redesenha os quadros prontos */
-    if (step.kind === 'image' && scene && (scene.firstFrame || scene.continuityFrom) && !(step.params as Record<string, unknown> | undefined)?.['angleRefresh']) {
+    /* a etapa que faz o 1º E o último quadro do remix não pula pela escolha do 1º: sem o último a cena ia ao vídeo só com o 1º (ep2 s11/s14/s17/s20, 29/12) */
+    const needsLast = !!scene && bindings.some((b) => b.type === 'builtin' && (b as { tool?: string }).tool === 'remix-storyboard-frames') && !fs.existsSync(path.join(projectDir, 'storyboard', `${scene.id}-fim.png`));
+    if (step.kind === 'image' && scene && (scene.firstFrame || scene.continuityFrom) && !needsLast && !(step.params as Record<string, unknown> | undefined)?.['angleRefresh']) {
       const f = sceneFrameFile(project, scene, projectDir, 'first');
       if (f && fs.existsSync(f)) {
         const why = scene.firstFrame ? 'quadro inicial escolhido no storyboard' : `continuidade da cena ${scene.continuityFrom}`;
