@@ -1031,7 +1031,8 @@ export async function runRoute(opts: RunOptions): Promise<{ ok: boolean; error?:
     bindings = preferComfyMusic(step, bindings);
     bindings = withTaomateAfterGuru(step, bindings);
     /* projeto "sem GPU local" (pedido do usuário, 29/12): os motores locais saem da cadeia; sem nenhum de fora, a etapa falha */
-    if (project.localGpu === false) {
+    /* localGpuSteps: etapas liberadas na GPU local mesmo assim (quadros no Guru, animação no Wan2GP UltraFrame — pedido de 29/12) */
+    if (project.localGpu === false && !(project.localGpuSteps ?? []).includes(step.id)) {
       const keep = bindings.filter((b) => !isLocalGpuBinding(b, deps.settings.comfyServers as never));
       if (keep.length !== bindings.length) emit({ t: 'log', stepId: step.id, sceneId, line: `sem GPU local: ${bindings.length - keep.length} motor(es) local(is) fora da cadeia${keep.length ? '' : ' — não sobrou motor'}` });
       if (!keep.length) { if (scene) scene.status[step.id] = 'failed'; return { ok: false, reason: 'sem GPU local: esta etapa só tem motores locais' }; }

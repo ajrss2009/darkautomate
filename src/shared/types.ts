@@ -580,6 +580,8 @@ export interface Project {
   codeMusic?: boolean;
   /** false = nada na GPU local: motores ComfyUI/Wan2GP locais ficam de fora, as correções dos quadros vão pelo Nano Banana (Guru) e o Whisper roda na CPU */
   localGpu?: boolean;
+  /** com localGpu false: ids das etapas que podem usar a GPU local mesmo assim (ex.: ["video"] = anima no Wan2GP) */
+  localGpuSteps?: string[];
   /** sem trilha sonora: a etapa de música da rota é retirada (remix com trilha opcional) */
   musicOff?: boolean;
   /** dramas (não quadrinho): o nome do personagem aparece na tela na primeira cena em que ele fala, como nos microdramas */
