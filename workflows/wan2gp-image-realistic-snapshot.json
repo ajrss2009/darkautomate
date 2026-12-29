@@ -1,16 +1,18 @@
 {
-  "_doc": "Wan2GP texto->imagem com Z-Image Turbo + LoRA RealisticSnapshot v5 (gatilho ta86_haa): foto espontânea fotorrealista, pele real. Estilo visual 'Realistic Snapshot'.",
+  "_doc": "Wan2GP texto->imagem com Z-Image Turbo + LoRA RealisticSnapshot v5 (sem gatilho): foto espontânea fotorrealista, pele real. Estilo visual 'Realistic Snapshot'.",
   "model_type": "z_image",
   "maxSide": 1280,
   "multiple": 16,
   "settings": {
-    "prompt": "ta86_haa, {{prompt}}",
+    "prompt": "{{prompt}}",
     "resolution": "{{resolution}}",
     "seed": "{{seed}}",
     "num_inference_steps": 8,
     "guidance_scale": 0,
     "batch_size": 1,
-    "activated_loras": ["RealisticSnapshot-Zimage-Turbov5.safetensors"],
+    "activated_loras": [
+      "RealisticSnapshot-Zimage-Turbov5.safetensors"
+    ],
     "loras_multipliers": "1"
   },
   "label": "Wan2GP · imagem Realistic Snapshot (Z-Image Turbo + LoRA)",

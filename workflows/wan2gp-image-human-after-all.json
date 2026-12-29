@@ -1,0 +1,20 @@
+{
+  "_doc": "Wan2GP texto->imagem com Krea 2 Turbo + LoRA ta86_HAA 'Human After All' (gatilho ta86_haa, força 0,8): rostos reais, beleza natural. Estilo visual 'Human After All'.",
+  "model_type": "krea2_turbo",
+  "maxSide": 1280,
+  "multiple": 16,
+  "settings": {
+    "prompt": "ta86_haa, {{prompt}}",
+    "resolution": "{{resolution}}",
+    "seed": "{{seed}}",
+    "num_inference_steps": 8,
+    "guidance_scale": 0,
+    "batch_size": 1,
+    "activated_loras": [
+      "ta86_haa-human-after-all-krea2-v1.safetensors"
+    ],
+    "loras_multipliers": "0.8"
+  },
+  "label": "Wan2GP · imagem Human After All (Krea 2 Turbo + LoRA ta86_HAA)",
+  "capability": "image"
+}

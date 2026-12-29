@@ -114,6 +114,7 @@ if ($manifest -and $w2g -and (Test-Path $w2g)) {
     New-Item -ItemType Directory -Force (Split-Path -Parent $to) | Out-Null
     $local = Join-Path $repoLoras ($l.family + "\" + $l.file)
     if (Test-Path $local) { Copy-Item $local $to; Say "  $($l.file): copiada do disco"; continue }
+    if ($l.optional) { continue }   # opcional: só se já estiver no disco
     $urls = @($l.mirrors | ForEach-Object { Get-GDriveUrl $_ })
     if ($env:CIVITAI_TOKEN) { $urls += "$($l.download)?token=$($env:CIVITAI_TOKEN)" }
     $ok = $false

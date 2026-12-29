@@ -13,9 +13,17 @@ export interface ImageLoraStyle {
 export const IMAGE_LORA_STYLES: ImageLoraStyle[] = [
   {
     id: 'realistic-snapshot', test: /realistic\s*snapshot|snapshot realista/i, template: 'wan2gp-image-realistic-snapshot.json',
-    family: 'z_image', file: 'RealisticSnapshot-Zimage-Turbov5.safetensors', trigger: 'ta86_haa',
+    family: 'z_image', file: 'RealisticSnapshot-Zimage-Turbov5.safetensors', trigger: '',
     image: 'A candid photorealistic snapshot of naturally attractive real people with harmonious facial proportions, realistic facial anatomy, authentic skin texture with visible pores and subtle color variation, natural hands with natural pressure, a spontaneous relaxed expression, photographed with an 85mm lens at f/2.8 in soft natural or warm practical light motivated by the location, with cool reflections adding contrast to the shadows, shallow depth of field, softly blurred background, unretouched, no text, no watermark',
     video: 'Cinematic live-action film, photorealistic candid look, naturally attractive real people, authentic skin texture, soft natural or warm practical light from the location, shallow depth of field, unretouched',
+  },
+  {
+    /* ta86_HAA "Human After All" (Krea 2): rostos reais, beleza natural, pequenas imperfeições, expressões genuínas; gatilho ta86_haa;
+       força 0,5–1,0 → 0,8. Os exemplos do usuário (lanchonete, chifres, rapaz rindo) são dela */
+    id: 'human-after-all', test: /human after all|ta86/i, template: 'wan2gp-image-human-after-all.json',
+    family: 'krea2', file: 'ta86_haa-human-after-all-krea2-v1.safetensors', trigger: 'ta86_haa',
+    image: 'A candid photorealistic portrait of naturally attractive real people with individual character, believable anatomy and natural facial proportions, genuine spontaneous expressions, authentic skin texture with small natural imperfections (freckles, pores, subtle asymmetry), natural hands, soft natural or warm practical light motivated by the location, shallow depth of field, softly blurred background, unretouched, no text, no watermark',
+    video: 'Cinematic live-action film, photorealistic, real people with individual character and genuine expressions, authentic skin texture with small natural imperfections, soft natural or practical light, shallow depth of field',
   },
   {
     id: 'noirven', test: /noirven/i, template: 'wan2gp-image-noirven.json',
@@ -52,6 +60,14 @@ export const IMAGE_LORA_STYLES: ImageLoraStyle[] = [
     family: 'krea2', file: 'NexBlend11KR2.safetensors', trigger: '',
     image: 'high-quality photorealistic portrait in an elegant Korean editorial and drama aesthetic, refined natural facial features, realistic skin, soft diffused light, graceful poised posture, detailed fabrics and jewelry, shallow depth of field, no text, no watermark',
     video: 'Cinematic live-action Korean drama look, photorealistic, refined natural features, realistic skin, soft diffused light, shallow depth of field',
+  },
+  {
+    /* Porcelain Skin v1 (Krea 2): pele clara, fria e lisa; gatilho "porcelain skin"; força 0,3–0,6 (≥1 dá ruído de "flocos") → 0,5.
+       Clareia a pele de TODO o elenco. No vídeo nada de "porcelain" (desligaria a LoRA de cinema do H3) */
+    id: 'porcelain-skin', test: /porcelain skin/i, template: 'wan2gp-image-porcelain-skin.json',
+    family: 'krea2', file: 'porcelain-skin-krea2-v1.safetensors', trigger: 'porcelain skin',
+    image: 'photorealistic portrait, pale ivory white skin, cool toned skin, fine detailed smooth skin texture, soft even lighting, refined natural features, shallow depth of field, no text, no watermark',
+    video: 'Cinematic live-action film, photorealistic, fair luminous skin with fine smooth texture, soft even lighting, shallow depth of field',
   },
 ];
 export const imageLoraStyle = (style = ''): ImageLoraStyle | undefined => IMAGE_LORA_STYLES.find((s) => s.id === 'nexblend-11' && s.test.test(style)) ?? IMAGE_LORA_STYLES.find((s) => s.test.test(style));

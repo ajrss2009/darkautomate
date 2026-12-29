@@ -8,7 +8,22 @@
       "sha256": "182D7F92475B8D7F792203127738D31270403E86E007FDC7792D324A3406E556",
       "page": "https://civitai.com/models/2268008?modelVersionId=2617751",
       "download": "https://civitai.com/api/download/models/2617751",
-      "mirrors": []
+      "mirrors": [
+        "https://drive.google.com/file/d/1AtFFHVJLMx4Sbsrn5cXEBdtUG48DDTOp/view"
+      ]
+    },
+    {
+      "style": "human-after-all",
+      "family": "krea2",
+      "file": "ta86_haa-human-after-all-krea2-v1.safetensors",
+      "originalName": "KREA2_ta86-haa.safetensors",
+      "strength": 0.8,
+      "sha256": "76C5470C29E1EE8AE7978CE33D161CD748EC65546680A7E39FB442FC1CB0EC38",
+      "page": "https://civitai.com/models/3019799?modelVersionId=3428607",
+      "download": "https://civitai.com/api/download/models/3428607",
+      "mirrors": [
+        "https://drive.google.com/file/d/1q6HtCykh0zEUaEw6wCMiyGb7NI_ww4o3/view"
+      ]
     },
     {
       "style": "noirven",
@@ -54,6 +69,28 @@
       "page": "https://civitai.com/models/3011449?modelVersionId=3417724",
       "download": "https://civitai.com/api/download/models/3417724",
       "mirrors": []
+    },
+    {
+      "style": "porcelain-skin",
+      "family": "krea2",
+      "file": "porcelain-skin-krea2-v1.safetensors",
+      "originalName": "雪白皮肤-porcelain_skin_lora_v1.safetensors",
+      "strength": 0.5,
+      "sha256": "F75130119C1AEEF11A90148F2D74D234C5C931C0A64DF9CA36CC78A64FE362AD",
+      "page": "https://civitai.com/models/3036618?modelVersionId=3450618",
+      "download": "https://civitai.com/api/download/models/3450618",
+      "mirrors": []
+    },
+    {
+      "style": "realistic-snapshot-krea2 (a instalar)",
+      "family": "krea2",
+      "file": "RealisticSnapshotKrea2V2.safetensors",
+      "sha256": "BC064297DA569E9F25FE362D8210B291093FAD5FA4F59EA982FA4F7C4151E2BC",
+      "page": "https://civitai.com/models/2268008?modelVersionId=3371723",
+      "download": "https://civitai.com/api/download/models/3371723",
+      "mirrors": [],
+      "optional": true
     }
-  ]
+  ],
+  "gdriveFolder": "https://drive.google.com/drive/folders/1zNlEyFJJcXhhWPLg83g2NoQMjFPFFq5v"
 }
