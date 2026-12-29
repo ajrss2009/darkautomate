@@ -3850,7 +3850,8 @@ async function storyboardKeyframe(c: ExecContext, o: ExecutorOptions, orig: stri
     const people = cast.map((x, i) => ({ x, i })).filter(({ x, i }) => map[i] && !objects.includes(x as never));
     const objs = cast.map((x, i) => ({ x, i })).filter(({ x, i }) => map[i] && objects.includes(x as never));
     const locIdx = refs.pictures.findIndex((p, i) => p.role === 'location' && refs.files[i] && fs.existsSync(refs.files[i]!));
-    if (people.length) {
+    /* plano SÓ de objeto (o convite na mão, Your Part s18): sem GPU local também sai pela descrição, com a folha do objeto */
+    if (people.length || (objs.length && c.project.localGpu === false)) {
       const files: string[] = []; const lines: string[] = [];
       for (const { x, i } of people) {
         /* roupa POR EXTENSO: sem ela o plano aberto saía com o casaco errado (s30: VANESSA de preto, folha verde) — o figurino da cena vale antes do look */
@@ -3870,7 +3871,7 @@ async function storyboardKeyframe(c: ExecContext, o: ExecutorOptions, orig: stri
       if (ctrlMode === 'describe' && !shotDesc && c.project.localGpu === false) throw new Error('a descrição do plano falhou e o projeto é sem GPU local (o ControlNet é local) — a etapa tenta de novo');
       if (ctrlMode === 'describe' && !shotDesc) c.log('storyboard do original: a descrição do plano falhou — segue pelo ControlNet');
       const viaText = ctrlMode === 'describe' && !!shotDesc;
-      const pr = viaText ? `A photorealistic live-action film still. ${shotDesc} ${lines.join(' ')} ${c.scene ? `Setting: ${sceneSettingText(c.project as never, c.scene) ?? ''}. ` : ''}Exactly ${people.length} ${people.length === 1 ? 'person' : 'people'} in the picture, each appears ONCE; nobody else, no duplicates. Each person wears only their own clothes. Natural skin, cinematic light, no text, no captions, no subtitles, no written dialogue anywhere in the picture.`
+      const pr = viaText ? `A photorealistic live-action film still. ${shotDesc} ${lines.join(' ')} ${c.scene ? `Setting: ${sceneSettingText(c.project as never, c.scene) ?? ''}. ` : ''}${people.length ? `Exactly ${people.length} ${people.length === 1 ? 'person' : 'people'} in the picture, each appears ONCE; nobody else, no duplicates.` : 'An insert shot of the object: no face in the picture, at most hands and a blurred body out of focus.'} Each person wears only their own clothes. Natural skin, cinematic light, no text, no captions, no subtitles, no written dialogue anywhere in the picture.`
         : `A photorealistic live-action film still. The camera, framing, composition, people's positions, body poses and gestures follow the control image exactly. ${lines.join(' ')} ${setting ? `Setting: ${setting}. ` : ''}Exactly ${people.length} ${people.length === 1 ? 'person' : 'people'} in the picture, each appears ONCE; nobody else, no duplicates. Each person wears only their own clothes. Natural skin, cinematic light, no text, no captions, no subtitles, no written dialogue anywhere in the picture.`;
       fs.writeFileSync(path.join(dir, viaText ? 'descricao-prompt.txt' : 'controlnet-prompt.txt'), pr);
       const gmode = viaText ? 'none' as const : ctrlMode === 'pose' ? 'pose' as const : 'depth' as const;
@@ -3885,7 +3886,7 @@ async function storyboardKeyframe(c: ExecContext, o: ExecutorOptions, orig: stri
         const seed0 = (projectSeed(c.project, c.settings) || 4243) % 2147483647;
         let got = await gen(pr, path.join(dir, viaText ? 'kf-descricao.png' : 'kf-controlnet.png'), seed0);
         /* CONTA AS PESSOAS: a mesma pessoa duas vezes (ombro na borda + inteira no meio) passava pela conferência do elenco */
-        for (let k = 1; got && k <= 2 && !c.signal.aborted; k++) {
+        for (let k = 1; got && people.length && k <= 2 && !c.signal.aborted; k++) {
           const dup = await frameDuplicates(c, got, people.map((p) => ({ name: p.x.p.name, look: look(p.x.p.name) })), dir);
           if (!dup.length) break;
           c.log(`storyboard do original: ${dup.join(', ')} aparece duas vezes no quadro do ControlNet — refazendo (${k}/2)`);
