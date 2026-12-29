@@ -578,6 +578,8 @@ export interface Project {
   musicMode?: 'instrumental' | 'song';
   /** trilha sonora sintetizada por código (sem IA, offline, na duração exata do vídeo) em qualquer rota */
   codeMusic?: boolean;
+  /** false = nada na GPU local: motores ComfyUI/Wan2GP locais ficam de fora, as correções dos quadros vão pelo Nano Banana (Guru) e o Whisper roda na CPU */
+  localGpu?: boolean;
   /** sem trilha sonora: a etapa de música da rota é retirada (remix com trilha opcional) */
   musicOff?: boolean;
   /** dramas (não quadrinho): o nome do personagem aparece na tela na primeira cena em que ele fala, como nos microdramas */

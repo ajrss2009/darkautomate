@@ -3309,7 +3309,7 @@ async function wan2gpKreaIdent(c: ExecContext, o: ExecutorOptions, frame: string
 }
 /** Quadro pela DESCRIÇÃO no Nano Banana 2.1 do Guru Studio (nuvem, 0 crédito, até 14 referências): todo o elenco, objetos e lugar.
  *  Não usa a placa de vídeo; divide a vez da conta com os vídeos (GURU_SLOTS). */
-async function guruImageFrame(c: ExecContext, frame: string, prompt: string, dest: string, refs: string[]): Promise<string | undefined> {
+async function guruImageFrame(c: ExecContext, frame: string, prompt: string, dest: string, refs: string[], what = 'pela descrição do plano'): Promise<string | undefined> {
   const acc = flowAccount(c.settings, c.project.flowAccount);
   const sem = guruLocks.get(acc.id) ?? { active: 0, waiting: [] as Array<() => void> };
   guruLocks.set(acc.id, sem);
@@ -3317,7 +3317,7 @@ async function guruImageFrame(c: ExecContext, frame: string, prompt: string, des
   let freed = false;
   const release = () => { if (freed) return; freed = true; const next = sem.waiting.shift(); if (next) next(); else sem.active--; };
   try {
-    c.log(`Nano Banana 2.1 (Guru Studio) pela descrição do plano: quadro com ${refs.length} referência(s)…`);
+    c.log(`Nano Banana 2.1 (Guru Studio) ${what}: quadro com ${refs.length} referência(s)…`);
     const port = await ensureFlowBrowser(c.settings, acc.id, c.log, { headless: !c.settings.automations?.showGuruBrowser });
     const relogin = isHeadlessBrowser(acc.id) ? () => withVisibleBrowser(c.settings, acc.id, 'about:blank', c.log, (p) => guruLoginAt(p, c.log, c.signal)) : undefined;
     const raw = dest.replace(/\.png$/i, '') + '-guru.png';
@@ -3854,6 +3854,7 @@ async function storyboardKeyframe(c: ExecContext, o: ExecutorOptions, orig: stri
          posições, gestos, olhares e luz — e o quadro nasce do texto + folhas, sem a imagem do original (que trazia os corpos de
          lá e duplicava gente). O ritmo continua o do original: mesmos cortes, tempos e planos. */
       const shotDesc = ctrlMode === 'describe' ? await describeOriginalShot(c, local, people.map((p) => ({ name: p.x.p.name, who: map[p.i] ?? '', edge: edgeFigure(boxes[p.i], map[p.i] ?? '') })), objs.map((p) => ({ name: p.x.p.name, who: map[p.i] ?? '' })), dir) : '';
+      if (ctrlMode === 'describe' && !shotDesc && c.project.localGpu === false) throw new Error('a descrição do plano falhou e o projeto é sem GPU local (o ControlNet é local) — a etapa tenta de novo');
       if (ctrlMode === 'describe' && !shotDesc) c.log('storyboard do original: a descrição do plano falhou — segue pelo ControlNet');
       const viaText = ctrlMode === 'describe' && !!shotDesc;
       const pr = viaText ? `A photorealistic live-action film still. ${shotDesc} ${lines.join(' ')} ${c.scene ? `Setting: ${sceneSettingText(c.project as never, c.scene) ?? ''}. ` : ''}Exactly ${people.length} ${people.length === 1 ? 'person' : 'people'} in the picture, each appears ONCE; nobody else, no duplicates. Each person wears only their own clothes. Natural skin, cinematic light, no text, no captions.`
@@ -3861,7 +3862,7 @@ async function storyboardKeyframe(c: ExecContext, o: ExecutorOptions, orig: stri
       fs.writeFileSync(path.join(dir, viaText ? 'descricao-prompt.txt' : 'controlnet-prompt.txt'), pr);
       const gmode = viaText ? 'none' as const : ctrlMode === 'pose' ? 'pose' as const : 'depth' as const;
       /* motor do quadro pela descrição: Krea 2 Identity v2 (até 2 pessoas) ou Qwen 2.1 */
-      const viaNano = viaText && String(sp['describeEngine'] ?? '') === 'nano-banana';
+      const viaNano = viaText && (String(sp['describeEngine'] ?? '') === 'nano-banana' || c.project.localGpu === false);
       const viaKrea = viaText && String(sp['describeEngine'] ?? '') === 'krea2-ident' && people.length <= 2;
       if (viaText && String(sp['describeEngine'] ?? '') === 'krea2-ident' && !viaKrea) c.log(`storyboard do original: ${people.length} pessoas no plano — o Krea 2 Identity aceita 2 folhas; este quadro vai pelo Qwen 2.1`);
       const kpr = viaKrea ? kreaIdentPrompt(lines.slice(0, people.length), shotDesc, c.scene ? sceneSettingText(c.project as never, c.scene) ?? '' : '', people.length) : '';
@@ -3880,7 +3881,7 @@ async function storyboardKeyframe(c: ExecContext, o: ExecutorOptions, orig: stri
         }
         if (got && viaText) { cur = got; ctrlDone = true; c.log(`storyboard do original: quadro pela DESCRIÇÃO do plano (${viaNano ? 'Nano Banana 2.1' : viaKrea ? 'Krea 2 Identity v2' : 'Qwen 2.1'} + folhas de ${people.map((p) => p.x.p.name).join(', ')}; sem a imagem do original)`); }
         else if (got) { cur = got; ctrlDone = true; c.log(`storyboard do original: quadro pelo ControlNet (${ctrlMode === 'pose' ? 'pose' : 'profundidade'} do original + folhas de ${people.map((p) => p.x.p.name).join(', ')}) — sem troca pessoa a pessoa`); }
-      } catch (e) { if (c.signal.aborted) throw e; c.log(`storyboard do original: ControlNet falhou (${(e as Error).message.slice(0, 160)}) — segue com a troca pessoa a pessoa`); }
+      } catch (e) { if (c.signal.aborted || c.project.localGpu === false) throw e; c.log(`storyboard do original: ControlNet falhou (${(e as Error).message.slice(0, 160)}) — segue com a troca pessoa a pessoa`); }
     }
   }
   /* troca pelo ComfyUI (Qwen Image 2.1 + Viggle) quando o workflow existe; senão Wan2GP */
@@ -3895,6 +3896,7 @@ async function storyboardKeyframe(c: ExecContext, o: ExecutorOptions, orig: stri
   /* MiniMax H3 Image: UMA pessoa por vez, com o retrato dela (<Picture 2>); só a região dela volta ao quadro. Com as três
      de uma vez o H3 Image trocava só uma (CAMILA seguia loira, o terno do HENRIQUE seguia azul — aos 52 s001, 18/12) */
   let h3done = false;
+  if (!ctrlDone && c.project.localGpu === false) throw new Error('quadro pela descrição não saiu e o projeto é sem GPU local (a troca pessoa a pessoa é local) — a etapa tenta de novo');
   if (h3img && !ctrlDone) {
     const dims0 = await ff.run(c.settings.ffprobe, ['-v', 'error', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', local], c.signal).then((r) => r.stdout.trim().split(',').map(Number));
     const W0 = dims0[0] || 1280, H0 = dims0[1] || 720;
@@ -4009,7 +4011,7 @@ async function storyboardKeyframe(c: ExecContext, o: ExecutorOptions, orig: stri
       }
     } catch (e) { if (c.signal.aborted) throw e; c.log(`storyboard do original: remoção do texto falhou (${(e as Error).message.slice(0, 160)}) — segue com o quadro trocado`); }
     else c.log('storyboard do original: sem texto no quadro — fica a troca como está (live-action, sem reprocessar)');
-  } else if (sp['storyboardClean'] !== false) {
+  } else if (sp['storyboardClean'] !== false && c.project.localGpu !== false) {
     try {
       const set = await remakeSetChange(c, local);
       const pick = (role: string) => refs.pictures.map((p, i) => ({ p, f: refs.files[i] })).filter((x) => x.p.role === role && x.f && fs.existsSync(x.f));
@@ -4035,6 +4037,12 @@ async function storyboardKeyframe(c: ExecContext, o: ExecutorOptions, orig: stri
     /* correção POR PESSOA: o recorte de quem está errado é refeito com a roupa do look escrita no pedido; só a caixa dela volta */
     const fixOne = async (frame: string, name: string, fix: string): Promise<string | undefined> => {
       const i = cast.findIndex((x) => upper(x.p.name) === upper(name)); const bx = i >= 0 ? boxes[i] : undefined;
+      /* sem GPU local: o Nano Banana refaz o quadro inteiro com o quadro + a folha da pessoa (sem recorte) */
+      if (c.project.localGpu === false) {
+        const sheet = ccast.find((x) => upper(x.p.name) === upper(name))?.f; if (!sheet) return undefined;
+        const g = lookGarments(look(name)); const k = ++fixN;
+        return guruImageFrame(c, frame, `Edit image 1, a frame of a live-action film: ${fix}. ${name} is exactly the person from image 2: the same face, hair and ${g ? `clothes: ${g}` : 'clothes of image 2'}. Every other person, the framing, poses, lighting and background stay EXACTLY as in image 1. Each person appears only once; nobody is added. No text.`, path.join(dir, `fix-nano-${k}.png`), [frame, sheet], 'correção do elenco');
+      }
       if (!bx || !realisticKf) return undefined;
       const d = await ff.run(c.settings.ffprobe, ['-v', 'error', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', frame], c.signal).then((x) => x.stdout.trim().split(',').map(Number));
       const W = d[0] || 1280, H = d[1] || 720, r = cropRect(bx, W, H, 0.35);
@@ -4084,7 +4092,7 @@ export async function storyboardTextCheck(c: ExecContext, o: ExecutorOptions, cu
   const prompt = 'Edit <Picture 1>: remove every caption, subtitle, written word, letter, number, watermark and logo, and any smeared, streaked or barcode-like patch; repaint those areas naturally with what is behind them. No text anywhere. Keep everything else exactly the same: every person, face, hair, clothes, pose, expression and position, the objects they hold, the camera angle, framing, lighting, colors and grain.';
   const dest = path.join(dir, 'kf-sem-texto-qwen.png');
   let ed: string | undefined;
-  try { ed = frameImageModel(c) === 'qwen21' ? await wan2gpH3ImageEdit(c, o, cur, prompt, dest, [], 4242) : await comfyQwenEdit(c, o, cur, prompt.replace('<Picture 1>', '<image1>'), dest, []); }
+  try { ed = c.project.localGpu === false ? await guruImageFrame(c, cur, prompt.replace('<Picture 1>', 'image 1'), dest.replace('-qwen', '-nano'), [cur], 'limpeza do texto') : frameImageModel(c) === 'qwen21' ? await wan2gpH3ImageEdit(c, o, cur, prompt, dest, [], 4242) : await comfyQwenEdit(c, o, cur, prompt.replace('<Picture 1>', '<image1>'), dest, []); }
   catch (e) { if (c.signal.aborted) throw e; c.log(`storyboard: limpeza do texto pelo Qwen falhou (${(e as Error).message.slice(0, 140)}) — fica o quadro como está`); return cur; }
   if (!ed || !fs.existsSync(ed)) return cur;
   const still = await ask(ed);
@@ -4126,7 +4134,7 @@ export async function storyboardCastCheck(c: ExecContext, o: ExecutorOptions, cu
   const prompt = `Edit <Picture 1>: ${r.fix}. ${refsN}; each person keeps their own face, hair and outfit exactly as in their picture. Keep everything else exactly the same: the place, camera angle, framing, poses, objects, lighting, colors and grain. No text.`;
   const dest = path.join(dir, 'kf-elenco-qwen.png');
   let ed: string | undefined;
-  try { ed = frameImageModel(c) === 'qwen21' ? await wan2gpH3ImageEdit(c, o, cur, prompt, dest, cast.map((x) => x.file), 4243) : await comfyQwenEdit(c, o, cur, prompt.replace(/<Picture (\d+)>/g, '<image$1>'), dest, cast.map((x) => x.file)); }
+  try { ed = c.project.localGpu === false ? await guruImageFrame(c, cur, prompt.replace(/<Picture (\d+)>/g, 'image $1'), dest.replace('-qwen', '-nano'), [cur, ...cast.map((x) => x.file)], 'correção do elenco') : frameImageModel(c) === 'qwen21' ? await wan2gpH3ImageEdit(c, o, cur, prompt, dest, cast.map((x) => x.file), 4243) : await comfyQwenEdit(c, o, cur, prompt.replace(/<Picture (\d+)>/g, '<image$1>'), dest, cast.map((x) => x.file)); }
   catch (e) { if (c.signal.aborted) throw e; c.log(`storyboard: correção do elenco pelo Qwen falhou (${(e as Error).message.slice(0, 140)}) — fica o quadro como está`); return cur; }
   if (!ed || !fs.existsSync(ed)) return cur;
   const again = await ask(ed);

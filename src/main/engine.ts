@@ -72,6 +72,14 @@ export function withTaomateAfterGuru(step: Pick<RouteStep, 'kind'>, bindings: Bi
   const tao = { type: 'comfyui', server: 'local', workflow: 'minimax-h3-taomate-ref2v.json' } as Binding;
   return [...bindings.slice(0, last + 1), tao, ...bindings.slice(last + 1)];
 }
+/** Motor que usa a GPU desta máquina: Wan2GP, ou ComfyUI num servidor local (id "local" ou endereço localhost/127.x). */
+export function isLocalGpuBinding(b: Binding, servers: Array<{ id: string; url?: string }> = []): boolean {
+  if (b.type === 'wan2gp') return true;
+  if (b.type !== 'comfyui') return false;
+  const id = String((b as { server?: string }).server ?? '');
+  const srv = servers.find((s) => s.id === id);
+  return id === 'local' || /\/\/(localhost|127\.|\[::1\])/i.test(String(srv?.url ?? ''));
+}
 export type Executor = (ctx: ExecContext) => Promise<ExecResult>;
 
 export interface EngineDeps {
@@ -704,7 +712,7 @@ export async function runRoute(opts: RunOptions): Promise<{ ok: boolean; error?:
         const exec = deps.executors[b.type];
         if (!exec || signal.aborted) continue;
         try {
-          const r = await exec({ project: sceneProject(project, sc), projectDir, step, binding: b, scene, sceneDir: tmp, outDir: path.join(projectDir, 'out'), settings: deps.settings, signal,
+          const r = await exec({ project: sceneProject(project, sc), projectDir, step, binding: b, scene, sceneDir: tmp, outDir: path.join(projectDir, 'out'), settings: execSettings(), signal,
             log: (line) => emit({ t: 'log', stepId: 'storyboard', sceneId: sc.id, line }) });
           const img = r.files.find((f) => /\.(png|jpe?g|webp)$/i.test(f) && fs.existsSync(f));
           if (!img) continue;
@@ -1010,6 +1018,8 @@ export async function runRoute(opts: RunOptions): Promise<{ ok: boolean; error?:
     return true;
   }
 
+  /* sem GPU local: o Whisper das legendas e das conferências roda na CPU */
+  const execSettings = () => project.localGpu === false ? { ...deps.settings, whisper: { ...(deps.settings.whisper ?? { python: 'python', model: 'small' }), device: 'cpu' } } as typeof deps.settings : deps.settings;
   async function runUnit(step: RouteStep, scene?: Scene): Promise<{ ok: boolean; reason?: string; cached?: boolean }> {
     const sceneId = scene?.id;
     let bindings: Binding[] = (scene?.overrides?.[step.id] as Binding[] | undefined) ?? step.bindings;
@@ -1020,6 +1030,13 @@ export async function runRoute(opts: RunOptions): Promise<{ ok: boolean; error?:
     }
     bindings = preferComfyMusic(step, bindings);
     bindings = withTaomateAfterGuru(step, bindings);
+    /* projeto "sem GPU local" (pedido do usuário, 29/12): os motores locais saem da cadeia; sem nenhum de fora, a etapa falha */
+    if (project.localGpu === false) {
+      const keep = bindings.filter((b) => !isLocalGpuBinding(b, deps.settings.comfyServers as never));
+      if (keep.length !== bindings.length) emit({ t: 'log', stepId: step.id, sceneId, line: `sem GPU local: ${bindings.length - keep.length} motor(es) local(is) fora da cadeia${keep.length ? '' : ' — não sobrou motor'}` });
+      if (!keep.length) { if (scene) scene.status[step.id] = 'failed'; return { ok: false, reason: 'sem GPU local: esta etapa só tem motores locais' }; }
+      bindings = keep;
+    }
     const sceneDir = scene ? sceneDirOf(projectDir, scene) : undefined;
     if (sceneDir) fs.mkdirSync(sceneDir, { recursive: true });
     if (scene) scene.status[step.id] = 'running';
@@ -1184,7 +1201,7 @@ export async function runRoute(opts: RunOptions): Promise<{ ok: boolean; error?:
           try {
             const res = await exec({
               project: sceneProject(project, scene), projectDir, step, binding, scene, sceneDir, outDir,
-              settings: deps.settings, signal: ac.signal,
+              settings: execSettings(), signal: ac.signal,
               log: (line) => emit({ t: 'log', stepId: step.id, sceneId, line }),
             });
             release?.(); /* aprovação e gravação do cache não seguram a fila do modelo local */
