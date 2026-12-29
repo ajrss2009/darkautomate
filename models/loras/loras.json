@@ -1,0 +1,59 @@
+{
+  "_doc": "LoRAs dos estilos de imagem (src/shared/image-loras.ts). O instalador (scripts/instalar.ps1) põe cada uma em <Wan2GP>/loras/<family>/: copia de models/loras/<family>/ se estiver no disco; senão baixa do primeiro link de \"mirrors\" (ex.: link compartilhado do Google Drive) e, por último, do Civitai (precisa de CIVITAI_TOKEN). Confere o sha256.",
+  "loras": [
+    {
+      "style": "realistic-snapshot",
+      "family": "z_image",
+      "file": "RealisticSnapshot-Zimage-Turbov5.safetensors",
+      "sha256": "182D7F92475B8D7F792203127738D31270403E86E007FDC7792D324A3406E556",
+      "page": "https://civitai.com/models/2268008?modelVersionId=2617751",
+      "download": "https://civitai.com/api/download/models/2617751",
+      "mirrors": []
+    },
+    {
+      "style": "noirven",
+      "family": "krea2",
+      "file": "noirvenkr-krea-2-base7.safetensors",
+      "sha256": "CF883D7EEBED196F011A5930720A9B978B871D1AB1712CD6FFBA8D9D219300D4",
+      "page": "https://civitai.com/models/3033457?modelVersionId=3462380",
+      "download": "https://civitai.com/api/download/models/3462380",
+      "mirrors": []
+    },
+    {
+      "style": "seedraai-2010",
+      "family": "krea2",
+      "file": "SEEDRAAI-Early-2010s-Digicam-Photography-Krea2Turbo-v2.safetensors",
+      "sha256": "2D7E6C56DA77D30B35C4B3458FACB501EB14888243F131F5D6A22314A1AD10A5",
+      "page": "https://civitai.com/models/2895477?modelVersionId=3473766",
+      "download": "https://civitai.com/api/download/models/3473766",
+      "mirrors": []
+    },
+    {
+      "style": "what-i-like",
+      "family": "krea2",
+      "file": "what-i-like-krea-2-epoch-10.safetensors",
+      "sha256": "959AC2F81EEE4B9CA4E4AB77BD606E2B1EF93E6FBFE3C29C6FF02A95D48568C4",
+      "page": "https://civitai.com/models/1160367?modelVersionId=3489108",
+      "download": "https://civitai.com/api/download/models/3489108",
+      "mirrors": []
+    },
+    {
+      "style": "nexblend",
+      "family": "krea2",
+      "file": "NexBlend12kr2.safetensors",
+      "sha256": "2BF6702A519832C0F0B13B8BF77CF6D135E859235EE545DC814A75CD3DB3A579",
+      "page": "https://civitai.com/models/3032613?modelVersionId=3445430",
+      "download": "https://civitai.com/api/download/models/3445430",
+      "mirrors": []
+    },
+    {
+      "style": "nexblend-11",
+      "family": "krea2",
+      "file": "NexBlend11KR2.safetensors",
+      "sha256": "EF62F0E404825997192B5EC5F03B24BCBAE7B0C72DCA322D8BD401E0C4B89AD9",
+      "page": "https://civitai.com/models/3011449?modelVersionId=3417724",
+      "download": "https://civitai.com/api/download/models/3417724",
+      "mirrors": []
+    }
+  ]
+}

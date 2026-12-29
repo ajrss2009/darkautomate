@@ -46,5 +46,12 @@ export const IMAGE_LORA_STYLES: ImageLoraStyle[] = [
     image: 'high-quality photorealistic portrait in a trendy Korean drama and fashion photography aesthetic, refined natural facial features, realistic skin, soft natural lighting or warm city lights, elegant poised posture, shallow depth of field, no text, no watermark',
     video: 'Cinematic live-action Korean drama look, photorealistic, refined natural features, realistic skin, soft natural lighting or warm city lights, shallow depth of field',
   },
+  {
+    /* NexBlend 1.1 (Krea 2): versão anterior, mais "fantasia/editorial" (vestidos, castelos, joias) */
+    id: 'nexblend-11', test: /nexblend\s*1\.?1/i, template: 'wan2gp-image-nexblend-11.json',
+    family: 'krea2', file: 'NexBlend11KR2.safetensors', trigger: '',
+    image: 'high-quality photorealistic portrait in an elegant Korean editorial and drama aesthetic, refined natural facial features, realistic skin, soft diffused light, graceful poised posture, detailed fabrics and jewelry, shallow depth of field, no text, no watermark',
+    video: 'Cinematic live-action Korean drama look, photorealistic, refined natural features, realistic skin, soft diffused light, shallow depth of field',
+  },
 ];
-export const imageLoraStyle = (style = ''): ImageLoraStyle | undefined => IMAGE_LORA_STYLES.find((s) => s.test.test(style));
+export const imageLoraStyle = (style = ''): ImageLoraStyle | undefined => IMAGE_LORA_STYLES.find((s) => s.id === 'nexblend-11' && s.test.test(style)) ?? IMAGE_LORA_STYLES.find((s) => s.test.test(style));

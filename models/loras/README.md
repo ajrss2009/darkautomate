@@ -1,12 +1,15 @@
 # LoRAs dos estilos de imagem
 
-Usadas pelos estilos visuais com LoRA (`src/shared/image-loras.ts`). O app procura cada arquivo em `<Wan2GP>/loras/<família>/`
-e, se não achar, copia daqui (`models/loras/<família>/`). Guardadas pelo Git LFS.
+Os arquivos .safetensors NÃO ficam no git (só no disco, nesta pasta). Os links de instalação estão em
+[`loras.json`](loras.json): o instalador (`scripts/instalar.ps1`, passo 4) põe cada LoRA em `<Wan2GP>/loras/<família>/`
+copiando daqui, ou baixando de um link compartilhado em `mirrors` (Google Drive etc.) ou do Civitai (com `CIVITAI_TOKEN`),
+e confere o sha256. O app também copia daqui quando falta no Wan2GP (execução pelo código).
 
-| Estilo visual | Arquivo | Família | Gatilho | Força |
+| Estilo visual | Arquivo | Família | Gatilho | Página |
 |---|---|---|---|---|
-| 📸 Realistic Snapshot | `z_image/RealisticSnapshot-Zimage-Turbov5.safetensors` | Z-Image Turbo | `ta86_haa` | 1,0 |
-| 🌙 Noirven | `krea2/noirvenkr-krea-2-base7.safetensors` (Civitai 3462380) | Krea 2 Turbo | `noirvenKR` | 1,0 |
-| 📷 Digicam 2010 | `krea2/SEEDRAAI-Early-2010s-Digicam-Photography-Krea2Turbo-v2.safetensors` (Civitai 3473766) | Krea 2 Turbo | — | 1,0 |
-| ✨ What I like | `krea2/what-i-like-krea-2-epoch-10.safetensors` (Civitai 3489108; feita para prompts curtos, força -1..2) | Krea 2 Turbo | — | 1,0 |
-| 🇰🇷 NexBlend K-drama | `krea2/NexBlend12kr2.safetensors` (Civitai 3445430) | Krea 2 Turbo | — | 1,0 |
+| 📸 Realistic Snapshot | `z_image/RealisticSnapshot-Zimage-Turbov5.safetensors` | Z-Image Turbo | `ta86_haa` | https://civitai.com/models/2268008?modelVersionId=2617751 |
+| 🌙 Noirven | `krea2/noirvenkr-krea-2-base7.safetensors` | Krea 2 Turbo | `noirvenKR` | https://civitai.com/models/3033457?modelVersionId=3462380 |
+| 📷 Digicam 2010 | `krea2/SEEDRAAI-Early-2010s-Digicam-Photography-Krea2Turbo-v2.safetensors` | Krea 2 Turbo | — | https://civitai.com/models/2895477?modelVersionId=3473766 |
+| ✨ What I like | `krea2/what-i-like-krea-2-epoch-10.safetensors` | Krea 2 Turbo | — | https://civitai.com/models/1160367?modelVersionId=3489108 |
+| 🇰🇷 NexBlend K-drama | `krea2/NexBlend12kr2.safetensors` | Krea 2 Turbo | — | https://civitai.com/models/3032613?modelVersionId=3445430 |
+| 👑 NexBlend 1.1 editorial | `krea2/NexBlend11KR2.safetensors` | Krea 2 Turbo | — | https://civitai.com/models/3011449?modelVersionId=3417724 |

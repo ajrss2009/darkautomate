@@ -6,7 +6,8 @@
     2) os dados do app numa pasta FilmForgeData ao lado do executável: configurações (chaves cifradas para a pasta),
        BIBLIOTECA (personagens, histórias, kits, dobras), SKILLS, rotas, agentes, canais, plugins, banco e os workflows
        do ComfyUI — pelo próprio app (--export-portable), a partir do perfil que está em uso neste PC;
-    3) as ferramentas da pasta de trabalho que viajam (yt-dlp etc.; ambientes Python *venv* ficam: são do PC).
+    3) as ferramentas da pasta de trabalho que viajam (yt-dlp etc.; ambientes Python *venv* ficam: são do PC);
+    4) as LoRAs dos estilos de imagem no Wan2GP (models/loras/loras.json: disco → link compartilhado → Civitai com CIVITAI_TOKEN).
   Com a pasta FilmForgeData ao lado, o app abre em modo portátil: copie a pasta para outro PC ou pendrive e tudo vem junto.
 
   Uso:
@@ -59,7 +60,7 @@ if (Get-Process -Name 'Dark Automate' -ErrorAction SilentlyContinue) { Fail 'fec
 
 # ── 1) o app (sem os backups do app.asar) ──
 New-Item -ItemType Directory -Force -Path $Target | Out-Null
-Say '1/3 copiando o app…'
+Say '1/4 copiando o app…'
 robocopy $App $Target /E /R:1 /W:1 /NFL /NDL /NJH /NJS /NP /XD FilmForgeData /XF '*.bak' '*.bak-*' 'app.asar.pre-*' | Out-Null
 if ($LASTEXITCODE -ge 8) { Fail "robocopy falhou (código $LASTEXITCODE)" }
 
@@ -67,9 +68,9 @@ if ($LASTEXITCODE -ge 8) { Fail "robocopy falhou (código $LASTEXITCODE)" }
 $Data = Join-Path $Target 'FilmForgeData'
 $HasData = Test-Path (Join-Path $Data 'appdata\settings.json')
 if ($HasData -and -not $AtualizarDados) {
-  Say '2/3 o destino já tem FilmForgeData — dados mantidos (use -AtualizarDados para exportar de novo)' 'Yellow'
+  Say '2/4 o destino já tem FilmForgeData — dados mantidos (use -AtualizarDados para exportar de novo)' 'Yellow'
 } else {
-  Say '2/3 exportando configurações, biblioteca e skills deste PC…'
+  Say '2/4 exportando configurações, biblioteca e skills deste PC…'
   $args2 = @('--export-portable', "`"$Target`"")
   if (-not $CopiarProjetos) { $args2 += '--keep-projects' }
   $p = Start-Process -FilePath (Join-Path $App $Exe) -ArgumentList $args2 -Wait -PassThru -WindowStyle Hidden
@@ -89,10 +90,43 @@ if ($HasData -and -not $AtualizarDados) {
 $settings = Get-Content (Join-Path $env:APPDATA 'filmforge\settings.json') -Raw -ErrorAction SilentlyContinue | ConvertFrom-Json
 $wsTools = if ($settings -and $settings.workspace) { Join-Path $settings.workspace 'tools' } else { $null }
 if ($wsTools -and (Test-Path $wsTools)) {
-  Say '3/3 copiando ferramentas (sem ambientes Python)…'
+  Say '3/4 copiando ferramentas (sem ambientes Python)…'
   robocopy $wsTools (Join-Path $Data 'workspace\tools') /E /R:1 /W:1 /NFL /NDL /NJH /NJS /NP /XD '*venv*' '__pycache__' | Out-Null
   if ($LASTEXITCODE -ge 8) { Fail "cópia das ferramentas falhou (código $LASTEXITCODE)" }
-} else { Say '3/3 sem ferramentas na pasta de trabalho' }
+} else { Say '3/4 sem ferramentas na pasta de trabalho' }
+
+# ── 4) LoRAs dos estilos de imagem (models/loras/loras.json) em <Wan2GP>/loras/<família> ──
+#    ordem: arquivo em models/loras do repositório → link de "mirrors" (Google Drive compartilhado etc.) → Civitai (precisa de $env:CIVITAI_TOKEN)
+function Get-GDriveUrl([string]$u) {
+  # link compartilhado do Drive (…/file/d/<id>/view ou ?id=<id>) → download direto (confirm=t pula o aviso de arquivo grande)
+  $m = [regex]::Match($u, '/d/([\w-]+)|[?&]id=([\w-]+)')
+  if ($m.Success) { $id = if ($m.Groups[1].Value) { $m.Groups[1].Value } else { $m.Groups[2].Value }; return "https://drive.usercontent.google.com/download?id=$id&export=download&confirm=t" }
+  return $u
+}
+$manifest = @((Join-Path $Here '..\models\loras\loras.json'), (Join-Path $Here 'models\loras\loras.json')) | Where-Object { Test-Path $_ } | Select-Object -First 1
+$w2g = if ($settings -and $settings.wan2gp -and $settings.wan2gp.root) { $settings.wan2gp.root } else { $null }
+if ($manifest -and $w2g -and (Test-Path $w2g)) {
+  Say '4/4 LoRAs dos estilos de imagem…'
+  $repoLoras = Split-Path -Parent $manifest
+  foreach ($l in (Get-Content $manifest -Raw | ConvertFrom-Json).loras) {
+    $to = Join-Path $w2g ("loras\" + $l.family + "\" + $l.file)
+    if (Test-Path $to) { continue }
+    New-Item -ItemType Directory -Force (Split-Path -Parent $to) | Out-Null
+    $local = Join-Path $repoLoras ($l.family + "\" + $l.file)
+    if (Test-Path $local) { Copy-Item $local $to; Say "  $($l.file): copiada do disco"; continue }
+    $urls = @($l.mirrors | ForEach-Object { Get-GDriveUrl $_ })
+    if ($env:CIVITAI_TOKEN) { $urls += "$($l.download)?token=$($env:CIVITAI_TOKEN)" }
+    $ok = $false
+    foreach ($u in $urls) {
+      try {
+        Invoke-WebRequest -Uri $u -OutFile "$to.part" -UseBasicParsing
+        if ($l.sha256 -and (Get-FileHash "$to.part" -Algorithm SHA256).Hash -ne $l.sha256) { Remove-Item "$to.part"; Say "  $($l.file): hash diferente em $($u.Split('?')[0])" 'Yellow'; continue }
+        Move-Item "$to.part" $to; $ok = $true; Say "  $($l.file): baixada"; break
+      } catch { Remove-Item "$to.part" -ErrorAction SilentlyContinue; Say "  $($l.file): falhou em $($u.Split('?')[0])" 'Yellow' }
+    }
+    if (-not $ok) { Say "  $($l.file): baixe à mão em $($l.page) e ponha em $to (ou defina CIVITAI_TOKEN / um link em mirrors)" 'Yellow' }
+  }
+} else { Say '4/4 LoRAs: sem Wan2GP configurado ou sem models/loras/loras.json — pulando' }
 
 # ── atalho ──
 if (-not $SemAtalho) {

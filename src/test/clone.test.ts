@@ -637,7 +637,7 @@ main().catch((e) => { console.error(e); process.exit(1); });
       const il = require('../shared/image-loras') as typeof import('../shared/image-loras');
       const vs = require('../shared/visual-styles') as typeof import('../shared/visual-styles');
       const sr2 = require('../main/story-refs') as typeof import('../main/story-refs');
-      for (const id of ['realistic-snapshot', 'noirven', 'seedraai-2010', 'nexblend']) {
+      for (const id of ['realistic-snapshot', 'noirven', 'seedraai-2010', 'nexblend', 'nexblend-11']) {
         const v = vs.visualStyleById(id)!; assert.ok(v, id); const l = il.imageLoraStyle(v.text); assert.equal(l?.id, id, id);
         assert.ok(!/niji|semi.?real/i.test(v.text), 'não vira Niji: ' + id);
         assert.ok(v.previews?.length && v.previews.every((p) => fs.existsSync(path.join(__dirname, '../../src/renderer', p))) && v.engine, 'cartão com imagens: ' + id);
@@ -648,6 +648,8 @@ main().catch((e) => { console.error(e); process.exit(1); });
         assert.deepEqual(t.settings.activated_loras, [l!.file]); assert.ok(String(t.settings.prompt).startsWith(l!.trigger ? l!.trigger + ', ' : '{{prompt}}'));
       }
       assert.equal(il.imageLoraStyle(vs.visualStyleById('what-i-like')!.text)?.file, 'what-i-like-krea-2-epoch-10.safetensors');
+      { const lj = JSON.parse(fs.readFileSync(path.join(__dirname, '../../models/loras/loras.json'), 'utf8')).loras as Array<{ style: string; file: string; download: string; sha256: string }>;
+        for (const l of il.IMAGE_LORA_STYLES) { const e = lj.find((x) => x.style === l.id); assert.ok(e && e.file === l.file && /civitai\.com\/api\/download/.test(e.download) && /^[0-9A-F]{64}$/.test(e.sha256), 'link de instalação: ' + l.id); } }
       assert.equal(il.imageLoraStyle('Estilo visual: realista'), undefined);
       const tmp = fs.mkdtempSync(path.join(require('os').tmpdir(), 'w2g-'));
       fs.mkdirSync(path.join(tmp, 'loras', 'krea2'), { recursive: true }); fs.writeFileSync(path.join(tmp, 'loras', 'krea2', 'x.safetensors'), '');

@@ -37,3 +37,5 @@ plugins-data/**/*.hdr
 projects/
 .claude/settings.local.json
 release[0-9]*/
+# LoRAs: só no disco; links em models/loras/loras.json
+models/loras/**/*.safetensors
