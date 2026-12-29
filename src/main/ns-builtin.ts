@@ -1796,10 +1796,13 @@ export const NS_ROUTES = [
     const skill = JSON.parse(JSON.stringify(sk));
     Object.assign(skill, {
       id: 'remix-microdrama', routeId: 'remix-microdrama', aspect: '9:16',
+      /* como a série cinematográfica: nome do personagem na 1ª fala e efeitos de impacto nos momentos dramáticos LIGADOS (29/12;
+         continuam desmarcáveis no projeto) */
+      nameCards: true, dramaSfx: true,
       /* folhas de personagem: close do rosto + corpo 3/4 (o Qwen 2.1 e o Krea aceitam as duas) */
       faceSheets: true,
       name: 'Remix de microdrama — vertical 9:16, gancho, trilha de drama · MiniMax H3',
-      description: 'Remix de um vídeo de referência no formato microdrama: mesmas medições e modos do Remix de vídeo (mesmas falas · falas novas · nova história no molde), em 9:16, com gancho inicial, reviravolta e gancho final, trilha de drama sempre. Nome do personagem ao aparecer e efeitos nos momentos dramáticos são opcionais (marque no projeto).',
+      description: 'Remix de um vídeo de referência no formato microdrama: mesmas medições e modos do Remix de vídeo (mesmas falas · falas novas · nova história no molde), em 9:16, com gancho inicial, reviravolta e gancho final, trilha de drama sempre. Nome do personagem ao aparecer e efeitos de impacto nos momentos dramáticos vêm ligados (desmarque no projeto se não quiser).',
       global: String(sk.global ?? '') + rules,
     });
     NS_SKILLS.push(skill);
@@ -1878,7 +1881,7 @@ export const NS_ROUTES = [
     Object.assign(skill, {
       id: 'remix-microdrama-descricao', routeId: 'remix-microdrama-descricao', faceSheets: true,
       name: 'Microdrama por descrição — vertical 9:16, quadros pela descrição dos planos + folhas de rosto · Guru H3',
-      description: 'Remix de um vídeo de referência no formato microdrama, PELA DESCRIÇÃO: mede cortes, luz e movimento e transcreve o original; cada plano é descrito pelo quadro dele e o 1º e o último quadro de cada cena nascem desse texto + as folhas de rosto do elenco (nenhuma imagem do original nos geradores, sem duplos herdados). Mesmo ritmo do original (planos, cortes, tempos, luz). Três modos: mesmas falas · falas novas · nova história no molde. Vídeo no Guru H3 com 1º e último quadro, trilha de drama sempre.',
+      description: 'Remix de um vídeo de referência no formato microdrama, PELA DESCRIÇÃO: mede cortes, luz e movimento e transcreve o original; cada plano é descrito pelo quadro dele e o 1º e o último quadro de cada cena nascem desse texto + as folhas de rosto do elenco (nenhuma imagem do original nos geradores, sem duplos herdados). Mesmo ritmo do original (planos, cortes, tempos, luz). Três modos: mesmas falas · falas novas · nova história no molde. Vídeo no Guru H3 com 1º e último quadro, trilha de drama sempre, nome do personagem na 1ª fala e efeitos de impacto.',
       global: String(sk.global ?? '') + rules,
       outputStyle: '🎞 Microdrama por descrição · mede cortes, luz e movimento, transcreve as falas\n🔁 3 modos: mesmas falas · falas novas · nova história no molde\n⏱ mesmo ritmo: cada plano do original = uma cena com a mesma duração\n✍ cada plano descrito pelo quadro dele → 1º e último quadro pelo texto + folhas de rosto\n🚫 nenhuma imagem do original nos geradores · sem clones\n🎬 Guru H3 (1º e último quadro) · trilha de drama',
     });

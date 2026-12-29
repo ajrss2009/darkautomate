@@ -61,12 +61,12 @@ import { ROUTES } from '../main/presets';
 {
   const k = SKILLS.find((s: { id: string }) => s.id === 'remix-microdrama');
   assert.ok(k, 'skill remix-microdrama');
-  assert.equal(k!.aspect, '9:16'); assert.ok(!k!.nameCards && !k!.dramaSfx, 'nome e efeitos: opcionais (desligados por padrão)'); assert.equal(k!.routeId, 'remix-microdrama');
+  assert.equal(k!.aspect, '9:16'); assert.ok(k!.nameCards && k!.dramaSfx, 'nome e efeitos de impacto: ligados por padrão (desmarcáveis no projeto)'); assert.equal(k!.routeId, 'remix-microdrama');
   const r = ROUTES.find((x) => x.id === 'remix-microdrama');
   assert.ok(r, 'rota remix-microdrama');
   const m = r!.steps.find((s) => s.kind === 'music')!;
   assert.equal((m.bindings[0] as { workflow?: string }).workflow, 'yue2-text2music.json');
-  assert.ok(!SKILLS.some((s: { nameCards?: boolean; dramaSfx?: boolean }) => s.nameCards || s.dramaSfx), 'nenhuma skill liga nome/efeitos sozinha');
+  assert.ok(SKILLS.filter((s: { id: string; nameCards?: boolean; dramaSfx?: boolean }) => s.nameCards || s.dramaSfx).every((s: { id: string }) => /microdrama|serie-cinematografica/.test(s.id)), 'só microdrama e série cinematográfica ligam nome/efeitos sozinhas');
   console.log('ok   skill e rota do remix de microdrama');
 }
 
