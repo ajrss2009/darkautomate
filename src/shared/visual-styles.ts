@@ -3,7 +3,8 @@
  * O texto vira o começo do "Estilo de vídeo" do projeto — que o roteiro, a bíblia, os retratos (story-refs/characters)
  * e o prompt do MiniMax H3 já seguem e que prevalece sobre a aparência descrita na skill.
  */
-export interface VisualStyle { id: string; label: string; hint: string; text: string }
+/** previews: imagens de exemplo (relativas a dist/renderer) mostradas no cartão do estilo; engine: modelo + LoRA das imagens */
+export interface VisualStyle { id: string; label: string; hint: string; text: string; previews?: string[]; engine?: string }
 
 export const VISUAL_STYLES: VisualStyle[] = [
   { id: 'realista', label: '🎥 Realista', hint: 'Live-action cinematográfico, fotorrealista',
@@ -15,10 +16,13 @@ export const VISUAL_STYLES: VisualStyle[] = [
     text: 'Estilo visual: Niji semi-realista (semi-realistic, porcelain skin) — render realista e cinematográfico com traços de rosto suaves, pele de porcelana luminosa, olhos expressivos, cabelo e tecidos com textura real, luz fotográfica suave. Nada de desenho chapado, traço ou cel shading.' },
   /* estilos com LoRA de imagem (src/shared/image-loras.ts): retratos, cenários e objetos no Wan2GP com a LoRA do estilo */
   { id: 'realistic-snapshot', label: '📸 Realistic Snapshot', hint: 'Foto espontânea fotorrealista, pele real com poros, lente 85mm (Z-Image + LoRA RealisticSnapshot)',
+    engine: 'Z-Image Turbo + LoRA RealisticSnapshot v5 · gatilho ta86_haa', previews: ['styles/realistic-snapshot-1.webp', 'styles/realistic-snapshot-2.webp', 'styles/realistic-snapshot-3.webp'],
     text: 'Estilo visual: Realistic Snapshot — foto espontânea fotorrealista (candid photorealistic), pessoas reais de traços harmoniosos, pele real com poros, mãos naturais, lente 85mm f/2.8, luz natural ou prática do lugar, fundo desfocado, sem retoque.' },
   { id: 'noirven', label: '🌙 Noirven', hint: 'Foto íntima e sonhadora: pouca luz, luz quente de cima, tons suaves, grão (Krea 2 + LoRA NOIRVEN)',
+    engine: 'Krea 2 Turbo + LoRA NOIRVEN · gatilho noirvenKR', previews: ['styles/noirven-1.webp'],
     text: 'Estilo visual: Noirven — foto fotorrealista íntima e sonhadora (dreamy, soft focus), luz quente de cima, sombras suaves e profundas, pouca luz ambiente, tons suaves, grão visível, pele natural sem retoque.' },
   { id: 'seedraai-2010', label: '📷 Digicam 2010', hint: 'Foto de câmera digital do começo dos anos 2010: flash direto, cores lavadas, grão (Krea 2 + LoRA SEEDRAAI 2010)',
+    engine: 'Krea 2 Turbo + LoRA SEEDRAAI 2010 v2 · sem gatilho', previews: ['styles/seedraai-2010-1.webp'],
     text: 'Estilo visual: Digicam 2010 (SEEDRAAI 2010) — foto fotorrealista de câmera digital do começo dos anos 2010 (early-2010s digicam), flash direto na câmera, sombras duras naturais, cores lavadas, nitidez digital suave, grão, enquadramento casual, pele real.' },
   { id: 'anime', label: '🌸 Anime', hint: 'Anime 2D moderno, traço limpo e sombreamento cel',
     text: 'Estilo visual: anime 2D moderno — traço limpo, sombreamento cel, olhos expressivos, paleta saturada, mesma silhueta e figurino em toda cena. Nunca fotorrealista.' },

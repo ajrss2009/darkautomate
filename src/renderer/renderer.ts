@@ -1263,6 +1263,20 @@ async function renderNew() {
   /* ESTILO VISUAL das histórias (realista, Niji realista, anime, cartoon, 3D): entra no começo do Estilo de vídeo */
   const visualSel = h('select', { id: 'np-visual-style', title: 'Aparência de retratos, cenários e vídeo em toda skill de história (quadrinho → vídeo, dorama, microdrama, remix…). Prevalece sobre a aparência descrita na skill.' },
     h('option', { value: '' }, '— padrão da skill —'), ...VISUAL_STYLES.map((v) => h('option', { value: v.id, title: v.hint }, `${v.label} — ${v.hint}`))) as HTMLSelectElement;
+  /* CARTÃO DO ESTILO: imagens de exemplo, descrição e modelo/LoRA do estilo escolhido */
+  const visualCard = h('div', { class: 'np-vcard', id: 'np-visual-card' });
+  const paintVisualCard = () => {
+    const v = VISUAL_STYLES.find((x) => x.id === visualSel.value);
+    visualCard.style.display = v ? '' : 'none';
+    if (!v) { visualCard.replaceChildren(); return; }
+    visualCard.replaceChildren(
+      ...(v.previews?.length ? [h('div', { class: 'np-vcard-imgs' }, ...v.previews.map((src) => h('img', { src, alt: v.label, loading: 'lazy' })))] : []),
+      h('div', { class: 'np-vcard-txt' }, h('b', {}, v.label), h('span', {}, v.hint), ...(v.engine ? [h('small', { class: 'muted' }, `🧩 ${v.engine}`)] : [])));
+  };
+  visualSel.addEventListener('change', paintVisualCard);
+  /* valor trocado por código (parte nova, modelo salvo): o select não dispara change */
+  new MutationObserver(paintVisualCard).observe(visualSel, { attributes: true, childList: true });
+  setTimeout(paintVisualCard, 0);
   const musicStyle = h('textarea', { id: 'np-music-style', rows: '2', placeholder: 'Opcional (clipes musicais). Ex.: lo-fi, chill, vinil, café, noturno, instrumental.' });
   const musicMode = h('select', { id: 'np-music-mode' }, ...[['instrumental', 'Instrumental'], ['song', 'Canção (com letra)']].map(([v, l]) => h('option', { value: v }, l))) as HTMLSelectElement;
   /* coletânea: o usuário estima a duração mínima e máxima (minutos) e o tamanho de cada faixa */
@@ -1971,7 +1985,7 @@ async function renderNew() {
     if (nextPart.skillId && Array.from(skill.options).some((o) => o.value === nextPart.skillId)) { skill.value = nextPart.skillId; skill.dispatchEvent(new Event('change')); }
     if (nextPart.aspect) aspect.value = nextPart.aspect;
     if (nextPart.language && Array.from(lang.options).some((o) => o.value === nextPart.language)) lang.value = nextPart.language;
-    if (nextPart.visualStyle && Array.from(visualSel.options).some((o) => o.value === nextPart.visualStyle)) visualSel.value = nextPart.visualStyle;
+    if (nextPart.visualStyle && Array.from(visualSel.options).some((o) => o.value === nextPart.visualStyle)) { visualSel.value = nextPart.visualStyle; paintVisualCard(); }
     if (nextPart.remixMode) remixModeSel.value = nextPart.remixMode;
     if (Number.isFinite(nextPart.remixSimilarity)) { remixSim.value = String(nextPart.remixSimilarity); remixSim.dispatchEvent(new Event('input')); }
   }
@@ -2146,7 +2160,7 @@ async function renderNew() {
     if (t['skillId']) { skill.value = String(t['skillId']); skill.dispatchEvent(new Event('change')); }
     if (t['routeId']) { route.value = String(t['routeId']); route.dispatchEvent(new Event('change')); }
     set(aspect, t['aspect']); set(dsec, t['targetDurationSec']); set(quality, t['quality']); set(profile, t['profile']); set(lang, t['language']);
-    set(scriptStyle, t['scriptStyle']); set(videoStyle, t['videoStyle']); set(visualSel, t['visualStyle']); set(musicStyle, t['musicStyle']); set(musicMode, t['musicMode']);
+    set(scriptStyle, t['scriptStyle']); set(videoStyle, t['videoStyle']); set(visualSel, t['visualStyle']); paintVisualCard(); set(musicStyle, t['musicStyle']); set(musicMode, t['musicMode']);
     set(musMin, t['musicMinMin']); set(musMax, t['musicMaxMin']); set(musTrack, t['musicTrackSec']); set(waveform, t['waveform']); set(waveColor, t['waveformColor']);
     codeMusicCb.checked = !!t['codeMusic']; audioFirstCb.checked = !!t['audioFirst'];
     set(subsSel, t['subtitles']); set(subsFont, t['subtitleFont']); set(subsKind, t['subtitleKind']); set(subsPos, t['subtitlePosition']); paintSubs();
@@ -2225,7 +2239,7 @@ async function renderNew() {
       voiceBox,
       castBox,
       h('h3', {}, 'Estilo e referências (opcionais)'),
-      h('div', { class: 'row' }, h('label', { class: 'grow' }, '🎨 Estilo visual', visualSel)),
+      h('div', { class: 'row' }, h('label', { class: 'grow' }, '🎨 Estilo visual', visualSel)), visualCard,
       h('div', { class: 'row' }, h('label', { class: 'grow' }, 'Estilo de roteiro', scriptStyle), h('label', { class: 'grow' }, 'Estilo de vídeo', videoStyle)),
       h('label', { class: 'grow', title: 'Histórias e clipes musicais: cada linha guia uma cena, na ordem' }, '📝 Lista de prompts (guia o roteiro)', promptList),
       h('div', { class: 'row' }, h('label', { title: 'Anos 50 — Technicolor: retratos e cenários no Z-Image com a LoRA Technicolor' }, '🎞 Estilo de época', periodSel)),
@@ -2562,7 +2576,7 @@ async function renderNew() {
       h('div', { class: 'card np-essential' },
         rowOf(name)!, titleBox, idea.closest('label') as HTMLElement, rowOf(skill)!, info, episodeBox, rowOf(aspect)!, titleThumbCard),
       drawer('np-g-cast', 'Elenco e voz', castSum, charsBox, labelOf(faceSheetsCb), castBox, voiceBox, foldBox),
-      drawer('np-g-style', 'Estilo e imagem', styleSum, rowOf(visualSel), styleBox, paletteCard, mixBox, rowOf(scriptStyle)!, rowOf(periodSel), labelOf(promptList)),
+      drawer('np-g-style', 'Estilo e imagem', styleSum, rowOf(visualSel), visualCard, styleBox, paletteCard, mixBox, rowOf(scriptStyle)!, rowOf(periodSel), labelOf(promptList)),
       drawer('np-g-audio', 'Áudio e trilha', audioSum, musicBox, labelOf(subsSel), labelOf(subsFont), labelOf(subsKind), labelOf(subsPos), labelOf(audioFirstCb), labelOf(codeMusicCb), labelOf(musicOnCb), labelOf(nameCardsCb), labelOf(dramaSfxCb), wmRow),
       drawer('np-g-catalog', 'Diretrizes 11/2026 · disclosure · gerador', () => `${discLabel.value.trim() || 'sem disclosure'}${genOn.checked ? ` · ${genFamily.value}/${genModel.value.trim() || 'sem ID'}` : ''}`, catalogBox),
       drawer('np-g-prod', 'Produção', prodSum, routePlan, prodRow!, h('div', { class: 'row' }, labelOf(agySel), labelOf(flowSel)), labelOf(autoUp), pub.el, prod.el, mus.el, serieBox, clipBox, avatarBox, cfgBox,

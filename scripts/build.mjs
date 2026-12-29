@@ -31,6 +31,9 @@ copyFileSync('src/renderer/splash.html', 'dist/renderer/splash.html');
 copyFileSync('src/renderer/styles.css', 'dist/renderer/styles.css');
 copyFileSync('src/renderer/logo.svg', 'dist/renderer/logo.svg');
 copyFileSync('src/renderer/interface.js', 'dist/renderer/interface.js');
+/* imagens de exemplo dos estilos visuais (cartão do Novo projeto) */
+mkdirSync('dist/renderer/styles', { recursive: true });
+for (const f of readdirSync('src/renderer/styles')) copyFileSync(`src/renderer/styles/${f}`, `dist/renderer/styles/${f}`);
 /* Vila, Storyboard 3D e MCP: páginas e scripts estáticos abertos por janelas próprias.
    Primeiro o editor 3D, depois a Vila (a versão da Vila de storyboard-filter.js é a usada pelo estúdio). */
 for (const dir of ['src/storyboard', 'src/vila']) {

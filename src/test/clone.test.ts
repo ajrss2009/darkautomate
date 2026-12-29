@@ -640,6 +640,7 @@ main().catch((e) => { console.error(e); process.exit(1); });
       for (const id of ['realistic-snapshot', 'noirven', 'seedraai-2010']) {
         const v = vs.visualStyleById(id)!; assert.ok(v, id); const l = il.imageLoraStyle(v.text); assert.equal(l?.id, id, id);
         assert.ok(!/niji|semi.?real/i.test(v.text), 'não vira Niji: ' + id);
+        assert.ok(v.previews?.length && v.previews.every((p) => fs.existsSync(path.join(__dirname, '../../src/renderer', p))) && v.engine, 'cartão com imagens: ' + id);
         const img = sr2.storyStyle({ videoStyle: v.text } as never), vid = sr2.storyStyle({ videoStyle: v.text } as never, { video: true });
         assert.ok(img.startsWith(l!.image.slice(0, 30)) && vid.startsWith(l!.video.slice(0, 30)) && !/selfie|snapshot of/i.test(vid), id);
         assert.ok(sr2.liveActionStory({ videoStyle: v.text } as never), 'fotorrealista: ' + id);

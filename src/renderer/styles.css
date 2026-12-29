@@ -1528,3 +1528,10 @@ main.ed .tl-head { overflow:hidden; }
 .sbg-fields .grow{flex:1;min-width:80px}
 .sbg-t{width:64px}.sbg-who{width:120px}
 .sbg-clip{width:100%;max-height:220px;border-radius:6px;background:#000}
+
+/* cartão do estilo visual (Novo projeto) */
+.np-vcard { display: flex; width: 100%; box-sizing: border-box; gap: 10px; align-items: flex-start; margin-top: 6px; padding: 8px; border-radius: 10px; background: var(--panel-2, rgba(127,127,127,.08)); border: 1px solid var(--border, rgba(127,127,127,.25)); }
+.np-vcard-imgs { display: flex; gap: 6px; flex-shrink: 0; }
+.np-vcard-imgs img { width: 96px; height: 128px; object-fit: cover; border-radius: 8px; }
+.np-vcard-txt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; font-size: 12px; line-height: 1.35; font-weight: normal; }
+.np-vcard-txt b { font-size: 13px; }
