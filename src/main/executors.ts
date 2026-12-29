@@ -2298,6 +2298,19 @@ const wan2gpExec = (o: ExecutorOptions): Executor => async (c) => {
       c.log(`Wan2GP H3: ${c.scene.shots.length} plano(s) com as falas em ${c.project.language ?? 'pt-BR'}, ${n} referência(s) (${refs.pictures.slice(0, n).map((p) => p.role === 'panel' ? 'painel' : p.name).join(', ')})`);
     }
   }
+  /* H3 IMAGEM→VÍDEO com o 1º (e o último) quadro (UltraFrame FL2VA do Remix de microdrama): o prompt era só a descrição visual,
+     SEM a fala — o H3 inventava falas em inglês (Knockout ep2 s21–s30, 29/12). Agora o mesmo prompt de planos dos outros H3:
+     falas literais no idioma do projeto em <d>[Portuguese]</d>, sotaque brasileiro, e o vídeo começando exatamente no quadro. */
+  if (!shotsPrompt && c.scene && c.step.kind === 'video' && /^minimax_h3/.test(tpl.model_type) && vars['init_image'] && c.scene.shots?.length && !tpl.songSlice && !tpl.productRefs) {
+    const keepLight = !c.project.visualStyle || /realis|live|foto|photo|cinem/i.test(String(c.project.visualStyle));
+    const style0 = keepLight ? 'Live-action, photorealistic, natural light: the lighting, light direction, color temperature, contrast and exposure stay exactly as in the first frame for the whole video, like the original footage; no added color grading, no HDR look.' : storyStyle(c.project, { video: true });
+    const flf = tpl.settings['image_prompt_type'] === 'SE';
+    const p0 = buildRef2vPrompt({ durationSec: Number(vars['seconds']) || c.scene.durationSec || 5, style: style0, setting: undefined,
+      shots: talkShots(c.project, c.scene.id, c.scene.shots).map((x) => ({ ...x, action: stripWardrobe(x.action ?? '') })),
+      soundscape: c.scene.soundscape, music: 'N/A', language: c.project.language, pictures: [] } as never);
+    vars['prompt'] = cleanFrameClause(p0).replace('integrated_multimodal_description:', `integrated_multimodal_description: The video starts exactly on the given first frame${flf ? ' and ends exactly on the given last frame' : ''}: the same framing, camera angle, distance, character positions and set; every character keeps exactly the look it has in that frame. Nothing new appears on any character during the clip; no other person, portrait or place cuts in.`) + ' No text, letters, words, captions or subtitles anywhere in the image.';
+    c.log(`Wan2GP H3: ${c.scene.shots.length} plano(s) com as falas em ${c.project.language ?? 'pt-BR'} a partir do ${flf ? '1º e do último quadro' : '1º quadro'}`);
+  }
   if (!shotsPrompt && c.scene && (tpl.needsRefs || placeholders(tpl.settings).includes('ref_images'))) {
     const refs = charactersInScene(c.projectDir, c.scene, tpl.productRefs ? 2 : 3).map((ch) => ({ name: ch.name, file: characterPhoto(c.project, c.projectDir, ch.name) ?? [portraitFile(c.projectDir, ch.name)].find((x) => fs.existsSync(x)) ?? libPortrait(c.settings, ch.name, c.project) ?? libImage(c.settings, ch.name, 'character') ?? '' })).filter((r) => r.file && fs.existsSync(r.file));
     /* retrato só na biblioteca (refs do quadrinho/remix gravam lá): antes "nenhum retrato do elenco" no H3 Image/Krea com elenco */
@@ -2468,7 +2481,10 @@ const wan2gpExec = (o: ExecutorOptions): Executor => async (c) => {
   if (h3.note) c.log(h3.note);
   saveScenePrompt(c, String((h3.settings as Record<string, unknown>)['prompt'] ?? ''), `Wan2GP ${h3.modelType}`);
   /* RefMods: identidade de cada personagem em cena injetada no H3 (os mods são feitos uma vez e reaproveitados) */
-  const rmods = c.step.kind === 'video' && c.scene ? h3RefMods(c, h3.modelType, cfg as { refMods?: unknown }) : [];
+  /* com o 1º E o último quadro o rosto já vem dos quadros: o RefMod só punha retratos/lugares soltos no meio do clipe (ep2 s21/s22/s28, 29/12) */
+  const flfFrames = tpl.settings['image_prompt_type'] === 'SE' && (c.step.params as Record<string, unknown> | undefined)?.['refMods'] !== true;
+  if (flfFrames && c.step.kind === 'video' && isUltraFrame(h3.modelType)) c.log('MiniMax H3: 1º e último quadro — sem RefMods (o rosto vem dos quadros)');
+  const rmods = c.step.kind === 'video' && c.scene && !flfFrames ? h3RefMods(c, h3.modelType, cfg as { refMods?: unknown }) : [];
   if (rmods.length) { (h3.settings as Record<string, unknown>)['_refmods'] = rmods; c.log(`MiniMax H3: RefMods de ${rmods.map((r) => r.label).join(', ')} (rosto em close + folha do figurino da cena)`); }
   /* LoRA pelo NOME no modelo do Wan2GP (estilos de imagem): procura em <Wan2GP>/loras/*; falta lá → copia de models/loras do app;
      sem o arquivo, segue sem ela (o gatilho no prompt não atrapalha) */
