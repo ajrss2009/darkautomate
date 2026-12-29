@@ -3824,7 +3824,8 @@ async function storyboardKeyframe(c: ExecContext, o: ExecutorOptions, orig: stri
   const sig = JSON.stringify({ v: sp['storyboardClean'] !== false ? 9 : 1, cc: sp['storyboardCastCheck'] !== false ? 1 : 0, ctl: String(sp['frameControl'] ?? (/remix-microdrama/i.test(c.project.skillId ?? '') || /remix-microdrama/i.test(String(c.project.routeId ?? '')) ? 'describe' : '')), sheets: sheetSig, idea: sp['storyboardClean'] !== false ? c.project.idea : undefined, orig: path.basename(orig), cast: cast.map((x) => [x.p.name, path.basename(x.f!), fs.statSync(x.f!).mtimeMs]) });
   const h3sig = frameSwapUsesH3Image(sp, fs.existsSync(resolveWorkflowPath(o.workflowsDir, c.settings, 'minimax-h3-image-edit.json'))) ? 'h3img' : '';
   try { if (fs.existsSync(out) && fs.readFileSync(meta, 'utf8') === sig + h3sig) { c.log('storyboard do original: quadro-chave reaproveitado'); return out; } } catch { /* refaz */ }
-  const look = (n: string) => refs.identities.find((x) => x.name.trim().toUpperCase() === n.trim().toUpperCase())?.look ?? String((c.project.characters ?? []).find((x) => upper(x.name) === upper(n))?.look ?? '');
+  /* o look MAIS COMPLETO: o da identidade vinha sem o cabelo ("pale freckled face") e o Nano pôs o rosto da Helena na Vanessa (ep2 s22/s26/s27, 29/12) */
+  const look = (n: string) => { const a = refs.identities.find((x) => x.name.trim().toUpperCase() === n.trim().toUpperCase())?.look ?? '', b = String((c.project.characters ?? []).find((x) => upper(x.name) === upper(n))?.look ?? ''); return b.length > a.length ? b : a; };
   /* quem substitui quem vem do ROTEIRO ("- LOIRA (replaces the red-haired fighter): …"): o revisor casava pela aparência e trocava os papéis (lutadoras s01) */
   let scriptTxt = ''; try { scriptTxt = fs.readFileSync(path.join(c.projectDir, 'script.md'), 'utf8'); } catch { /* sem roteiro */ }
   const roles = castRoles(scriptTxt);
@@ -3862,6 +3863,7 @@ async function storyboardKeyframe(c: ExecContext, o: ExecutorOptions, orig: stri
   let cur = local;
   const ctrlMode = String(sp['frameControl'] ?? (/remix-microdrama/i.test(c.project.skillId ?? '') || /remix-microdrama/i.test(String(c.project.routeId ?? '')) ? 'describe' : ''));
   let ctrlDone = false;
+  let layoutDesc = '';
   if (ctrlMode && ctrlMode !== 'off' && realistic0 && frameImageModel(c) === 'qwen21' && c.settings.wan2gp?.root) {
     const people = cast.map((x, i) => ({ x, i })).filter(({ x, i }) => map[i] && !objects.includes(x as never));
     const objs = cast.map((x, i) => ({ x, i })).filter(({ x, i }) => map[i] && objects.includes(x as never));
@@ -3874,7 +3876,7 @@ async function storyboardKeyframe(c: ExecContext, o: ExecutorOptions, orig: stri
         files.push(x.f!); const k = files.length, g = (c.scene ? projectSceneOutfit(c.project, c.scene, x.p.name) : '') || lookGarments(look(x.p.name));
         /* só o ombro/costas/perfil na borda (plano por cima do ombro): a pessoa inteira NÃO volta no meio — ep2 s01/s06 */
         const edge = edgeFigure(boxes[i], map[i] ?? '');
-        if (ctrlMode === 'describe') { lines.push(`<image${k}> is ${x.p.name}${look(x.p.name) ? ` (${look(x.p.name).slice(0, 200)})` : ''}: ${x.p.name} has exactly the face, hair and ${g ? `clothes of <image${k}>: ${g}` : `clothes of <image${k}>`}.`); continue; }
+        if (ctrlMode === 'describe') { lines.push(`<image${k}> is ${x.p.name}${look(x.p.name) ? ` (${look(x.p.name).slice(0, 320)})` : ''}: ${x.p.name} has exactly the face, hair and ${g ? `clothes of <image${k}>: ${g}` : `clothes of <image${k}>`}; never another person's face or hair.`); continue; }
         lines.push(`<image${k}> is ${x.p.name}${look(x.p.name) ? ` (${look(x.p.name).slice(0, 200)})` : ''}: in the picture ${x.p.name} is ${edge ? `ONLY the partial figure cut by the ${edge} edge of the frame (shoulder, back or profile, close to the camera)` : controlPlace(boxes[i])}, exactly where ${map[i]} is in the control image, with the same pose, gaze and gesture, with exactly the face, hair and ${g ? `clothes of <image${k}>: ${g}` : `clothes of <image${k}>`}.${edge ? ` ${x.p.name} appears ONLY there, never a second time anywhere else in the picture.` : ''}`);
       }
       for (const { x, i } of objs) { files.push(x.f!); lines.push(ctrlMode === 'describe' ? `<image${files.length}> is the ${x.p.name}. ${objectStateNote(map[i] ?? '')}` : `<image${files.length}> is the ${x.p.name}, where ${map[i]} is in the control image. ${objectStateNote(map[i] ?? '')}`); }
@@ -3887,6 +3889,7 @@ async function storyboardKeyframe(c: ExecContext, o: ExecutorOptions, orig: stri
       if (ctrlMode === 'describe' && !shotDesc && c.project.localGpu === false) throw new Error('a descrição do plano falhou e o projeto é sem GPU local (o ControlNet é local) — a etapa tenta de novo');
       if (ctrlMode === 'describe' && !shotDesc) c.log('storyboard do original: a descrição do plano falhou — segue pelo ControlNet');
       const viaText = ctrlMode === 'describe' && !!shotDesc;
+      if (viaText) layoutDesc = shotDesc;
       const pr = viaText ? `A photorealistic live-action film still. ${shotDesc} ${lines.join(' ')} ${c.scene ? `Setting: ${sceneSettingText(c.project as never, c.scene) ?? ''}. ` : ''}${people.length ? `Exactly ${people.length} ${people.length === 1 ? 'person' : 'people'} in the picture, each appears ONCE; nobody else, no duplicates.` : 'An insert shot of the object: no face in the picture, at most hands and a blurred body out of focus.'} Each person wears only their own clothes. Natural skin, cinematic light, no text, no captions, no subtitles, no written dialogue anywhere in the picture.`
         : `A photorealistic live-action film still. The camera, framing, composition, people's positions, body poses and gestures follow the control image exactly. ${lines.join(' ')} ${setting ? `Setting: ${setting}. ` : ''}Exactly ${people.length} ${people.length === 1 ? 'person' : 'people'} in the picture, each appears ONCE; nobody else, no duplicates. Each person wears only their own clothes. Natural skin, cinematic light, no text, no captions, no subtitles, no written dialogue anywhere in the picture.`;
       fs.writeFileSync(path.join(dir, viaText ? 'descricao-prompt.txt' : 'controlnet-prompt.txt'), pr);
@@ -4087,7 +4090,7 @@ async function storyboardKeyframe(c: ExecContext, o: ExecutorOptions, orig: stri
       if (!raw) return undefined;
       return pasteTight(c, frame, raw, r, bx, W, H, path.join(dir, `fix-${i + 1}-${k}.png`));
     };
-    if (ccast.length) cur = await storyboardCastCheck(c, o, cur, dir, ccast.map((x) => ({ name: x.p.name, file: x.f!, look: c.project.characters?.find((pc) => pc.name.toLowerCase() === String(x.p.name).toLowerCase())?.look ?? '' })), fixOne);
+    if (ccast.length) cur = await storyboardCastCheck(c, o, cur, dir, ccast.map((x) => ({ name: x.p.name, file: x.f!, look: c.project.characters?.find((pc) => pc.name.toLowerCase() === String(x.p.name).toLowerCase())?.look ?? '' })), fixOne, ctrlDone ? layoutDesc : '');
   }
   if (sp['storyboardTextCheck'] !== false) cur = await storyboardTextCheck(c, o, cur, dir);
   fs.copyFileSync(cur, out); fs.writeFileSync(meta, sig + h3sig);
@@ -4135,11 +4138,14 @@ export async function storyboardTextCheck(c: ExecContext, o: ExecutorOptions, cu
 /** Confere no quadro pronto se cada personagem está com o próprio rosto, cabelo e figurino (sem troca entre eles, sem gente
  *  duplicada, escala certa); se não, pede ao Qwen a correção que o revisor descreveu, com os retratos, e confere de novo uma vez. */
 export async function storyboardCastCheck(c: ExecContext, o: ExecutorOptions, cur: string, dir: string, cast: Array<{ name: string; file: string; look: string }>,
-  fixOne?: (frame: string, name: string, fix: string) => Promise<string | undefined>): Promise<string> {
+  fixOne?: (frame: string, name: string, fix: string) => Promise<string | undefined>, layout = ''): Promise<string> {
+  /* QUEM ESTÁ ONDE: sem o plano, a conferência via "a morena com o casaco da Vanessa" e corrigia a ROUPA — a Helena tomava o lugar e a
+     fala da Vanessa (ep2 s22/s26/s27, 29/12). Com o plano, a posição e a ação dizem quem a pessoa tem de ser; o rosto errado é que muda */
+  const where = layout ? `\nThe shot as written (positions, actions, who speaks and who holds what): ${layout.slice(0, 1400)}\nThe POSITION and ACTION in this text decide who each person must be: a person standing where the text puts a cast member, or doing that member's action (speaking, shouting, holding the object), MUST have that member's face and hair. If that person has another cast member's face or hair, that is a failure even if the outfit matches; then the fix must give that person the right member's face and hair (and outfit), never change the outfit to match the wrong face, and "wrong" lists the cast member who must be in that place.` : '';
   const list = cast.map((x, i) => `image ${i + 2} = ${x.name}: ${x.look.slice(0, 260)}`).join('\n');
   const ask = async (img: string): Promise<{ ok?: boolean; fix: string; why: string; wrong: string[] }> => {
     const local = path.join(dir, 'confere-elenco' + path.extname(img)); fs.copyFileSync(img, local);
-    const ans = await askProjectHarnessJson(c, `Image 1 is a film still. The other images are the cast portraits:\n${list}\nCheck image 1: does every visible person match ONE cast member with that member's own face, hair color and outfit? Fail if two people swapped outfits or hair (e.g. the blonde wears the brunette's suit), a cast member appears twice, or a person is wildly out of scale (giant or miniature). Ignore camera angle and pose. Answer ONLY JSON: {"ok":true|false,"why":"short","fix":"one English edit instruction that fixes it, naming people by hair and position, e.g. 'the blonde woman on the left must wear the long dark green coat instead of the burgundy suit'","wrong":["cast names that are wrong"]}`, [local, ...cast.map((x) => x.file)], dir).catch(() => '');
+    const ans = await askProjectHarnessJson(c, `Image 1 is a film still. The other images are the cast portraits:\n${list}\n${where}\nCheck image 1: does every visible person match ONE cast member with that member's own face, hair color and outfit, in the place the text gives them? Fail if two people swapped outfits or hair (e.g. the blonde wears the brunette's suit), a cast member appears twice, or a person is wildly out of scale (giant or miniature). Ignore camera angle and pose. Answer ONLY JSON: {"ok":true|false,"why":"short","fix":"one English edit instruction that fixes it, naming people by hair and position, e.g. 'the blonde woman on the left must wear the long dark green coat instead of the burgundy suit'","wrong":["cast names that are wrong"]}`, [local, ...cast.map((x) => x.file)], dir).catch(() => '');
     const m = /"ok"\s*:\s*(true|false)/i.exec(ans);
     const why = (/"why"\s*:\s*"([^"]*)/.exec(ans)?.[1] ?? '').slice(0, 120), fix = /"fix"\s*:\s*"([^"]*)/.exec(ans)?.[1] ?? '';
     if (m) c.log(`storyboard: conferência do elenco — ${m[1] === 'true' ? 'cada um com o próprio rosto e figurino' : `problema (${why})`}`);
