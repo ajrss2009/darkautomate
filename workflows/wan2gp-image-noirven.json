@@ -1,0 +1,18 @@
+{
+  "_doc": "Wan2GP texto->imagem com Krea 2 Turbo + LoRA NOIRVEN (gatilho noirvenKR): foto íntima e sonhadora, pouca luz, grão. Estilo visual 'Noirven'.",
+  "model_type": "krea2_turbo",
+  "maxSide": 1280,
+  "multiple": 16,
+  "settings": {
+    "prompt": "noirvenKR, {{prompt}}",
+    "resolution": "{{resolution}}",
+    "seed": "{{seed}}",
+    "num_inference_steps": 8,
+    "guidance_scale": 0,
+    "batch_size": 1,
+    "activated_loras": ["noirvenkr-krea-2-base7.safetensors"],
+    "loras_multipliers": "1"
+  },
+  "label": "Wan2GP · imagem Noirven (Krea 2 Turbo + LoRA)",
+  "capability": "image"
+}

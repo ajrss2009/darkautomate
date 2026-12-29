@@ -1,0 +1,20 @@
+{
+  "_doc": "Wan2GP texto->imagem com Krea 2 Turbo + LoRA SEEDRAAI 2010 v2 (sem gatilho, força 1,0): foto de câmera digital do começo dos anos 2010, flash direto. Estilo visual 'Digicam 2010'.",
+  "model_type": "krea2_turbo",
+  "maxSide": 1280,
+  "multiple": 16,
+  "settings": {
+    "prompt": "{{prompt}}",
+    "resolution": "{{resolution}}",
+    "seed": "{{seed}}",
+    "num_inference_steps": 8,
+    "guidance_scale": 0,
+    "batch_size": 1,
+    "activated_loras": [
+      "SEEDRAAI-Early-2010s-Digicam-Photography-Krea2Turbo-v2.safetensors"
+    ],
+    "loras_multipliers": "1"
+  },
+  "label": "Wan2GP · imagem Digicam 2010 (Krea 2 Turbo + LoRA SEEDRAAI)",
+  "capability": "image"
+}

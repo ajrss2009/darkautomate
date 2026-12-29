@@ -1,0 +1,34 @@
+/**
+ * ESTILOS DE IMAGEM COM LoRA (escolhidos no Estilo visual do Novo projeto): retratos, cenários e objetos saem do Wan2GP com a
+ * LoRA do estilo e o gatilho dela no começo do prompt; o texto de estilo segue o jeito dos prompts de exemplo de cada LoRA.
+ * Os pesos ficam no repositório (models/loras/<família>/) e em <Wan2GP>/loras/<família>/.
+ */
+export interface ImageLoraStyle {
+  id: string; test: RegExp; template: string; family: 'z_image' | 'krea2'; file: string; trigger: string;
+  /** estilo das IMAGENS (retratos, cenários, objetos) */
+  image: string;
+  /** estilo no VÍDEO (sem gatilho nem "selfie": o H3 não usa a LoRA) */
+  video: string;
+}
+export const IMAGE_LORA_STYLES: ImageLoraStyle[] = [
+  {
+    id: 'realistic-snapshot', test: /realistic\s*snapshot|snapshot realista/i, template: 'wan2gp-image-realistic-snapshot.json',
+    family: 'z_image', file: 'RealisticSnapshot-Zimage-Turbov5.safetensors', trigger: 'ta86_haa',
+    image: 'A candid photorealistic snapshot of naturally attractive real people with harmonious facial proportions, realistic facial anatomy, authentic skin texture with visible pores and subtle color variation, natural hands with natural pressure, a spontaneous relaxed expression, photographed with an 85mm lens at f/2.8 in soft natural or warm practical light motivated by the location, with cool reflections adding contrast to the shadows, shallow depth of field, softly blurred background, unretouched, no text, no watermark',
+    video: 'Cinematic live-action film, photorealistic candid look, naturally attractive real people, authentic skin texture, soft natural or warm practical light from the location, shallow depth of field, unretouched',
+  },
+  {
+    id: 'noirven', test: /noirven/i, template: 'wan2gp-image-noirven.json',
+    family: 'krea2', file: 'noirvenkr-krea-2-base7.safetensors', trigger: 'noirvenKR',
+    image: 'Photorealistic photograph with a dreamy, intimate, slightly ethereal soft-focus look: warm light from above, soft shadows, very low ambient light, muted tones, deep shadows, gentle illumination, visible digital noise and grain, slight softness and a little handheld blur, the feel of a nighttime phone snapshot rather than a crisp studio image, natural unretouched skin, intimate casual aesthetic, no text, no watermark',
+    video: 'Cinematic live-action film, photorealistic, dreamy intimate soft-focus look, warm light from above, soft shadows, low ambient light, muted tones, deep shadows, visible grain, natural unretouched skin',
+  },
+  {
+    /* SEEDRAAI 2010 v2: sem gatilho; força 1,0 (faixa 0,6–1,3); prompts simples em linguagem natural */
+    id: 'seedraai-2010', test: /seedraai|digicam|early.?2010s/i, template: 'wan2gp-image-seedraai-2010.json',
+    family: 'krea2', file: 'SEEDRAAI-Early-2010s-Digicam-Photography-Krea2Turbo-v2.safetensors', trigger: '',
+    image: 'A candid early-2010s digicam photo, direct on-camera flash with natural hard shadows and slightly imperfect exposure, casual framing, washed-out colors, soft digital sharpness, realistic skin, subtle grain and a little motion blur, vintage Instagram snapshot, spontaneous expression, no text, no watermark',
+    video: 'Cinematic live-action film, photorealistic, early-2010s amateur digital camera look, direct flash, washed-out colors, soft digital sharpness, subtle grain, realistic skin, casual handheld framing',
+  },
+];
+export const imageLoraStyle = (style = ''): ImageLoraStyle | undefined => IMAGE_LORA_STYLES.find((s) => s.test.test(style));

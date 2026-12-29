@@ -7,6 +7,7 @@
  * As referências de personagem são de UMA figura (retrato), nunca a folha de várias vistas — com a folha o H3
  * criava clones do personagem na cena.
  */
+import { imageLoraStyle } from '../shared/image-loras';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import type { Binding, Project, Scene, Settings } from '../shared/types';
@@ -75,13 +76,15 @@ export function storyStyle(p: Pick<Project, 'videoStyle' | 'skill' | 'idea'> & P
 function storyStyle0(p: Pick<Project, 'videoStyle' | 'skill' | 'idea'> & Partial<Pick<Project, 'period' | 'scenes'>>, o: { video?: boolean } = {}): string {
   /* vídeo do H3: estilo curto do The Boss (o texto de época fica só nos retratos) */
   const per = o.video ? undefined : projectPeriod(p);
-  const base = storyStyleBase(p);
+  const base = storyStyleBase(p, o);
   /* estilo desenhado/estilizado: da época só o figurino (o "film grain, classic film look" puxava foto) */
   if (per && styleKind(base) !== 'photo') return `${base}, period-accurate hairstyles, clothing and props`;
   return per ? `${base}, ${per.prompt}` : base;
 }
-function storyStyleBase(p: Pick<Project, 'videoStyle' | 'skill' | 'idea'>): string {
+function storyStyleBase(p: Pick<Project, 'videoStyle' | 'skill' | 'idea'>, o: { video?: boolean } = {}): string {
   const s = `${p.videoStyle ?? ''} ${p.skill?.id ?? ''}`.toLowerCase();
+  /* ESTILO COM LoRA DE IMAGEM (Realistic Snapshot, Noirven): o prompt das imagens segue o dos exemplos da LoRA; no vídeo, sem "selfie" */
+  { const ls = imageLoraStyle(s); if (ls) return o.video ? ls.video : ls.image; }
   /* Niji realista: vem antes de "anime" (o pedido costuma citar anime junto) */
   if (SEMI_REAL.test(s) && NIJI_PHOTO.test(s)) return `Cinematic ${nijiPhotoStyle(s)}, consistent character faces, short drama framing, lit like a real film set with practical light sources and natural color (never a stylized fantasy glow)`;
   if (SEMI_REAL.test(s)) return `Cinematic ${SEMI_REAL_STYLE}, consistent character design, not a cartoon, no flat cel shading, no line art`;
@@ -144,7 +147,10 @@ export async function libraryRefsTool(c: ExecContext, executors: Partial<Record<
   /* Niji realista: retratos e figurinos no Krea 2 com a LoRA Niji (V1.safetensors, gatilho nk7style) ANTES de tudo,
      mesmo quando a rota fixa outra lista (o Flow saía foto e travava); os da rota ficam de reserva */
   const niji = SEMI_REAL.test(c.project.videoStyle ?? '');
-  const chain: Binding[] = niji ? [KREA_NIJI, ...baseChain.filter((b) => !/^krea2-niji/.test((b as { workflow?: string }).workflow ?? ''))] : baseChain;
+  /* estilo com LoRA de imagem: retratos, cenários e objetos no Wan2GP com a LoRA (os da rota ficam de reserva) */
+  const lst = imageLoraStyle(c.project.videoStyle ?? '');
+  if (lst) c.log(`estilo ${lst.id}: retratos, cenários e objetos no Wan2GP com a LoRA ${lst.file} ${lst.trigger ? ` (gatilho ${lst.trigger})` : ''}`);
+  const chain: Binding[] = lst ? [{ type: 'wan2gp', template: lst.template } as Binding, ...baseChain] : niji ? [KREA_NIJI, ...baseChain.filter((b) => !/^krea2-niji/.test((b as { workflow?: string }).workflow ?? ''))] : baseChain;
   if (niji) c.log(`estilo ${NIJI_PHOTO.test(c.project.videoStyle ?? '') ? 'Niji realista' : 'Niji semi-realista'}: retratos e figurinos no Krea 2 + LoRA Niji (${(KREA_NIJI as { workflow?: string }).workflow})`);
   const style = storyStyle(c.project);
   { const per = projectPeriod(c.project); if (per) c.log(`estilo de época: ${per.label}${per.imageLora ? ` — retratos no Z-Image com a LoRA ${per.imageLora.file}` : ''}${per.videoLora ? `; vídeo com a LoRA ${per.videoLora.file}` : ''}`); }

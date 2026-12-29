@@ -633,6 +633,27 @@ main().catch((e) => { console.error(e); process.exit(1); });
     assert.deepEqual(ex.h3RefMods({ ...(rmc as object), step: { params: { refMods: 'off' } } } as never, 'minimax_h3_ref2va_pruned_ultraframe', {}), []);
     assert.deepEqual(ex.h3RefMods(rmc, 'minimax_h3_ref2va_pruned_ultraframe', { refMods: false }), []);
     console.log('RefMods: só no H3, desligável: OK');
+    {
+      const il = require('../shared/image-loras') as typeof import('../shared/image-loras');
+      const vs = require('../shared/visual-styles') as typeof import('../shared/visual-styles');
+      const sr2 = require('../main/story-refs') as typeof import('../main/story-refs');
+      for (const id of ['realistic-snapshot', 'noirven', 'seedraai-2010']) {
+        const v = vs.visualStyleById(id)!; assert.ok(v, id); const l = il.imageLoraStyle(v.text); assert.equal(l?.id, id, id);
+        assert.ok(!/niji|semi.?real/i.test(v.text), 'não vira Niji: ' + id);
+        const img = sr2.storyStyle({ videoStyle: v.text } as never), vid = sr2.storyStyle({ videoStyle: v.text } as never, { video: true });
+        assert.ok(img.startsWith(l!.image.slice(0, 30)) && vid.startsWith(l!.video.slice(0, 30)) && !/selfie|snapshot of/i.test(vid), id);
+        assert.ok(sr2.liveActionStory({ videoStyle: v.text } as never), 'fotorrealista: ' + id);
+        const t = JSON.parse(fs.readFileSync(path.join(__dirname, '../../workflows', l!.template), 'utf8'));
+        assert.deepEqual(t.settings.activated_loras, [l!.file]); assert.ok(String(t.settings.prompt).startsWith(l!.trigger ? l!.trigger + ', ' : '{{prompt}}'));
+      }
+      assert.equal(il.imageLoraStyle('Estilo visual: realista'), undefined);
+      const tmp = fs.mkdtempSync(path.join(require('os').tmpdir(), 'w2g-'));
+      fs.mkdirSync(path.join(tmp, 'loras', 'krea2'), { recursive: true }); fs.writeFileSync(path.join(tmp, 'loras', 'krea2', 'x.safetensors'), '');
+      assert.equal(ex.wan2gpLoraFile(tmp, 'x.safetensors'), path.join(tmp, 'loras', 'krea2', 'x.safetensors'));
+      assert.equal(ex.wan2gpLoraFile(tmp, 'nao-existe.safetensors'), undefined);
+      fs.rmSync(tmp, { recursive: true, force: true });
+      console.log('estilos de imagem com LoRA (Snapshot, Noirven, Digicam 2010): OK');
+    }
     const hr = require('../main/h3-ref2v') as typeof import('../main/h3-ref2v');
     assert.deepEqual(hr.partialFigures('LUCAS sits center-right grinning as he speaks to HELENA, whose profile and hand in her dark burgundy skirt suit are visible on the left.', ['HELENA', 'LUCAS']), ['HELENA']);
     assert.deepEqual(hr.partialFigures("Over HELENA's shoulder, LUCAS smiles.", ['HELENA', 'LUCAS']), ['HELENA']);

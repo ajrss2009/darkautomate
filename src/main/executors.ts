@@ -2470,6 +2470,14 @@ const wan2gpExec = (o: ExecutorOptions): Executor => async (c) => {
   /* RefMods: identidade de cada personagem em cena injetada no H3 (os mods são feitos uma vez e reaproveitados) */
   const rmods = c.step.kind === 'video' && c.scene ? h3RefMods(c, h3.modelType, cfg as { refMods?: unknown }) : [];
   if (rmods.length) { (h3.settings as Record<string, unknown>)['_refmods'] = rmods; c.log(`MiniMax H3: RefMods de ${rmods.map((r) => r.label).join(', ')} (rosto em close + folha do figurino da cena)`); }
+  /* LoRA pelo NOME no modelo do Wan2GP (estilos de imagem): procura em <Wan2GP>/loras/*; falta lá → copia de models/loras do app;
+     sem o arquivo, segue sem ela (o gatilho no prompt não atrapalha) */
+  { const hs = h3.settings as Record<string, unknown>; const al = hs['activated_loras'];
+    if (Array.isArray(al) && al.length && cfg?.root) {
+      const mults = String(hs['loras_multipliers'] ?? '').split(/\s+/).filter(Boolean); const keep: string[] = []; const mul: string[] = [];
+      al.forEach((f, i) => { const abs = wan2gpLoraFile(cfg.root!, String(f)); if (abs) { keep.push(abs); mul.push(mults[i] ?? '1'); } else c.log(`Wan2GP: LoRA ${f} não encontrada (loras/ do Wan2GP nem models/loras do app) — segue sem ela`); });
+      if (keep.length) { hs['activated_loras'] = keep; hs['loras_multipliers'] = mul.join(' '); c.log(`Wan2GP: LoRA ${keep.map((k) => path.basename(k)).join(', ')}`); } else { delete hs['activated_loras']; delete hs['loras_multipliers']; }
+    } }
   const res = await client.generate(h3.modelType, h3.settings, c.signal, c.log);
   if (res.unknownKeys.length) c.log(`Wan2GP: chaves desconhecidas para ${tpl.model_type} (confira com "Listar modelos"): ${res.unknownKeys.join(', ')}`);
   const wantExt = c.step.kind === 'image' || c.step.kind === 'thumbnail' ? /\.(png|jpe?g|webp)$/i : c.step.kind === 'video' ? /\.(mp4|mov|webm|mkv)$/i : /\.(mp3|wav|flac|ogg|m4a)$/i;
@@ -3291,6 +3299,19 @@ export function edgeFigure(box: number[] | null | undefined, who: string): 'left
   return (box[2]! - box[0]!) < 260 || /shoulder|back of|from behind|profile|partial|cut off|cropped|edge|blurred|out of focus|over-the-shoulder/i.test(who) ? side : undefined;
 }
 /** Quem aparece MAIS de uma vez no quadro (contando ombro/costas/perfil na borda). Harness do projeto, com visão. */
+/** Arquivo da LoRA pelo nome: caminho absoluto existente, <Wan2GP>/loras/(subpasta)/nome, ou copiada de models/loras/(subpasta) do app. */
+export function wan2gpLoraFile(root: string, name: string): string | undefined {
+  if (path.isAbsolute(name)) return fs.existsSync(name) ? name : undefined;
+  const ld = path.join(root, 'loras');
+  const dirs = fs.existsSync(ld) ? ['', ...fs.readdirSync(ld).filter((d) => { try { return fs.statSync(path.join(ld, d)).isDirectory(); } catch { return false; } })] : [];
+  for (const d of dirs) { const f = path.join(ld, d, name); if (fs.existsSync(f)) return f; }
+  const repo = path.resolve(__dirname, '../../models/loras');
+  for (const d of fs.existsSync(repo) ? fs.readdirSync(repo) : []) {
+    const f = path.join(repo, d, name);
+    if (fs.existsSync(f)) { const to = path.join(ld, d, name); try { fs.mkdirSync(path.dirname(to), { recursive: true }); fs.copyFileSync(f, to); return to; } catch { return f; } }
+  }
+  return undefined;
+}
 /** Descrição do plano do ORIGINAL com os nomes novos (câmera, enquadramento, posições, gestos, olhares, objetos, luz), sem rostos
  *  nem roupas — elas vêm das folhas. Harness do projeto com visão. '' = falhou. */
 async function describeOriginalShot(c: ExecContext, frame: string, people: Array<{ name: string; who: string; edge?: 'left' | 'right' }>, objs: Array<{ name: string; who: string }>, dir: string): Promise<string> {

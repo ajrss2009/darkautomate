@@ -1,0 +1,10 @@
+# LoRAs dos estilos de imagem
+
+Usadas pelos estilos visuais com LoRA (`src/shared/image-loras.ts`). O app procura cada arquivo em `<Wan2GP>/loras/<família>/`
+e, se não achar, copia daqui (`models/loras/<família>/`). Guardadas pelo Git LFS.
+
+| Estilo visual | Arquivo | Família | Gatilho | Força |
+|---|---|---|---|---|
+| 📸 Realistic Snapshot | `z_image/RealisticSnapshot-Zimage-Turbov5.safetensors` | Z-Image Turbo | `ta86_haa` | 1,0 |
+| 🌙 Noirven | `krea2/noirvenkr-krea-2-base7.safetensors` (Civitai 3462380, exige login — baixar à mão) | Krea 2 Turbo | `noirvenKR` | 1,0 |
+| 📷 Digicam 2010 | `krea2/SEEDRAAI-Early-2010s-Digicam-Photography-Krea2Turbo-v2.safetensors` (Civitai 3473766, exige login — baixar à mão) | Krea 2 Turbo | — | 1,0 |
