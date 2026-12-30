@@ -1997,7 +1997,7 @@ F. CLÍMAX COM ESCOLHA: no golpe final alguém escolhe (desvia no último instan
 G. DESFECHO COM CONSEQUÊNCIA E GANCHO: o que mudou entre os dois + uma ameaça nova (o verdadeiro inimigo aparece ao longe, um símbolo, uma silhueta).
 Duração de 60 a 90 s; falas curtas mas com subtexto.`;
         const lut = {
-          id: 'drama-lutas-epicas', routeId: 'drama-lutas-epicas', aspect: '16:9', durationSec: 60, language: 'pt-BR',
+          id: 'drama-lutas-epicas', routeId: 'drama-lutas-epicas', aspect: '16:9', durationSec: 75, language: 'pt-BR',
           appearance: 'custom', presentation: 'generated', mixSources: ['ai'], scriptEnding: 'conclusion', multiVoice: true,
           nameCards: true, dramaSfx: true, faceSheets: true,
           name: 'Lutas épicas — anime, heróis e ação · MiniMax H3 UltraFrame + LoRAs de combate (Wan2GP)',
