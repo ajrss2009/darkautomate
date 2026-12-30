@@ -13,7 +13,7 @@ import * as path from 'node:path';
 import type { Binding, Project, Scene, Settings } from '../shared/types';
 import type { ExecContext, ExecResult, Executor } from './engine';
 import { saveProject } from './engine';
-import { nijiPhotoStyle, portraitStyleOf, NIJI_PHOTO, SEMI_REAL, SEMI_REAL_STYLE, STYLE_WORDS, styleKind, type StyleKind, applyCharacters, charDir, charFile, findByName, generateReferenceImage, getCharacter, isRealAnimal, listCharacters, lookSpecies, referenceFile } from './characters';
+import { nijiPhotoStyle, portraitStyleOf, NIJI_PHOTO, SEMI_REAL, SEMI_REAL_STYLE, STYLE_WORDS, styleKind, type StyleKind, applyCharacters, charDir, charFile, findByName, generateReferenceImage, getCharacter, isRealAnimal, listCharacters, lookSpecies, referenceFile, syncBibleToLibrary } from './characters';
 import { createHash } from 'node:crypto';
 import { characterSheet } from './prompts';
 import { attachmentPath, characterPhoto } from './attachments';
@@ -154,6 +154,9 @@ export async function libraryRefsTool(c: ExecContext, executors: Partial<Record<
   if (niji) c.log(`estilo ${NIJI_PHOTO.test(c.project.videoStyle ?? '') ? 'Niji realista' : 'Niji semi-realista'}: retratos e figurinos no Krea 2 + LoRA Niji (${(KREA_NIJI as { workflow?: string }).workflow})`);
   const style = storyStyle(c.project);
   { const per = projectPeriod(c.project); if (per) c.log(`estilo de época: ${per.label}${per.imageLora ? ` — retratos no Z-Image com a LoRA ${per.imageLora.file}` : ''}${per.videoLora ? `; vídeo com a LoRA ${per.videoLora.file}` : ''}`); }
+  /* a bíblia pode ter mudado desde a última ligação (nomes trocados à mão: ep1 Knockout, 30/12 — VANESSA→LARISSA): liga ANTES de gerar,
+     senão os ids antigos (pasta movida) eram pulados em silêncio e a LARISSA ficou sem retrato (a atriz original seguiu nos quadros) */
+  try { const n = syncBibleToLibrary(c.settings, c.project, c.projectDir, c.log); if (n.created || n.linked) saveProject(c.projectDir, c.project); } catch (e) { c.log(`biblioteca: ligação antes das referências falhou (${(e as Error).message.slice(0, 140)})`); }
   const ids = (c.project.characters ?? []).map((x) => x.id);
   if (!ids.length) { c.log('referências: a bíblia não tem itens ligados à biblioteca — nada a gerar'); return { files: [] }; }
   /* PARTE NOVA: o elenco vem com a aparência da parte anterior ao pé da letra — a Helena seguia GRÁVIDA no ep2 do Knockout, com o
@@ -164,7 +167,7 @@ export async function libraryRefsTool(c: ExecContext, executors: Partial<Record<
   let made = 0;
   for (const id of ids) {
     if (c.signal.aborted) break;
-    let item; try { item = getCharacter(c.settings, id); } catch { continue; }
+    let item; try { item = getCharacter(c.settings, id); } catch { c.log(`referências: item ${id} não está mais na biblioteca — pulado`); continue; }
     const have = item.portrait ? referenceFile(c.settings, item) : undefined;
     /* retrato deste projeto gerado com a regra antiga (bicho de verdade × personagem): refaz */
     const kindNow = isRealAnimal(item.look) ? 'real-animal' : 'character';
