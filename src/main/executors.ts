@@ -30,7 +30,7 @@ import { smoothTargetFps } from '../shared/types';
 import { depthBlurClip, depthBlurSigma } from './depth-blur';
 import { spawn } from 'node:child_process';
 import { decodeMono, hexColor, isAppVisualizer, visualizerBox, writeVisualizer } from './visualizer';
-import { applyH3Choice, isUltraFrame, applyHyperflowDefault, h3Family } from './h3accel';
+import { applyH3Choice, isUltraFrame, applyHyperflowDefault, h3Family, classifyH3Lora } from './h3accel';
 import { frameEditPrompt, prepareViggleSource, VIGGLE_MODEL, viggleInputs, viggleMode, viggleprompt, type ViggleMode } from './viggle';
 import { GURU_MOTION_DEFAULT_PROJECT, guruMotionGenerate, mergeShots, motionPrompt, motionRatio, motionSubject, shotWindows, swapOnly } from './guru-motion';
 import { SFX_DEFAULT_VOLUME } from './ffmpeg';
@@ -2238,6 +2238,23 @@ export function applyWan2gpReferenceVoice(settings: Record<string, unknown>, ref
   if (!alt || (templateAltPrompt !== undefined && alt === templateAltPrompt.trim())) settings.alt_prompt = '';
 }
 
+/** modelo das CENAS DE AÇÃO no Wan2GP: Singularity V3 podado (fine-tune do Ref2VA para combate; o Wan2GP baixa o peso na 1ª vez)
+    + a LoRA Pika H3 Flex quando instalada. O cartão do V3 vai para finetunes/ se faltar. */
+export function fightActionModel(root: string): { model: string; pika?: string } {
+  const id = 'minimax_h3_singularity_v3_pruned';
+  const card = path.join(root, 'finetunes', id + '.json');
+  try {
+    if (!fs.existsSync(card)) {
+      fs.mkdirSync(path.dirname(card), { recursive: true });
+      fs.writeFileSync(card, JSON.stringify({ model: { name: 'MiniMax H3 Singularity V3 Ref2VA Pruned 20B', architecture: 'minimax_h3_ref2va_pruned',
+        description: 'Singularity V3 (DataifyResearch): Ref2VA fine-tune with FL2VA layers merged in, tuned for combat choreography. Pruned int8.',
+        URLs: ['https://huggingface.co/DataifyResearch/Minimax-h3_Singularity_V3/resolve/main/Minimax-h3_Singularity_ref2va_v3_pruned_int8.safetensors'] },
+        prompt: 'summary: A red fox explores a snowy forest during a five-second cinematic shot.' }, null, 4));
+    }
+  } catch { return { model: 'minimax_h3_ref2va', pika: wan2gpLoraFile(root, 'pika_h3_flex_ref2va_v1_bf16.safetensors') ? 'pika_h3_flex_ref2va_v1_bf16.safetensors' : undefined }; }
+  return { model: id, pika: wan2gpLoraFile(root, 'pika_h3_flex_ref2va_v1_bf16.safetensors') ? 'pika_h3_flex_ref2va_v1_bf16.safetensors' : undefined };
+}
+
 const wan2gpExec = (o: ExecutorOptions): Executor => async (c) => {
   const b = c.binding as Wan2gpBinding;
   const cfg = c.settings.wan2gp;
@@ -2530,11 +2547,19 @@ const wan2gpExec = (o: ExecutorOptions): Executor => async (c) => {
         /* MAIS PASSOS só nas cenas de luta (usuário, 31/12: "a imagem distorce"): 4 passos na fase baixa do UltraFrame; as outras cenas ficam nos 2 do padrão */
         if (isUltraFrame(h3.modelType)) {
           /* só mais passos, na resolução padrão (720p): 1080p deixava cada clipe 2–3× mais lento sem ser o que corrige a distorção (usuário, 31/12) */
-          /* CENA DE AÇÃO: MiniMax H3 Ref2VA PODADO PDD 8 passos (usuário, 30/12: o UltraFrame com 2–3 passos distorce o movimento rápido;
-             os vídeos de exemplo das LoRAs usam 8+ passos). Diálogo e cenas paradas continuam no UltraFrame. */
-          h3.modelType = 'minimax_h3_ref2va_pruned_pdd';
+          /* CENA DE AÇÃO: MiniMax H3 SINGULARITY V3 (Ref2VA com camadas do FL2VA, afinado para combate) + LoRA Pika H3 Flex, 8 passos
+             (usuário, 30/12: "ficou muito melhor que o PDD"; o PDD podado borrava GunFu e anime). Sem o V3 instalável, Ref2VA completo + Pika.
+             Diálogo e cenas paradas continuam no UltraFrame. */
+          const fm = fightActionModel(cfg.root!);
+          h3.modelType = fm.model;
           for (const k of ['num_inference_steps2', 'guidance2_scale', 'switch_threshold', 'flow_shift']) delete hs[k];
-          Object.assign(hs, { num_inference_steps: 8, guidance_phases: 1, sample_solver: 'euler' });
+          Object.assign(hs, { num_inference_steps: 8, guidance_scale: 1, guidance_phases: 1, sample_solver: 'euler' });
+          /* LoRAs de aceleração de outro modelo (UltraFrame/HyperFlow) saem: só as de luta + a Pika valem no V3 */
+          { const al0 = Array.isArray(hs['activated_loras']) ? (hs['activated_loras'] as string[]) : []; const ml0 = String(hs['loras_multipliers'] ?? '').split(/\s+/).filter(Boolean);
+            const kp = al0.map((x, i) => [x, ml0[i] ?? '1'] as const).filter(([x]) => !classifyH3Lora(path.basename(x)));
+            hs['activated_loras'] = kp.map(([x]) => x); hs['loras_multipliers'] = kp.map(([, m]) => m).join(' '); }
+          if (fm.pika) { (hs['activated_loras'] as string[] | undefined)?.length ? (hs['activated_loras'] as string[]).unshift(fm.pika) : (hs['activated_loras'] = [fm.pika]); const m2 = String(hs['loras_multipliers'] ?? '').split(/\s+/).filter(Boolean); hs['loras_multipliers'] = ['1', ...m2].join(' '); }
+          else c.log('luta: LoRA Pika H3 Flex (pika_h3_flex_ref2va_v1_bf16) não está em loras/minimax_h3 — 8 passos sem ela');
         }
       } else hs['prompt'] = `${st.prefix ? st.prefix + ', ' : ''}${p}\n${fightDirection(fk, { finisher: !!c.scene!.finisher, anime, loras: st.loras.map((l) => l.file) })}`;
       c.log(`luta (${fk}${picked ? ', LoRAs escolhidas no roteiro' : ''}${c.scene!.finisher ? ', golpe final' : ''}${anime ? ', anime' : ''}${fk !== 'dialogo' ? `, formato BUNNY, ${h3.modelType}, ${(h3.settings as Record<string, unknown>)['num_inference_steps']} passos, ${(h3.settings as Record<string, unknown>)['resolution']}` : ''}): ${st.loras.map((l) => `${l.file.replace(/\.safetensors$/i, '')} ${l.strength}`).join(' + ') || 'nenhuma LoRA de luta instalada'}${st.notes.length ? ' · ' + st.notes.join('; ') : ''}`);

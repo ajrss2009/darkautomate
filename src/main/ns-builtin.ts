@@ -2020,7 +2020,7 @@ Duração de 60 a 90 s; falas curtas mas com subtexto.`;
             thumbnail: 'Quadro do choque dos dois lutadores (golpe ou armas cruzadas), cores fortes, 2 a 4 palavras grandes.',
           },
           reviewCriteria: 'Encontro, desafio, luta, virada e golpe final; tipos de luta alternando; coreografia legível com contato e consequência; enquadramentos variados de anime/cinema; elenco e armas iguais em todas as cenas; sem duplicados; falas inteiras.',
-          outputStyle: '⚔ Lutas épicas · anime, heróis e ação\n🗣 encontro → frases de desafio → luta → virada → golpe final\n🥋 1 a 4 tipos: mão livre · armas · gun-fu · poderes (alternando)\n🎛 LoRAs por cena: Combat BASE · Fight Flow · Weapon Combat · GUNFU · Motion Repair · CROWN VFX · Sakuga\n🎬 MiniMax H3 UltraFrame local (Wan2GP)',
+          outputStyle: '⚔ Lutas épicas · anime, heróis e ação\n🗣 encontro → frases de desafio → luta → virada → golpe final\n🥋 1 a 4 tipos: mão livre · armas · gun-fu · poderes (alternando)\n🎛 LoRAs por cena: Combat BASE · Fight Flow · Weapon Combat · GUNFU · Motion Repair · CROWN VFX · Sakuga\n🎬 local: ação no MiniMax H3 Singularity V3 + Pika (8 passos), fala no UltraFrame · nuvem: rotas snapgen.ai (Muse 2) e Guru Studio',
         };
         NS_SKILLS.push(lut as unknown as Skill);
         /* interpolação OPCIONAL (pedido do usuário): Acabamento → Fluidez 48/60/62 fps; a skill não liga sozinha */
@@ -2030,6 +2030,20 @@ Duração de 60 a 90 s; falas curtas mas com subtexto.`;
         r4.description = 'Escreve o confronto, cria os lutadores/arenas/armas na Biblioteca (Z-Image, folhas de rosto) e gera cada clipe no MiniMax H3 UltraFrame com o conjunto de LoRAs do tipo de luta da cena.';
         for (const st of r4.steps) { if (st.id === 'script') st.label = 'Roteiro da luta (encontro, desafio, luta, virada, golpe final)'; if (st.kind === 'music') st.label = 'Trilha de ação'; }
         NS_ROUTES.push(r4);
+        /* LUTAS NA NUVEM (usuário, 30/12: "que eu possa usar a skill com snapgen.ai e guru studio tb"): mesma skill, o vídeo da cena sai
+           primeiro no serviço escolhido com as folhas do elenco/arena/armas como referência; o Wan2GP local (V3 + Pika) fica de reserva.
+           Snapgen Muse Video 2: moderação de luta → o app reescreve o pedido em termos de coreografia e tenta de novo. */
+        const cloud = (id: string, name: string, desc: string, b: Record<string, unknown>[], label: string) => {
+          const r = JSON.parse(JSON.stringify(r4)); r.id = id; r.name = name; r.description = desc;
+          for (const st of r.steps) if (st.kind === 'video') { st.bindings = [...b, ...(st.bindings ?? [])]; st.label = label; }
+          NS_ROUTES.push(r);
+        };
+        cloud('drama-lutas-epicas-snapgen', 'Lutas épicas — Z-Image + Muse Video 2 no snapgen.ai (nuvem; Wan2GP de reserva)',
+          'Mesma skill de lutas: lutadores/arenas/armas na Biblioteca (Z-Image) e cada clipe no Muse Video 2 do snapgen.ai com as folhas como referência; se a moderação barrar, o pedido é reescrito em termos de coreografia; o Wan2GP local fica de reserva.',
+          [{ type: 'api', provider: 'snapgen', model: 'muse-2' }], 'Clipe da luta — snapgen.ai Muse Video 2 → Wan2GP local');
+        cloud('drama-lutas-epicas-guru', 'Lutas épicas — Z-Image + MiniMax H3 no Guru Studio (nuvem; snapgen.ai e Wan2GP de reserva)',
+          'Mesma skill de lutas: lutadores/arenas/armas na Biblioteca (Z-Image) e cada clipe no Guru Studio (MiniMax H3) com as folhas como referência; snapgen.ai Muse Video 2 e o Wan2GP local ficam de reserva.',
+          [{ type: 'flow', site: 'guru', account: 'g1', model: 'hailuo-03' }, { type: 'api', provider: 'snapgen', model: 'muse-2' }], 'Clipe da luta — Guru Studio H3 → snapgen.ai Muse 2 → Wan2GP local');
       }
     }
     /* HQ OU STORYBOARD: as páginas/quadros anexados definem composição, posições, olhares e falas (leitura de HQ do app);
