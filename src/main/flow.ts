@@ -390,6 +390,14 @@ export async function flowGenerate(job: FlowJob): Promise<string> {
             await wait(500);
           }
           await wait(3000);   // o Flow sobe as imagens antes do pedido
+          /* ESPERA O ENVIO TERMINAR: com a 2ª referência ainda em 99% a seta ficava desabilitada e o pedido não saía ("a seta não
+             respondeu", ep1 microdrama s04/s05, 29/12) — aguarda sumir todo indicador de porcentagem de envio (até 3 min) */
+          for (let i = 0; i < 90; i++) {
+            const busy = await evaluate<number>(cdp, session, `(() => [...document.querySelectorAll('div,span')].filter((e) => e.childElementCount === 0 && /^\\s*\\d{1,3}\\s*%\\s*$/.test(e.textContent || '') && (e.getBoundingClientRect().width > 0)).length)()`, 5000).catch(() => 0);
+            if (!busy) { if (i) job.log(`Flow: envio das referências concluído (${i * 2} s)`); break; }
+            if (i === 89) job.log('Flow: o envio das referências ainda mostra porcentagem depois de 3 min — segue mesmo assim');
+            await wait(2000);
+          }
         }
         else job.log('Flow: campo de anexo não encontrado — o pedido segue só com a descrição');
       } catch (e) { job.log(`Flow: não consegui anexar os personagens (${(e as Error).message.slice(0, 120)}) — segue só com o texto`); }
