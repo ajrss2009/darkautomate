@@ -44,7 +44,7 @@ export const DEFAULT_HARNESSES: Record<HarnessId, HarnessConfig> = {
     command: 'agy',
     args: ['--model', '{model}', '--mode', 'accept-edits', '--dangerously-skip-permissions', '--print', '{prompt}'],
     promptVia: 'arg',
-    models: ['gemini-4-hydrogen-low', 'gemini-4-hydrogen-medium', 'gemini-4-hydrogen-high', 'gemini-4-hydrogen-xhigh'],
+    models: ['gemini-4-hydrogen-low', 'gemini-4-hydrogen-medium', 'gemini-4-hydrogen-high', 'gemini-4-hydrogen-xhigh', 'gemini-helium-low', 'gemini-helium-medium', 'gemini-helium-high', 'gemini-helium-xhigh', 'gemini-4-neon-low', 'gemini-4-neon-medium', 'gemini-4-neon-high', 'gemini-4-neon-xhigh', 'gemini-4-carbon-low', 'gemini-4-carbon-medium', 'gemini-4-carbon-high'],
     note: 'Antigravity CLI (`agy`). O prompt vai em --print (último argumento) com --mode accept-edits e sem pedir permissões, para rodar sozinho. Modelos: use "Consultar modelos" (executa `agy models`).',
   },
   ollama: {
@@ -119,6 +119,8 @@ export function harnessModelAlias(cfg: HarnessConfig, model?: string): string | 
   if (harnessKindOf(cfg) === 'antigravity') {
     if (/^gemini-4-hydrogen/i.test(model)) return model;
     if (/^gemini-(3\.|4-argon)/i.test(model)) return `gemini-4-hydrogen-${lvl}`;
+    /* modelos atuais do agy (helium, neon, carbon, claude-*): valem como escolhidos, mesmo fora da lista salva nas configurações */
+    if (/^(gemini-(helium|4-neon|4-carbon|pro-orchestrator)|claude-)/i.test(model)) return model;
   }
   const list = (cfg.models ?? []).map(String);
   if (!list.length || list.includes(model)) return model;
