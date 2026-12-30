@@ -2486,7 +2486,7 @@ const wan2gpExec = (o: ExecutorOptions): Executor => async (c) => {
     if (fk && cfg?.root) {
       const hs = h3.settings as Record<string, unknown>;
       const anime = /anime|sakuga|cartoon|2d/i.test(`${c.project.videoStyle ?? ''} ${storyStyle(c.project, { video: true })}`);
-      const st = fightLoraStack(fk, { anime, finisher: !!c.scene!.finisher, have: (f) => !!wan2gpLoraFile(cfg.root!, f) });
+      const st = fightLoraStack(fk, { anime, finisher: !!c.scene!.finisher, have: (f) => !!wan2gpLoraFile(cfg.root!, f), variant: (c.project.scenes ?? []).filter((x) => { const k = fightKind(x.fight); return k && k !== 'dialogo'; }).findIndex((x) => x.id === c.scene!.id) });
       const al = Array.isArray(hs['activated_loras']) ? (hs['activated_loras'] as unknown[]).map(String) : [];
       const mul = String(hs['loras_multipliers'] ?? '').split(/\s+/).filter(Boolean);
       while (mul.length < al.length) mul.push('1');

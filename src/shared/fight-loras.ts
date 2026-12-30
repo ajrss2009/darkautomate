@@ -8,6 +8,8 @@
  *  - Motion Continuity Repair V2: 0,5–0,7 junto de uma LoRA de combate (0,9 sozinha); gatilho opcional bunny_crisp_motion.
  *  - CROWN VFX & High-Speed Combat V2 (r64, só blocos de vídeo): gatilho sd25_vfx_combat, ~0,55 empilhada.
  *  - GUNFU (BUNNY, 0,9): tiroteio à distância = GUNFU 0,9 + Motion Repair 0,5; gun-fu corpo a corpo (estilo John Wick) = GUNFU 0,9 + Combat 0,5 + Motion Repair 0,3.
+ *  - H3 High-Intensity High-Tension Combat (H3极致张力打斗): força bruta, atrito e ritmo de golpe/esquiva/impacto/contra-ataque; ALTERNA
+ *    com o Fight Flow entre as cenas de luta (variante ímpar), para variar o movimento.
  *  - Sakuga Style (anime 2D): gatilho sakuga_style no começo ("2d anime style, sakuga_style, …"), ~6,6 s por clipe.
  * Função pura: recebe quais arquivos existem e devolve o que usar.
  */
@@ -30,7 +32,7 @@ export function fightKind(v: unknown): FightKind | undefined {
 /** Primeiro arquivo existente da lista de candidatos (ordem de preferência). */
 function pick(have: (f: string) => boolean, ...files: string[]): string | undefined { return files.find(have); }
 
-export function fightLoraStack(kind: FightKind, o: { anime?: boolean; finisher?: boolean; have: (file: string) => boolean }): FightStack {
+export function fightLoraStack(kind: FightKind, o: { anime?: boolean; finisher?: boolean; have: (file: string) => boolean; /** índice da cena: ímpar troca o Fight Flow pela High-Tension */ variant?: number }): FightStack {
   const loras: FightStack['loras'] = []; const words: string[] = []; const notes: string[] = [];
   const add = (file: string | undefined, strength: number, trigger?: string, miss?: string) => {
     if (file) { loras.push({ file, strength }); if (trigger) words.push(trigger); } else if (miss) notes.push(miss);
@@ -39,6 +41,8 @@ export function fightLoraStack(kind: FightKind, o: { anime?: boolean; finisher?:
   const v2 = combat === 'H3_Combat_V2.safetensors';
   const flow = pick(o.have, 'H3_Fight_Flow_V2.safetensors', 'H3_Fight_Flow_V1.safetensors');
   const repair = pick(o.have, 'Motion_Repair_V2.safetensors', 'Motion_Repair.safetensors');
+  /* alternância entre as cenas: na variante ímpar a camada de interação é a High-Tension (se instalada) */
+  const tension = (o.variant ?? 0) % 2 === 1 ? pick(o.have, 'H3_High_Tension_Combat.safetensors') : undefined;
   const combatWord = v2 ? (o.finisher ? 'prfight2, prfin1' : 'prfight2') : undefined;
   switch (kind) {
     case 'dialogo':
@@ -47,12 +51,12 @@ export function fightLoraStack(kind: FightKind, o: { anime?: boolean; finisher?:
       break;
     case 'mao-livre':
       add(combat, 0.65, combatWord, 'Combat BASE (H3_COMBAT_V3) ausente');
-      add(flow, 0.5, 'Unarmed combat interaction.', 'Fight Flow ausente');
+      if (tension) add(tension, 0.55); else add(flow, 0.5, 'Unarmed combat interaction.', 'Fight Flow ausente');
       add(repair, 0.5, undefined, 'Motion Repair ausente');
       break;
     case 'armas':
       add(pick(o.have, 'Bunny_weapon_combatV1.safetensors'), 0.75, 'BUNNY', 'Weapon Combat (Bunny_weapon_combatV1) ausente');
-      add(flow, 0.5, 'Melee weapon interaction.', 'Fight Flow ausente');
+      if (tension) add(tension, 0.4); else add(flow, 0.5, 'Melee weapon interaction.', 'Fight Flow ausente');
       add(repair, 0.5, undefined, 'Motion Repair ausente');
       break;
     case 'gun-fu': {
