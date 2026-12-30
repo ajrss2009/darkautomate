@@ -2511,11 +2511,10 @@ const wan2gpExec = (o: ExecutorOptions): Executor => async (c) => {
         hs['prompt'] = `${pre ? pre + '\n' : ''}${body}\n\n${fightDirection(fk, { finisher: !!c.scene!.finisher, anime, loras: st.loras.map((l) => l.file) })}`;
         /* SAKUGA: quadros em 17k+5 (158 = 6,58 s, o do treino; 243 = 10,1 s) — fora disso a LoRA deriva */
         if (st.loras.some((l) => /sakuga/i.test(l.file))) { const fr = 17 * Math.max(1, Math.round((secs * 24 - 5) / 17)) + 5; hs['video_length'] = fr; }
-        /* MAIS PASSOS na luta (usuário, 31/12: "a imagem distorce"): o UltraFrame aceita 3 passos na fase baixa, e 1080p */
+        /* MAIS PASSOS só nas cenas de luta (usuário, 31/12: "a imagem distorce"): o UltraFrame aceita 3 passos na fase baixa; as outras cenas ficam nos 2 do padrão */
         if (isUltraFrame(h3.modelType)) {
+          /* só mais passos, na resolução padrão (720p): 1080p deixava cada clipe 2–3× mais lento sem ser o que corrige a distorção (usuário, 31/12) */
           hs['num_inference_steps'] = 3;
-          const r = /^(\d+)x(\d+)$/.exec(String(hs['resolution'] ?? ''));
-          if (r && Math.max(Number(r[1]), Number(r[2])) < 1900) hs['resolution'] = Number(r[2]) > Number(r[1]) ? '1088x1920' : '1920x1088';
         }
       } else hs['prompt'] = `${st.prefix ? st.prefix + ', ' : ''}${p}\n${fightDirection(fk, { finisher: !!c.scene!.finisher, anime, loras: st.loras.map((l) => l.file) })}`;
       c.log(`luta (${fk}${c.scene!.finisher ? ', golpe final' : ''}${anime ? ', anime' : ''}${fk !== 'dialogo' ? `, formato BUNNY, ${(h3.settings as Record<string, unknown>)['num_inference_steps']} passos, ${(h3.settings as Record<string, unknown>)['resolution']}` : ''}): ${st.loras.map((l) => `${l.file.replace(/\.safetensors$/i, '')} ${l.strength}`).join(' + ') || 'nenhuma LoRA de luta instalada'}${st.notes.length ? ' · ' + st.notes.join('; ') : ''}`);
