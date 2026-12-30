@@ -176,6 +176,8 @@ export interface Scene {
   thought?: boolean;
   /** lutas épicas: tipo de luta da cena (dialogo, mao-livre, armas, gun-fu, poderes) → conjunto de LoRAs do MiniMax H3; finisher = golpe final */
   fight?: string;
+  /** luta: LoRAs escolhidas pelo roteiro para a cena (ids do catálogo de lutas, até 4) */
+  loras?: string[];
   finisher?: boolean;
   /** cenário da bíblia onde a cena acontece (a folha dele vira referência) */
   location?: string;

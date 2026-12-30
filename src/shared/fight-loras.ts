@@ -120,6 +120,8 @@ export function fightLoraStack(kind: FightKind, o: { anime?: boolean; finisher?:
       }
       break;
   }
+  /* KinetiX Kinetic Chain (slider leve, 1,6 MB): força do corpo inteiro em toda cena de luta */
+  if (kind !== 'dialogo') add(pick(o.have, 'KinetiX_act_kinetic_chain_h3_v1.safetensors'), o.finisher ? 2.2 : 1.3, 'grounded foot drive, rotational hip torque, fluid spinal whip, kinetic follow-through');
   if (o.anime) add(pick(o.have, 'sakuga_staging_r16.safetensors'), kind === 'dialogo' ? 0.6 : 0.65, undefined, 'Sakuga Style (sakuga_staging_r16) ausente');
   const head = o.anime && loras.some((l) => /sakuga/i.test(l.file)) ? ['2d anime style', 'sakuga_style'] : [];
   return { loras, prefix: [...head, ...words].join(', '), notes };
@@ -143,6 +145,7 @@ export function fightDirection(kind: FightKind, o: { finisher?: boolean; anime?:
   if (has(/fight_flow/i)) parts.push('The fighters fight the same fight: initiation → response → contact → consequence → initiative shift → next action; the position, balance, distance and posture left by each move are the starting state of the next one, never a reset to a neutral pose.');
   if (has(/combat_v|combat_base|h3_combat/i) && kind !== 'armas') parts.push('Every exchange says who attacks first, where the strike lands, how the opponent answers with an asymmetric parry, slip or duck, and why the next attack follows naturally; grounded pivot kick chains; hit reactions persist and accumulate (bent torso, lowered guard, slower feet). A line of dialogue is spoken only after the strike is fully completed.');
   if (has(/weapon_combat|bunny_weapon/i)) parts.push('Weapon logic in every beat: attack → contact → deflection → recovery → next strike; weapon flourishes connect directly into real attacks; large swings, rotations and spatial repositioning; each weapon keeps its full length and shape in the same hand.');
+  if (has(/kinetic_chain/i)) parts.push('Every strike is a full-body kinetic chain: grounded foot drive → rotational hip torque → fluid spinal whip → shoulder and arm follow-through → terminal impact; no isolated arm swings, no floating torsos.');
   if (has(/high_tension/i)) parts.push('Explosive power and friction: both fighters\' positions are clear, the attack-and-defense sequence is tight and short, every hit gets a visible reaction, and the camera angle changes with the action.');
   if (has(/gunfu/i) || kind === 'gun-fu') parts.push('Close-range gun-fu: muzzle control, disarms and gun-hand traps, shots fired at point-blank angles that are deflected by the wrist; no wild spraying.');
   if (has(/crown|vfx/i) || kind === 'poderes') parts.push('Energy attacks with readable sources and targets: straight-edged light columns, energy crossing between two points, shockwaves that push dust and debris in hard angular lumps.');
@@ -206,4 +209,39 @@ export function weaponEnglish(name: string): string {
   const en = dict.find(([re]) => re.test(thing))?.[1];
   if (!en) return name;
   return m ? `${m[2]}'s ${en}` : en;
+}
+
+/**
+ * CATÁLOGO das LoRAs de luta, com a força e a palavra-gatilho que cada autor recomenda (páginas do Civitai, 31/12).
+ * O roteiro de cenas escolhe até 4 por cena de luta (campo "loras": ids daqui); sem escolha, vale o conjunto automático.
+ */
+export const FIGHT_LORA_CATALOG: Array<{ id: string; files: string[]; strength: number; trigger?: string; words?: string; use: string }> = [
+  { id: 'combat', files: ['H3_COMBAT_V3.safetensors', 'H3_Combat_V2.safetensors'], strength: 0.6, use: 'mão livre: socos, chutes, aparos e desvios assimétricos, dano que acumula (Combat V3, 0,5–0,65, sem gatilho)' },
+  { id: 'weapon', files: ['Bunny_weapon_combatV1.safetensors'], strength: 0.85, trigger: 'BUNNY', use: 'armas brancas e lâminas de energia: ataque → contato → desvio → recuperação, floreios, giros, troca de lugar (Weapon Combat, 0,7–0,9, gatilho BUNNY)' },
+  { id: 'gunfu', files: ['GunFu.safetensors'], strength: 0.9, trigger: 'BUNNY', use: 'armas de fogo de perto: controle do cano, desarmes, tiro à queima-roupa (GunFu, 0,9, gatilho BUNNY)' },
+  { id: 'flow', files: ['H3_Fight_Flow_V2.safetensors', 'H3_Fight_Flow_V1.safetensors'], strength: 0.45, words: 'interação', use: 'camada de interação: iniciativa → resposta → contato → troca de iniciativa, sem voltar à guarda parada (Fight Flow V2, no máximo 0,6)' },
+  { id: 'tension', files: ['H3_High_Tension_Combat.safetensors'], strength: 0.5, use: 'explosão e atrito: sequências curtas de ataque e defesa com reação forte a cada golpe (High-Tension)' },
+  { id: 'kinetic', files: ['KinetiX_act_kinetic_chain_h3_v1.safetensors'], strength: 1.3, words: 'grounded foot drive, rotational hip torque, fluid spinal whip, kinetic follow-through', use: 'força do corpo inteiro: pé → quadril → tronco → ombro → golpe; acaba com o "braço de macarrão" (KinetiX Kinetic Chain, slider +1,0–1,5; +2,0–3,0 no golpe final)' },
+  { id: 'vfx', files: ['CROWN_H3_VFX_Combat_Boost_V2_r64.safetensors'], strength: 0.55, trigger: 'sd25_vfx_combat', use: 'poderes e energia: raios, cortes de energia, ondas de choque (CROWN VFX, ~0,55, gatilho sd25_vfx_combat)' },
+  { id: 'sakuga', files: ['sakuga_staging_r16.safetensors'], strength: 0.65, use: 'só em ANIME: cortes, timing e encenação de anime de ação (Sakuga, gatilho sakuga_style)' },
+  { id: 'repair', files: ['Motion_Repair_V2.safetensors', 'Motion_Repair.safetensors'], strength: 0.4, use: 'giros rápidos e combos longos sem membros quebrados (Motion Repair, 0,3–0,5)' },
+];
+
+/** Conjunto escolhido pelo roteiro (ids do catálogo, até 4) → LoRAs, gatilhos e palavras de ativação. */
+export function chosenFightStack(ids: string[], kind: FightKind, o: { have: (file: string) => boolean; anime?: boolean; finisher?: boolean }): FightStack | undefined {
+  const loras: FightStack['loras'] = []; const words: string[] = []; const notes: string[] = []; const extra: string[] = [];
+  for (const id of [...new Set(ids.map((x) => String(x).toLowerCase().trim()))].slice(0, 4)) {
+    const it = FIGHT_LORA_CATALOG.find((c) => c.id === id);
+    if (!it || (id === 'sakuga' && !o.anime)) continue;
+    const file = it.files.find(o.have);
+    if (!file) { notes.push(`${id} ausente`); continue; }
+    const s = id === 'kinetic' && o.finisher ? 2.2 : it.strength;
+    loras.push({ file, strength: s });
+    if (it.trigger) words.push(it.trigger);
+    if (id === 'flow') words.push(kind === 'armas' || kind === 'poderes' ? 'Melee weapon interaction.' : kind === 'gun-fu' ? 'Gun-fu interaction.' : 'Unarmed combat interaction.');
+    if (it.words && id !== 'flow') extra.push(it.words);
+  }
+  if (!loras.length) return undefined;
+  const head = o.anime && loras.some((l) => /sakuga/i.test(l.file)) ? ['2d anime style', 'sakuga_style'] : [];
+  return { loras, prefix: [...head, ...words, ...extra].join(', '), notes };
 }

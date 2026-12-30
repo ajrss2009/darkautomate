@@ -25,7 +25,7 @@ import { clipDefectScore, judgeClipWith } from './vision';
 import { GURU_SLOTS, guruClipDefect, guruAccountError, guruProviderOutage, GURU_OUTAGE_TRIES, guruGenerate, guruLoginAt, guruHealth, guruSeconds, guruNote, guruPageModels, guruPlan, guruPrompt, guruVideoCandidates, guruWants, guruNeedsFlowFrame, GURU_AUDIO_VIDEO, GURU_IMAGE_DEFAULT, GURU_VIDEO_DEFAULT, GURU_MAX_PROMPT, GURU_MAX_REFS, GURU_MODELS, type GuruInputs, type GuruPageModel } from './guru';
 import { graphFamily, injectModelLora, projectPeriod } from '../shared/period-style';
 import { CINE_LORA_STRENGTH, defaultCineLora, photoRealStyle } from '../shared/h3-loras';
-import { fightKind, inferFightKind, fightLoraStack, fightDirection, bunnyFightPrompt, weaponEnglish, type FightShot } from '../shared/fight-loras';
+import { fightKind, inferFightKind, fightLoraStack, fightDirection, bunnyFightPrompt, weaponEnglish, chosenFightStack, type FightShot } from '../shared/fight-loras';
 import { smoothTargetFps } from '../shared/types';
 import { depthBlurClip, depthBlurSigma } from './depth-blur';
 import { spawn } from 'node:child_process';
@@ -2489,7 +2489,9 @@ const wan2gpExec = (o: ExecutorOptions): Executor => async (c) => {
       const hs = h3.settings as Record<string, unknown>;
       const anime = /anime|sakuga|cartoon|2d/i.test(`${c.project.videoStyle ?? ''} ${storyStyle(c.project, { video: true })}`);
       const weapon = /katana|sword|blade|spear|staff|axe|espada|l[aâ]mina|lan[cç]a|machado|bast[aã]o|naginata|dagger|adaga/i.test(`${(c.scene!.props ?? []).join(' ')} ${c.scene!.videoPrompt ?? ''}`);
-      const st = fightLoraStack(fk, { anime, weapon, finisher: !!c.scene!.finisher, have: (f) => !!wan2gpLoraFile(cfg.root!, f), variant: (c.project.scenes ?? []).filter((x) => { const k = kindOf(x); return k && k !== 'dialogo'; }).findIndex((x) => x.id === c.scene!.id) });
+      /* o roteiro escolheu as LoRAs da cena (até 4, do catálogo): valem essas; sem escolha, o conjunto automático */
+      const picked = fk !== 'dialogo' && c.scene!.loras?.length ? chosenFightStack(c.scene!.loras, fk, { have: (f) => !!wan2gpLoraFile(cfg.root!, f), anime, finisher: !!c.scene!.finisher }) : undefined;
+      const st = picked ?? fightLoraStack(fk, { anime, weapon, finisher: !!c.scene!.finisher, have: (f) => !!wan2gpLoraFile(cfg.root!, f), variant: (c.project.scenes ?? []).filter((x) => { const k = kindOf(x); return k && k !== 'dialogo'; }).findIndex((x) => x.id === c.scene!.id) });
       const al = Array.isArray(hs['activated_loras']) ? (hs['activated_loras'] as unknown[]).map(String) : [];
       const mul = String(hs['loras_multipliers'] ?? '').split(/\s+/).filter(Boolean);
       while (mul.length < al.length) mul.push('1');
@@ -2518,7 +2520,7 @@ const wan2gpExec = (o: ExecutorOptions): Executor => async (c) => {
           hs['num_inference_steps'] = 4;
         }
       } else hs['prompt'] = `${st.prefix ? st.prefix + ', ' : ''}${p}\n${fightDirection(fk, { finisher: !!c.scene!.finisher, anime, loras: st.loras.map((l) => l.file) })}`;
-      c.log(`luta (${fk}${c.scene!.finisher ? ', golpe final' : ''}${anime ? ', anime' : ''}${fk !== 'dialogo' ? `, formato BUNNY, ${(h3.settings as Record<string, unknown>)['num_inference_steps']} passos, ${(h3.settings as Record<string, unknown>)['resolution']}` : ''}): ${st.loras.map((l) => `${l.file.replace(/\.safetensors$/i, '')} ${l.strength}`).join(' + ') || 'nenhuma LoRA de luta instalada'}${st.notes.length ? ' · ' + st.notes.join('; ') : ''}`);
+      c.log(`luta (${fk}${picked ? ', LoRAs escolhidas no roteiro' : ''}${c.scene!.finisher ? ', golpe final' : ''}${anime ? ', anime' : ''}${fk !== 'dialogo' ? `, formato BUNNY, ${(h3.settings as Record<string, unknown>)['num_inference_steps']} passos, ${(h3.settings as Record<string, unknown>)['resolution']}` : ''}): ${st.loras.map((l) => `${l.file.replace(/\.safetensors$/i, '')} ${l.strength}`).join(' + ') || 'nenhuma LoRA de luta instalada'}${st.notes.length ? ' · ' + st.notes.join('; ') : ''}`);
     }
   }
   saveScenePrompt(c, String((h3.settings as Record<string, unknown>)['prompt'] ?? ''), `Wan2GP ${h3.modelType}`);
