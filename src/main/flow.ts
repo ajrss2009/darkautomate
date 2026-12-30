@@ -611,6 +611,8 @@ export async function flowGenerate(job: FlowJob): Promise<string> {
       }
       job.log('Flow: o resultado ficou quase igual à referência (a página marca como imagem gerada) — aceito');
     }
+    /* o RESULTADO (marcado pela página) é uma imagem já baixada: o modelo devolveu sem mudanças (ex.: edição "V2" igual ao original) — falha já, sem esperar o tempo todo */
+    if (gotBuf && job.media === 'image' && flowSeenBefore(gotBuf) && job.refs?.some((r) => sameImage(gotBuf, r.file))) throw new Error('o Flow devolveu a imagem sem mudanças (igual à referência e a um resultado anterior)');
     if (gotBuf && flowSeenBefore(gotBuf)) {
       job.log('Flow: esta imagem já foi baixada antes (item antigo da grade) — ignorada, aguardando a imagem gerada');
       before.add(src); got = undefined; continue;

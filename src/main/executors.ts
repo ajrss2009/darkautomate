@@ -3917,7 +3917,7 @@ async function storyboardKeyframe(c: ExecContext, o: ExecutorOptions, orig: stri
   let cur = local;
   /* Remix de microdrama: o Nano Banana edita o quadro do original (troca o elenco, cabelo e roupa); o 'por descrição' segue descrevendo */
   const mdSkill = `${c.project.skillId ?? ''} ${c.project.routeId ?? ''}`;
-  const ctrlMode = String(sp['frameControl'] ?? (/remix-microdrama-descricao/i.test(mdSkill) ? 'describe' : /remix-microdrama/i.test(mdSkill) ? 'nano-edit' : ''));
+  let ctrlMode = String(sp['frameControl'] ?? (/remix-microdrama-descricao/i.test(mdSkill) ? 'describe' : /remix-microdrama/i.test(mdSkill) ? 'nano-edit' : ''));
   let ctrlDone = false;
   let layoutDesc = '';
   if (ctrlMode && ctrlMode !== 'off' && realistic0 && frameImageModel(c) === 'qwen21' && c.settings.wan2gp?.root) {
@@ -3932,10 +3932,11 @@ async function storyboardKeyframe(c: ExecContext, o: ExecutorOptions, orig: stri
         files.push(x.f!); const k = files.length, g = (c.scene ? projectSceneOutfit(c.project, c.scene, x.p.name) : '') || lookGarments(look(x.p.name));
         /* só o ombro/costas/perfil na borda (plano por cima do ombro): a pessoa inteira NÃO volta no meio — ep2 s01/s06 */
         const edge = edgeFigure(boxes[i], map[i] ?? '');
-        if (ctrlMode === 'describe') { lines.push(`<image${k}> is ${x.p.name}${look(x.p.name) ? ` (${look(x.p.name).slice(0, 320)})` : ''}: ${x.p.name} has exactly the face, hair and ${g ? `clothes of <image${k}>: ${g}` : `clothes of <image${k}>`}; never another person's face or hair.`); continue; }
+        /* nano-edit não usa estas linhas (usa as dele); ficam na forma da descrição para o caso de a edição falhar e seguir pela descrição */
+        if (ctrlMode === 'describe' || ctrlMode === 'nano-edit') { lines.push(`<image${k}> is ${x.p.name}${look(x.p.name) ? ` (${look(x.p.name).slice(0, 320)})` : ''}: ${x.p.name} has exactly the face, hair and ${g ? `clothes of <image${k}>: ${g}` : `clothes of <image${k}>`}; never another person's face or hair.`); continue; }
         lines.push(`<image${k}> is ${x.p.name}${look(x.p.name) ? ` (${look(x.p.name).slice(0, 200)})` : ''}: in the picture ${x.p.name} is ${edge ? `ONLY the partial figure cut by the ${edge} edge of the frame (shoulder, back or profile, close to the camera)` : controlPlace(boxes[i])}, exactly where ${map[i]} is in the control image, with the same pose, gaze and gesture, with exactly the face, hair and ${g ? `clothes of <image${k}>: ${g}` : `clothes of <image${k}>`}.${edge ? ` ${x.p.name} appears ONLY there, never a second time anywhere else in the picture.` : ''}`);
       }
-      for (const { x, i } of objs) { files.push(x.f!); lines.push(ctrlMode === 'describe' ? `<image${files.length}> is the ${x.p.name}. ${objectStateNote(map[i] ?? '')}` : `<image${files.length}> is the ${x.p.name}, where ${map[i]} is in the control image. ${objectStateNote(map[i] ?? '')}`); }
+      for (const { x, i } of objs) { files.push(x.f!); lines.push(ctrlMode === 'describe' || ctrlMode === 'nano-edit' ? `<image${files.length}> is the ${x.p.name}. ${objectStateNote(map[i] ?? '')}` : `<image${files.length}> is the ${x.p.name}, where ${map[i]} is in the control image. ${objectStateNote(map[i] ?? '')}`); }
       if (locIdx >= 0 && files.length < 9) { files.push(refs.files[locIdx]!); lines.push(`<image${files.length}> is the place (${refs.pictures[locIdx]!.name}): its decor, colors and light.`); }
       const setting = c.scene ? sceneSettingText(c.project as never, c.scene) : undefined;
       /* NANO-EDIT (pedido do usuário, 29/12): o Nano Banana EDITA o próprio quadro do original — câmera, poses e luz ficam; cada pessoa
@@ -3947,9 +3948,13 @@ async function storyboardKeyframe(c: ExecContext, o: ExecutorOptions, orig: stri
         for (const { x, i } of objs) { k++; ed.push(`${map[i]} becomes the ${x.p.name} of image ${k}. ${objectStateNote(map[i] ?? '')}`); }
         const pe = `Edit image 1, a frame of a live-action film, recasting it with new actors: ${ed.join(' ')} Keep EXACTLY the camera angle, framing, composition, body poses, gestures, gaze directions, facial expressions, lighting and background of image 1. Remove every caption, subtitle, name card, watermark and written text. Each person appears only once; nobody is added or removed. Photorealistic film still, natural skin.`;
         fs.writeFileSync(path.join(dir, 'nano-edit-prompt.txt'), pe);
-        const got = await guruImageFrame(c, local, pe, path.join(dir, 'kf-nano-edit.png'), [local, ...files.slice(0, people.length + objs.length)], 'troca do elenco no quadro original');
+        /* o Nano às vezes devolve o quadro SEM a troca (ep1 s01, 30/12: o Flow fez a "V2" igual ao original) — falhou, segue PELA DESCRIÇÃO (não derruba o projeto) */
+        const got = await guruImageFrame(c, local, pe, path.join(dir, 'kf-nano-edit.png'), [local, ...files.slice(0, people.length + objs.length)], 'troca do elenco no quadro original')
+          .catch((er: Error) => { if (c.signal.aborted) throw er; c.log(`storyboard do original: a edição do Nano Banana falhou (${er.message.slice(0, 160)}) — segue pela DESCRIÇÃO do plano`); return undefined; });
+        if (!got) ctrlMode = 'describe';
         if (got) { cur = got; ctrlDone = true; layoutDesc = `Recast of the original frame: ${ed.join(' ')}`; c.log(`storyboard do original: quadro do original EDITADO pelo Nano Banana 2.1 (${people.map((p) => p.x.p.name).join(', ')} com o rosto, o cabelo e a roupa das folhas)`); }
-      } else {
+      }
+      if (!ctrlDone) {
       /* PELA DESCRIÇÃO: o harness do projeto (com visão) descreve o plano do original com os nomes novos — câmera, enquadramento,
          posições, gestos, olhares e luz — e o quadro nasce do texto + folhas, sem a imagem do original (que trazia os corpos de
          lá e duplicava gente). O ritmo continua o do original: mesmos cortes, tempos e planos. */
