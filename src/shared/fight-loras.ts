@@ -146,6 +146,9 @@ export function fightDirection(kind: FightKind, o: { finisher?: boolean; anime?:
   if (has(/combat_v|combat_base|h3_combat/i) && kind !== 'armas') parts.push('Every exchange says who attacks first, where the strike lands, how the opponent answers with an asymmetric parry, slip or duck, and why the next attack follows naturally; grounded pivot kick chains; hit reactions persist and accumulate (bent torso, lowered guard, slower feet). A line of dialogue is spoken only after the strike is fully completed.');
   if (has(/weapon_combat|bunny_weapon/i)) parts.push('Weapon logic in every beat: attack → contact → deflection → recovery → next strike; weapon flourishes connect directly into real attacks; large swings, rotations and spatial repositioning; each weapon keeps its full length and shape in the same hand.');
   if (has(/kinetic_chain/i)) parts.push('Every strike is a full-body kinetic chain: grounded foot drive → rotational hip torque → fluid spinal whip → shoulder and arm follow-through → terminal impact; no isolated arm swings, no floating torsos.');
+  if (has(/hit_stop/i)) parts.push('At each decisive contact a brief hit-stop micro-freeze: the strike bites with visible resistance, then the motion releases.');
+  if (has(/windup_tension/i)) parts.push('Heavy strikes are telegraphed: a slow coiled wind-up holds at the peak, then snaps into an explosive release.');
+  if (has(/surface_friction/i)) parts.push('Feet grip the ground: hard plants and sharp braking, no sliding or floating feet.');
   if (has(/high_tension/i)) parts.push('Explosive power and friction: both fighters\' positions are clear, the attack-and-defense sequence is tight and short, every hit gets a visible reaction, and the camera angle changes with the action.');
   if (has(/gunfu/i) || kind === 'gun-fu') parts.push('Close-range gun-fu: muzzle control, disarms and gun-hand traps, shots fired at point-blank angles that are deflected by the wrist; no wild spraying.');
   if (has(/crown|vfx/i) || kind === 'poderes') parts.push('Energy attacks with readable sources and targets: straight-edged light columns, energy crossing between two points, shockwaves that push dust and debris in hard angular lumps.');
@@ -222,6 +225,9 @@ export const FIGHT_LORA_CATALOG: Array<{ id: string; files: string[]; strength: 
   { id: 'flow', files: ['H3_Fight_Flow_V2.safetensors', 'H3_Fight_Flow_V1.safetensors'], strength: 0.45, words: 'interação', use: 'camada de interação: iniciativa → resposta → contato → troca de iniciativa, sem voltar à guarda parada (Fight Flow V2, no máximo 0,6)' },
   { id: 'tension', files: ['H3_High_Tension_Combat.safetensors'], strength: 0.5, use: 'explosão e atrito: sequências curtas de ataque e defesa com reação forte a cada golpe (High-Tension)' },
   { id: 'kinetic', files: ['KinetiX_act_kinetic_chain_h3_v1.safetensors'], strength: 1.3, words: 'grounded foot drive, rotational hip torque, fluid spinal whip, kinetic follow-through', use: 'força do corpo inteiro: pé → quadril → tronco → ombro → golpe; acaba com o "braço de macarrão" (KinetiX Kinetic Chain, slider +1,0–1,5; +2,0–3,0 no golpe final)' },
+  { id: 'hitstop', files: ['KinetiX_act_hit_stop_h3_v2.safetensors', 'KinetiX_act_hit_stop_h3_v1.safetensors'], strength: 1.2, words: 'brief hit-stop micro-freeze at the instant of contact, the weapon bites with palpable resistance before the motion releases', use: 'peso do impacto: micro-congelamento de 0,05–0,1 s no contato, a lâmina ou o punho "morde" (KinetiX Hit-Stop, +0,8–1,5 cinema; +2,0–3,0 no golpe final)' },
+  { id: 'windup', files: ['KinetiX_act_windup_tension_h3_v1.2.safetensors', 'KinetiX_act_windup_tension_h3_v1.safetensors'], strength: 1.2, words: 'deliberate wind-up holding coiled tension at the peak of the backswing, then an explosive high-velocity release', use: 'golpe pesado anunciado: carga lenta e enrolada → soltura explosiva, contra o balanço de ritmo igual (KinetiX Windup Tension V1.2, +0,8–1,5)' },
+  { id: 'friction', files: ['KinetiX_dyn_surface_friction_h3_v1.safetensors'], strength: 1.5, words: 'boots bite the ground, hard braking with zero foot sliding', use: 'pés no chão: pisadas que agarram, freadas secas, sem pés deslizando (KinetiX Surface Friction, + agarra / − desliza; use negativo só para gelo)' },
   { id: 'vfx', files: ['CROWN_H3_VFX_Combat_Boost_V2_r64.safetensors'], strength: 0.55, trigger: 'sd25_vfx_combat', use: 'poderes e energia: raios, cortes de energia, ondas de choque (CROWN VFX, ~0,55, gatilho sd25_vfx_combat)' },
   { id: 'sakuga', files: ['sakuga_staging_r16.safetensors'], strength: 0.65, use: 'só em ANIME: cortes, timing e encenação de anime de ação (Sakuga, gatilho sakuga_style)' },
   { id: 'repair', files: ['Motion_Repair_V2.safetensors', 'Motion_Repair.safetensors'], strength: 0.4, use: 'giros rápidos e combos longos sem membros quebrados (Motion Repair, 0,3–0,5)' },
@@ -235,7 +241,7 @@ export function chosenFightStack(ids: string[], kind: FightKind, o: { have: (fil
     if (!it || (id === 'sakuga' && !o.anime)) continue;
     const file = it.files.find(o.have);
     if (!file) { notes.push(`${id} ausente`); continue; }
-    const s = id === 'kinetic' && o.finisher ? 2.2 : it.strength;
+    const s = o.finisher && id === 'kinetic' ? 2.2 : o.finisher && id === 'hitstop' ? 2.5 : o.finisher && id === 'windup' ? 2.0 : it.strength;
     loras.push({ file, strength: s });
     if (it.trigger) words.push(it.trigger);
     if (id === 'flow') words.push(kind === 'armas' || kind === 'poderes' ? 'Melee weapon interaction.' : kind === 'gun-fu' ? 'Gun-fu interaction.' : 'Unarmed combat interaction.');
