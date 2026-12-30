@@ -29,6 +29,38 @@ export function fightKind(v: unknown): FightKind | undefined {
   return undefined;
 }
 
+/**
+ * Tipo de luta da cena quando o roteirista não marcou "fight" (luta Kaito vs Rin, 31/12: o Helium não pôs o campo e
+ * nenhum clipe recebeu as LoRAs de combate): deduz pela descrição do plano — armas de fogo, poderes, armas brancas,
+ * golpes de mão — e, sem nada disso, é cena de diálogo.
+ */
+export function inferFightKind(sc: { fight?: string; finisher?: boolean; title?: string; visualIntent?: string; videoPrompt?: string; shots?: unknown }): FightKind {
+  const own = fightKind(sc.fight);
+  if (own) return own;
+  /* o título da cena manda quando diz o que ela é (encontro, flashback, desfecho; mão livre, aço, poderes) */
+  const ti = String(sc.title ?? '').toLowerCase();
+  if (/flashback|hook|gancho|encounter|encontro|challenge|desafio|aftermath|desfecho|cliffhanger|epilogue|ep[ií]logo|standoff/.test(ti)) return 'dialogo';
+  if (/hand-to-hand|unarmed|fists?\b|m[aã]o livre|m[aã]os nuas/.test(ti)) return 'mao-livre';
+  if (/lightning|energy|power|ki\b|magic|rel[aâ]mpago|energia|poder/.test(ti)) return 'poderes';
+  if (/\bguns?\b|gun-fu|bullets?|tiros?/.test(ti)) return 'gun-fu';
+  if (/steel|katana|sword|blade|a[cç]o|espada|l[aâ]mina/.test(ti)) return 'armas';
+  const t = `${sc.title ?? ''} ${sc.visualIntent ?? ''} ${sc.videoPrompt ?? ''} ${JSON.stringify(sc.shots ?? '')}`.toLowerCase();
+  const n = (re: RegExp) => (t.match(re) ?? []).length;
+  const gun = n(/\b(gun|guns|pistol|pistols|rifle|bullet|bullets|muzzle|firearm|shoots?|tiro|pistola)\b/g);
+  const pow = n(/\b(lightning|energy|beam|blast|aura|ki|magic|power|powers|thunder|electric|fireball|shockwave|raio|rel[aâ]mpago|energia|poder)\b/g);
+  const arm = n(/\b(katana|sword|blade|slash|slashes|parry|parries|clash|spear|staff|axe|gauntlets?|espada|l[aâ]mina|corte)\b/g);
+  const fist = n(/\b(punch|punches|kick|kicks|jab|uppercut|elbow|knee|palm strike|roundhouse|sweep|grapple|throws?|dodge|dodges|soco|chute)\b/g);
+  const talk = /\b(flashback|memory|lembran[cç]a)\b/.test(t) && gun + pow + arm + fist < 3;
+  if (talk) return 'dialogo';
+  if (sc.finisher && pow > 0) return 'poderes';
+  const best = Math.max(gun, pow, arm, fist);
+  if (best < 2) return 'dialogo';
+  if (gun === best) return 'gun-fu';
+  if (pow === best) return 'poderes';
+  if (arm === best) return 'armas';
+  return 'mao-livre';
+}
+
 /** Primeiro arquivo existente da lista de candidatos (ordem de preferência). */
 function pick(have: (f: string) => boolean, ...files: string[]): string | undefined { return files.find(have); }
 

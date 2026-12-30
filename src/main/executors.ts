@@ -25,7 +25,7 @@ import { clipDefectScore, judgeClipWith } from './vision';
 import { GURU_SLOTS, guruClipDefect, guruAccountError, guruProviderOutage, GURU_OUTAGE_TRIES, guruGenerate, guruLoginAt, guruHealth, guruSeconds, guruNote, guruPageModels, guruPlan, guruPrompt, guruVideoCandidates, guruWants, guruNeedsFlowFrame, GURU_AUDIO_VIDEO, GURU_IMAGE_DEFAULT, GURU_VIDEO_DEFAULT, GURU_MAX_PROMPT, GURU_MAX_REFS, GURU_MODELS, type GuruInputs, type GuruPageModel } from './guru';
 import { graphFamily, injectModelLora, projectPeriod } from '../shared/period-style';
 import { CINE_LORA_STRENGTH, defaultCineLora, photoRealStyle } from '../shared/h3-loras';
-import { fightKind, fightLoraStack, fightDirection } from '../shared/fight-loras';
+import { fightKind, inferFightKind, fightLoraStack, fightDirection } from '../shared/fight-loras';
 import { smoothTargetFps } from '../shared/types';
 import { depthBlurClip, depthBlurSigma } from './depth-blur';
 import { spawn } from 'node:child_process';
@@ -2482,11 +2482,13 @@ const wan2gpExec = (o: ExecutorOptions): Executor => async (c) => {
   const h3 = isUltraFrame(tpl.model_type) ? applyH3Choice(tpl.model_type, settings, { model: tpl.model_type }) : h3Pick && (h3Pick.model || h3Pick.lora) ? applyH3Choice(tpl.model_type, settings, h3Pick) : (tpl as { keepModel?: boolean }).keepModel ? { modelType: tpl.model_type, settings } as ReturnType<typeof applyH3Choice> : applyHyperflowDefault(tpl.model_type, settings);
   if (h3.note) c.log(h3.note);
   /* LUTAS ÉPICAS: o tipo de luta da cena escolhe o conjunto de LoRAs (combate, interação, armas, VFX, sakuga) + gatilhos e direção no prompt */
-  { const fk = c.step.kind === 'video' && c.scene ? fightKind(c.scene.fight) : undefined;
+  { const isFight = /lutas/.test(String(c.project.skillId ?? c.project.routeId ?? '')) || (c.project.scenes ?? []).some((x) => x.fight || x.finisher);
+    const kindOf = (x: Scene) => (isFight ? inferFightKind(x) : fightKind(x.fight));
+    const fk = c.step.kind === 'video' && c.scene ? kindOf(c.scene) : undefined;
     if (fk && cfg?.root) {
       const hs = h3.settings as Record<string, unknown>;
       const anime = /anime|sakuga|cartoon|2d/i.test(`${c.project.videoStyle ?? ''} ${storyStyle(c.project, { video: true })}`);
-      const st = fightLoraStack(fk, { anime, finisher: !!c.scene!.finisher, have: (f) => !!wan2gpLoraFile(cfg.root!, f), variant: (c.project.scenes ?? []).filter((x) => { const k = fightKind(x.fight); return k && k !== 'dialogo'; }).findIndex((x) => x.id === c.scene!.id) });
+      const st = fightLoraStack(fk, { anime, finisher: !!c.scene!.finisher, have: (f) => !!wan2gpLoraFile(cfg.root!, f), variant: (c.project.scenes ?? []).filter((x) => { const k = kindOf(x); return k && k !== 'dialogo'; }).findIndex((x) => x.id === c.scene!.id) });
       const al = Array.isArray(hs['activated_loras']) ? (hs['activated_loras'] as unknown[]).map(String) : [];
       const mul = String(hs['loras_multipliers'] ?? '').split(/\s+/).filter(Boolean);
       while (mul.length < al.length) mul.push('1');
