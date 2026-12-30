@@ -26,6 +26,7 @@ import { GURU_SLOTS, guruClipDefect, guruAccountError, guruProviderOutage, GURU_
 import { graphFamily, injectModelLora, projectPeriod } from '../shared/period-style';
 import { CINE_LORA_STRENGTH, defaultCineLora, photoRealStyle } from '../shared/h3-loras';
 import { fightKind, fightLoraStack, fightDirection } from '../shared/fight-loras';
+import { smoothTargetFps } from '../shared/types';
 import { depthBlurClip, depthBlurSigma } from './depth-blur';
 import { spawn } from 'node:child_process';
 import { decodeMono, hexColor, isAppVisualizer, visualizerBox, writeVisualizer } from './visualizer';
@@ -5807,15 +5808,28 @@ const builtinExec = (o: ExecutorOptions): Executor => async (c) => {
     /* pós-processamento do Wan2GP (opcional): upscale (FlashVSR/SeedVR2/Lanczos) e fluidez (RIFE, dobra o fps) */
     const post = { spatial: c.project.wan2gpPost?.spatial ?? (typeof params.wan2gpUpscale === 'string' ? params.wan2gpUpscale : ''), temporal: c.project.wan2gpPost?.temporal ?? (typeof params.wan2gpSmooth === 'string' ? params.wan2gpSmooth : '') };
     if (post.spatial || post.temporal) {
-      if (!c.settings.wan2gp?.root) c.log('⚠ pós-processamento do Wan2GP ignorado: configure a pasta do Wan2GP em Configurações');
+      if (!c.settings.wan2gp?.root && smoothTargetFps(post.temporal) && !post.spatial) {
+        /* sem Wan2GP: interpolação por compensação de movimento do ffmpeg (mais lenta, sem IA) */
+        const target = smoothTargetFps(post.temporal)!; const tmp = path.join(c.outDir, 'final.post.mp4');
+        try {
+          c.log(`fluidez: interpolando o vídeo final para ${target} fps no ffmpeg (minterpolate) — pode demorar`);
+          await ff.run(c.settings.ffmpeg, ['-y', '-i', final, '-vf', `minterpolate=fps=${target}:mi_mode=mci:mc_mode=aobmc:me_mode=bidir:vsbmc=1`, '-c:v', 'libx264', '-crf', '16', '-preset', 'medium', '-pix_fmt', 'yuv420p', '-c:a', 'copy', '-movflags', '+faststart', tmp], c.signal);
+          try { fs.renameSync(tmp, final); } catch { fs.copyFileSync(tmp, final); fs.rmSync(tmp, { force: true }); }
+          c.log(`fluidez: vídeo final a ${target} fps`);
+        } catch (er) { if (c.signal.aborted) throw er; c.log(`⚠ interpolação ignorada: ${(er as Error).message.slice(0, 200)}`); }
+      } else if (!c.settings.wan2gp?.root) c.log('⚠ pós-processamento do Wan2GP ignorado: configure a pasta do Wan2GP em Configurações');
       else {
         try {
           c.log(`Wan2GP: pós-processando o vídeo final (${[post.spatial && `upscale ${post.spatial}`, post.temporal && `fluidez ${post.temporal}`].filter(Boolean).join(' + ')}) — pode demorar`);
           const client = Wan2gpClient.get(c.settings.wan2gp, path.join(o.toolsDir ?? path.resolve(__dirname, '../../tools'), 'wan2gp_bridge.py'));
-          const pp = await client.postprocess(final, post, c.signal, c.log);
+          /* fps alvo (48/60/62): RIFE ×2 no Wan2GP (30 → 60) e, fora dos 60, reamostragem com mistura de quadros (framerate) no ffmpeg */
+          const target = smoothTargetFps(post.temporal);
+          const pp = await client.postprocess(final, target ? { ...post, temporal: 'rife*2' } : post, c.signal, c.log);
           /* o áudio masterizado vem do final.mp4 (o pós-processamento cuida só da imagem) */
           const tmp = path.join(c.outDir, 'final.post.mp4');
-          await ff.run(c.settings.ffmpeg, ['-y', '-i', pp, '-i', final, '-map', '0:v:0', '-map', '1:a:0?', '-c', 'copy', '-movflags', '+faststart', tmp], c.signal);
+          if (target && target !== 60) await ff.run(c.settings.ffmpeg, ['-y', '-i', pp, '-i', final, '-map', '0:v:0', '-map', '1:a:0?', '-vf', `framerate=fps=${target}`, '-c:v', 'libx264', '-crf', '16', '-preset', 'medium', '-pix_fmt', 'yuv420p', '-c:a', 'copy', '-movflags', '+faststart', tmp], c.signal);
+          else await ff.run(c.settings.ffmpeg, ['-y', '-i', pp, '-i', final, '-map', '0:v:0', '-map', '1:a:0?', '-c', 'copy', '-movflags', '+faststart', tmp], c.signal);
+          if (target) c.log(`fluidez: vídeo final a ${target} fps`);
           try { fs.renameSync(tmp, final); } catch { fs.copyFileSync(tmp, final); fs.rmSync(tmp, { force: true }); }
           c.log(`Wan2GP: vídeo final pós-processado (${path.basename(pp)})`);
         } catch (e) { if (c.signal.aborted) throw e; c.log(`⚠ pós-processamento do Wan2GP ignorado: ${(e as Error).message.slice(0, 200)}`); }

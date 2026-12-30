@@ -390,6 +390,8 @@ export function createProject(s: Settings, input: NewProjectInput): Project {
     musicOff: input.musicOff ? true : undefined,
     nameCards: typeof input.nameCards === 'boolean' ? (input.nameCards || undefined) : (skill?.nameCards || undefined),
     dramaSfx: typeof input.dramaSfx === 'boolean' ? (input.dramaSfx || undefined) : (skill?.dramaSfx || undefined),
+    /* acabamento padrão da skill (ex.: lutas épicas a 48 fps) */
+    wan2gpPost: (skill as { wan2gpPost?: Project['wan2gpPost'] } | undefined)?.wan2gpPost ? { ...(skill as unknown as { wan2gpPost: NonNullable<Project['wan2gpPost']> }).wan2gpPost } : undefined,
     /* SEMPRE rosto em close + corpo 3/4 para personagens (pedido do usuário, 29/12); só desliga se o projeto ou a skill disser false */
     faceSheets: typeof input.faceSheets === 'boolean' ? (input.faceSheets || undefined) : (skill?.faceSheets === false ? undefined : true),
     thumbnailTemplate: input.thumbnailTemplate ?? (input.channelId ? (s.channels ?? []).find((c) => c.id === input.channelId?.trim())?.thumbnailTemplate : undefined) ?? skill?.thumbnailTemplate,

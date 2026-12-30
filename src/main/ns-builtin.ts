@@ -1992,7 +1992,7 @@ LUTAS ÉPICAS — contrato:
           appearance: 'custom', presentation: 'generated', mixSources: ['ai'], scriptEnding: 'conclusion', multiVoice: true,
           nameCards: true, dramaSfx: true, faceSheets: true,
           name: 'Lutas épicas — anime, heróis e ação · MiniMax H3 UltraFrame + LoRAs de combate (Wan2GP)',
-          description: 'Personagens se encontram, trocam frases de desafio e lutam em enquadramentos de anime ou de cinema, com virada e golpe final. Escolha de 1 a 4 tipos de luta (mão livre, armas, gun-fu, poderes): cada cena usa o conjunto de LoRAs do tipo dela (Combat BASE, Fight Flow, Weapon Combat, Motion Repair, CROWN VFX e Sakuga no estilo anime), alternando entre as cenas. Folhas de rosto no Z-Image e clipes no MiniMax H3 UltraFrame (Wan2GP, local).',
+          description: 'Personagens se encontram, trocam frases de desafio e lutam em enquadramentos de anime ou de cinema, com virada e golpe final. Escolha de 1 a 4 tipos de luta (mão livre, armas, gun-fu, poderes): cada cena usa o conjunto de LoRAs do tipo dela (Combat BASE, Fight Flow, Weapon Combat, GUNFU, Motion Repair, CROWN VFX e Sakuga no estilo anime), alternando entre as cenas. Folhas de rosto no Z-Image e clipes no MiniMax H3 UltraFrame (Wan2GP, local).',
           global: `Você cria um CURTA DE LUTA original com nível de anime de ação ou de filme de artes marciais, a partir da ideia do projeto (estilo, época, lugar e idioma vêm do pedido; nunca imponha etnia).` + rules + fight,
           steps: {
             script: 'Grave script.md com: TITULO, LOGLINE, TIPOS DE LUTA escolhidos, ELENCO (nome · papel · aparência em inglês com cores · arma/poder · como fala) e a sequência cena a cena: ação curta entre parênteses e falas `NOME: fala` em pt-BR. Some a duração do projeto.' + fight,
@@ -2006,9 +2006,11 @@ LUTAS ÉPICAS — contrato:
             thumbnail: 'Quadro do choque dos dois lutadores (golpe ou armas cruzadas), cores fortes, 2 a 4 palavras grandes.',
           },
           reviewCriteria: 'Encontro, desafio, luta, virada e golpe final; tipos de luta alternando; coreografia legível com contato e consequência; enquadramentos variados de anime/cinema; elenco e armas iguais em todas as cenas; sem duplicados; falas inteiras.',
-          outputStyle: '⚔ Lutas épicas · anime, heróis e ação\n🗣 encontro → frases de desafio → luta → virada → golpe final\n🥋 1 a 4 tipos: mão livre · armas · gun-fu · poderes (alternando)\n🎛 LoRAs por cena: Combat BASE · Fight Flow · Weapon Combat · Motion Repair · CROWN VFX · Sakuga\n🎬 MiniMax H3 UltraFrame local (Wan2GP)',
+          outputStyle: '⚔ Lutas épicas · anime, heróis e ação\n🗣 encontro → frases de desafio → luta → virada → golpe final\n🥋 1 a 4 tipos: mão livre · armas · gun-fu · poderes (alternando)\n🎛 LoRAs por cena: Combat BASE · Fight Flow · Weapon Combat · GUNFU · Motion Repair · CROWN VFX · Sakuga\n🎬 MiniMax H3 UltraFrame local (Wan2GP)',
         };
         NS_SKILLS.push(lut as unknown as Skill);
+        /* lutas pedem fluidez: o vídeo final sai a 48 fps (RIFE ×2 no Wan2GP + reamostragem); troque em Acabamento → Fluidez (60 ou 62 fps) */
+        (lut as Record<string, unknown>)['wan2gpPost'] = { temporal: 'fps48' };
         const r4 = JSON.parse(JSON.stringify(route));
         r4.id = 'drama-lutas-epicas';
         r4.name = 'Lutas épicas — Z-Image + MiniMax H3 UltraFrame com LoRAs de combate por cena (Wan2GP, local)';

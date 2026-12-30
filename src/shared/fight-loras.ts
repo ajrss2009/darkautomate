@@ -7,6 +7,7 @@
  *  - Weapon Combat V1 (BUNNY): gatilho "BUNNY", 0,7–0,9.
  *  - Motion Continuity Repair V2: 0,5–0,7 junto de uma LoRA de combate (0,9 sozinha); gatilho opcional bunny_crisp_motion.
  *  - CROWN VFX & High-Speed Combat V2 (r64, só blocos de vídeo): gatilho sd25_vfx_combat, ~0,55 empilhada.
+ *  - GUNFU (BUNNY, 0,9): tiroteio à distância = GUNFU 0,9 + Motion Repair 0,5; gun-fu corpo a corpo (estilo John Wick) = GUNFU 0,9 + Combat 0,5 + Motion Repair 0,3.
  *  - Sakuga Style (anime 2D): gatilho sakuga_style no começo ("2d anime style, sakuga_style, …"), ~6,6 s por clipe.
  * Função pura: recebe quais arquivos existem e devolve o que usar.
  */
@@ -54,11 +55,21 @@ export function fightLoraStack(kind: FightKind, o: { anime?: boolean; finisher?:
       add(flow, 0.5, 'Melee weapon interaction.', 'Fight Flow ausente');
       add(repair, 0.5, undefined, 'Motion Repair ausente');
       break;
-    case 'gun-fu':
-      add(flow, 0.55, 'Gun-fu interaction.', 'Fight Flow ausente');
-      add(combat, 0.5, combatWord, 'Combat BASE ausente');
-      add(repair, 0.5, undefined, 'Motion Repair ausente');
+    case 'gun-fu': {
+      const gf = pick(o.have, 'GunFu.safetensors');
+      if (gf) {
+        /* GUNFU (treinada sozinha, sem a BASE): o autor manda GUNFU 0,9 + Combat 0,5 + Motion Repair 0,3 no corpo a corpo */
+        add(gf, 0.9, 'BUNNY');
+        add(combat, 0.5, combatWord);
+        add(repair, 0.3);
+      } else {
+        notes.push('GUNFU (GunFu.safetensors) ausente');
+        add(flow, 0.55, 'Gun-fu interaction.', 'Fight Flow ausente');
+        add(combat, 0.5, combatWord, 'Combat BASE ausente');
+        add(repair, 0.5, undefined, 'Motion Repair ausente');
+      }
       break;
+    }
     case 'poderes':
       add(pick(o.have, 'CROWN_H3_VFX_Combat_Boost_V2_r64.safetensors'), 0.55, 'sd25_vfx_combat', 'CROWN VFX ausente');
       add(combat, 0.5, combatWord, 'Combat BASE ausente');

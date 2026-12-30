@@ -77,7 +77,9 @@ export const WAN2GP_UPSCALE: Array<[string, string]> = [['', 'sem upscale'], ['l
 /** Versões do diretor (Deepy) do Showrunner do Wan2GP: a 9B Q4 cabe inteira numa GPU de 12 GB; a 27B fica em parte na RAM (bem mais lenta). */
 export const SHOWRUNNER_DIRECTORS: Array<[string, string]> = [['', 'a configurada no Wan2GP'], ['qwen38_9b', 'Qwen3.8 9B (rápido, cabe em 12 GB)'], ['qwen38_27b', 'Qwen3.8 27B (melhor, lento em 12 GB)'],
   ['qwen35_9b', 'Qwen3.5 9B'], ['qwen35_4b', 'Qwen3.5 4B (mais leve)']];
-export const WAN2GP_SMOOTH: Array<[string, string]> = [['', 'fps original'], ['rife*2', 'RIFE ×2 (dobra o fps, movimento mais fluido)']];
+export const WAN2GP_SMOOTH: Array<[string, string]> = [['', 'fps original'], ['rife*2', 'RIFE ×2 (dobra o fps, movimento mais fluido)'], ['fps48', '48 fps (RIFE ×2 + reamostragem)'], ['fps60', '60 fps (RIFE ×2)'], ['fps62', '62 fps (RIFE ×2 + reamostragem)']];
+/** Fluidez com fps alvo (fps48/fps60/fps62): o número de quadros por segundo pedido; undefined nas outras. Função pura. */
+export function smoothTargetFps(v: string | undefined): number | undefined { const m = /^fps(\d{2,3})$/.exec(v ?? ''); return m ? Number(m[1]) : undefined; }
 export interface ApiBinding { type: 'api'; provider: string; model: string; voice?: string }
 /**
  * Ferramentas internas. Novas:
