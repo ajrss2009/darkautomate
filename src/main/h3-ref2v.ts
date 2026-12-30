@@ -438,7 +438,7 @@ export function normalizeShots(raw: unknown): H3Shot[] | undefined {
       t: Number.isFinite(t) && t >= 0 ? Math.round(t * 1000) / 1000 : undefined,
       framing: str(o.framing ?? o.type ?? o.shot, 80),
       camera: str(o.camera ?? o.move, 160),
-      action: str(o.action ?? o.visual, 600),
+      action: str(o.action ?? o.visual, 1000),
       speaker: str(o.speaker, 60),
       line: str(o.line ?? o.dialogue ?? o.fala, 300),
       voice: str(o.voice, 200),

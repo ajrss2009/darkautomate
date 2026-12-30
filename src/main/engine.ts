@@ -1096,7 +1096,10 @@ export async function runRoute(opts: RunOptions): Promise<{ ok: boolean; error?:
     /* novo ângulo pedido (angleRefresh): a etapa roda mesmo com quadro escolhido — ela redesenha os quadros prontos */
     /* a etapa que faz o 1º E o último quadro do remix não pula pela escolha do 1º: sem o último a cena ia ao vídeo só com o 1º (ep2 s11/s14/s17/s20, 29/12) */
     const needsLast = !!scene && bindings.some((b) => b.type === 'builtin' && (b as { tool?: string }).tool === 'remix-storyboard-frames') && !fs.existsSync(path.join(projectDir, 'storyboard', `${scene.id}-fim.png`));
-    if (step.kind === 'image' && scene && (scene.firstFrame || scene.continuityFrom) && !needsLast && !(step.params as Record<string, unknown> | undefined)?.['angleRefresh']) {
+    /* REFAZER pedido (execução sem cache) na etapa dos quadros do remix: o 1º quadro marcado como "escolhido" é o próprio
+       resultado dela — pular fazia o conserto das cenas 22/26/27 do ep2 (30/12) não refazer nada e montar com o quadro velho */
+    const redoOwn = !!scene && !!opts.noCache && bindings.some((b) => b.type === 'builtin' && (b as { tool?: string }).tool === 'remix-storyboard-frames') && /(^|[\\/])storyboard[\\/][^\\/]+-inicio\.png$/.test(String(scene.firstFrame ?? ''));
+    if (step.kind === 'image' && scene && (scene.firstFrame || scene.continuityFrom) && !needsLast && !redoOwn && !(step.params as Record<string, unknown> | undefined)?.['angleRefresh']) {
       const f = sceneFrameFile(project, scene, projectDir, 'first');
       if (f && fs.existsSync(f)) {
         const why = scene.firstFrame ? 'quadro inicial escolhido no storyboard' : `continuidade da cena ${scene.continuityFrom}`;

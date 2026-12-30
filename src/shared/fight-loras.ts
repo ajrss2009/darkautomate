@@ -64,7 +64,7 @@ export function inferFightKind(sc: { fight?: string; finisher?: boolean; title?:
 /** Primeiro arquivo existente da lista de candidatos (ordem de preferência). */
 function pick(have: (f: string) => boolean, ...files: string[]): string | undefined { return files.find(have); }
 
-export function fightLoraStack(kind: FightKind, o: { anime?: boolean; finisher?: boolean; have: (file: string) => boolean; /** índice da cena: ímpar troca o Fight Flow pela High-Tension */ variant?: number }): FightStack {
+export function fightLoraStack(kind: FightKind, o: { anime?: boolean; finisher?: boolean; have: (file: string) => boolean; /** a cena tem arma branca (katana, espada, lança…) */ weapon?: boolean; /** índice da cena: ímpar troca o Fight Flow pela High-Tension */ variant?: number }): FightStack {
   const loras: FightStack['loras'] = []; const words: string[] = []; const notes: string[] = [];
   const add = (file: string | undefined, strength: number, trigger?: string, miss?: string) => {
     if (file) { loras.push({ file, strength }); if (trigger) words.push(trigger); } else if (miss) notes.push(miss);
@@ -87,9 +87,11 @@ export function fightLoraStack(kind: FightKind, o: { anime?: boolean; finisher?:
       add(repair, 0.5, undefined, 'Motion Repair ausente');
       break;
     case 'armas':
-      add(pick(o.have, 'Bunny_weapon_combatV1.safetensors'), 0.75, 'BUNNY', 'Weapon Combat (Bunny_weapon_combatV1) ausente');
-      if (tension) add(tension, 0.4); else add(flow, 0.5, 'Melee weapon interaction.', 'Fight Flow ausente');
-      add(repair, 0.5, undefined, 'Motion Repair ausente');
+      /* a Weapon Combat MANDA na cena de armas (usuário, 31/12: "usar mais nas cenas de luta"); menos camadas por cima —
+         com 4 LoRAs no UltraFrame destilado as lâminas entortavam */
+      add(pick(o.have, 'Bunny_weapon_combatV1.safetensors'), 0.85, 'BUNNY', 'Weapon Combat (Bunny_weapon_combatV1) ausente');
+      if (tension) add(tension, 0.3); else add(flow, 0.35, 'Melee weapon interaction.', 'Fight Flow ausente');
+      add(repair, 0.4, undefined, 'Motion Repair ausente');
       break;
     case 'gun-fu': {
       const gf = pick(o.have, 'GunFu.safetensors');
@@ -108,26 +110,100 @@ export function fightLoraStack(kind: FightKind, o: { anime?: boolean; finisher?:
     }
     case 'poderes':
       add(pick(o.have, 'CROWN_H3_VFX_Combat_Boost_V2_r64.safetensors'), 0.55, 'sd25_vfx_combat', 'CROWN VFX ausente');
-      add(combat, 0.5, combatWord, 'Combat BASE ausente');
-      add(flow, 0.4, 'Unarmed combat interaction.');
+      if (o.weapon && pick(o.have, 'Bunny_weapon_combatV1.safetensors')) {
+        /* poder COM arma (corte de energia da katana): a Weapon Combat segura a lâmina; sem Fight Flow "Unarmed" */
+        add(pick(o.have, 'Bunny_weapon_combatV1.safetensors'), 0.6, 'BUNNY');
+        add(repair, 0.3);
+      } else {
+        add(combat, 0.5, combatWord, 'Combat BASE ausente');
+        add(flow, 0.4, 'Unarmed combat interaction.');
+      }
       break;
   }
-  if (o.anime) add(pick(o.have, 'sakuga_staging_r16.safetensors'), kind === 'dialogo' ? 0.6 : 0.8, undefined, 'Sakuga Style (sakuga_staging_r16) ausente');
+  if (o.anime) add(pick(o.have, 'sakuga_staging_r16.safetensors'), kind === 'dialogo' ? 0.6 : 0.65, undefined, 'Sakuga Style (sakuga_staging_r16) ausente');
   const head = o.anime && loras.some((l) => /sakuga/i.test(l.file)) ? ['2d anime style', 'sakuga_style'] : [];
   return { loras, prefix: [...head, ...words].join(', '), notes };
 }
 
 /** Instruções de direção que o app acrescenta ao prompt da cena de luta (o que os autores pedem que o prompt diga). */
-export function fightDirection(kind: FightKind, o: { finisher?: boolean; anime?: boolean }): string {
+/**
+ * Direção da cena na ESCRITA DE CADA LoRA ativa, como o autor de cada uma pede (páginas do Civitai, lidas em 31/12):
+ *  - Combat V3 (só mão livre, sem gatilho): quem ataca primeiro, onde o golpe pega, como o outro apara/desvia/abaixa de
+ *    forma assimétrica e por que o próximo golpe nasce dali; dano acumula; a fala vem DEPOIS do golpe completo.
+ *  - Weapon Combat (BUNNY): ataque → contato → desvio → recuperação → próximo golpe; floreio que vira ataque; giros e troca de lugar.
+ *  - Fight Flow V2: iniciativa → resposta → contato → consequência → troca de iniciativa; o fim de um golpe é o começo do outro.
+ *  - High-Tension: posição dos dois, sequência curta de ataque e defesa, reação a cada golpe e ângulo de câmera.
+ *  - Sakuga: enquadramento e altura da câmera no começo, contato lâmina contra lâmina, borrão em dois quadros com cabeça e
+ *    ombros nítidos, só um corpo em movimento por vez.
+ */
+export function fightDirection(kind: FightKind, o: { finisher?: boolean; anime?: boolean; loras?: string[] }): string {
   if (kind === 'dialogo') return 'Physical acting: breathing, weight shifts and tense stillness between the lines; no punches thrown in this shot.';
-  const parts = [
-    'Fight choreography as one continuous exchange: initiation → response → contact → consequence → initiative shift → next action; every follow-through becomes the next wind-up, no reset to a neutral pose, no random waving or spinning in place.',
-    'Hits land with weight: recoil, stagger, lost balance and accumulated damage.',
-  ];
-  if (kind === 'armas') parts.push('Blades meet edge against edge, the edge of one running down the length of the other; each character keeps the same weapon in the same hand; no duplicate weapons.');
-  if (kind === 'gun-fu') parts.push('Close-range gun-fu: muzzle control, disarms and gun-hand traps; no wild spraying.');
-  if (kind === 'poderes') parts.push('Energy attacks with readable sources and targets: straight-edged light columns, plasma trails, shockwaves that push dust and debris.');
-  if (o.anime) parts.push('Hard-edged smears on the moving limb while head and shoulders stay sharp; impact frames on contact; only one body in motion at a time.');
+  const has = (re: RegExp) => (o.loras ?? []).some((l) => re.test(l));
+  const parts: string[] = [];
+  if (has(/fight_flow/i)) parts.push('The fighters fight the same fight: initiation → response → contact → consequence → initiative shift → next action; the position, balance, distance and posture left by each move are the starting state of the next one, never a reset to a neutral pose.');
+  if (has(/combat_v|combat_base|h3_combat/i) && kind !== 'armas') parts.push('Every exchange says who attacks first, where the strike lands, how the opponent answers with an asymmetric parry, slip or duck, and why the next attack follows naturally; grounded pivot kick chains; hit reactions persist and accumulate (bent torso, lowered guard, slower feet). A line of dialogue is spoken only after the strike is fully completed.');
+  if (has(/weapon_combat|bunny_weapon/i)) parts.push('Weapon logic in every beat: attack → contact → deflection → recovery → next strike; weapon flourishes connect directly into real attacks; large swings, rotations and spatial repositioning; each weapon keeps its full length and shape in the same hand.');
+  if (has(/high_tension/i)) parts.push('Explosive power and friction: both fighters\' positions are clear, the attack-and-defense sequence is tight and short, every hit gets a visible reaction, and the camera angle changes with the action.');
+  if (has(/gunfu/i) || kind === 'gun-fu') parts.push('Close-range gun-fu: muzzle control, disarms and gun-hand traps, shots fired at point-blank angles that are deflected by the wrist; no wild spraying.');
+  if (has(/crown|vfx/i) || kind === 'poderes') parts.push('Energy attacks with readable sources and targets: straight-edged light columns, energy crossing between two points, shockwaves that push dust and debris in hard angular lumps.');
+  if (o.anime || has(/sakuga/i)) parts.push('Sakuga staging: each shot opens with its shot scale and camera height; blades meet edge against edge, the edge of one running down the length of the other; fast limbs are smeared across two frames while the head and shoulders stay sharp; impact frames on contact; only one body is in motion at a time, the other holds, then answers.');
+  if (!parts.length) parts.push('Fight choreography as one continuous exchange with clear attack, defense, counter and reaction.');
   if (o.finisher) parts.push('The decisive final strike gets a brief slow-motion emphasis at the moment of impact, then normal speed resumes.');
   return parts.join(' ');
+}
+
+/** Plano de uma cena de luta, como o roteiro de cenas grava. */
+export interface FightShot { t?: number; framing?: string; camera?: string; action?: string; speaker?: string; line?: string; cut?: string; anchor?: string }
+
+/**
+ * Prompt de luta no formato do autor da Weapon Combat (BUNNY) — o mesmo das amostras dele:
+ * subject_definitions (quem é quem, a arma de cada um com comprimento e mão fixos, o lugar e as 3 âncoras do espaço),
+ * summary (o clipe como 3 combinações coreografadas), retention_analysis (o que não pode mudar), detailed_description
+ * com [Shot N | MM:SS-MM:SS] e o gancho do corte ("CUT ON ..."), overall_soundscape e non_diegetic_music.
+ * Luta Kaito vs Rin (31/12): o prompt antigo (um bloco + direção genérica) dava clipes parados e lâminas distorcidas.
+ */
+export function bunnyFightPrompt(o: {
+  kind: FightKind; seconds: number; style: string; trigger: string;
+  cast: { pic: number; name: string; look?: string; weapon?: string }[];
+  setting?: string; shots: FightShot[]; soundscape?: string; music?: string; lang?: string; finisher?: boolean;
+}): string {
+  const clock = (s: number) => { const m = Math.floor(s / 60); const r = s - m * 60; return `${String(m).padStart(2, '0')}:${(Math.round(r * 100) / 100).toFixed(2).padStart(5, '0')}`; };
+  const flat = (s?: string) => String(s ?? '').replace(/\s+/g, ' ').trim();
+  const end = (s: string) => (/[.!?]$/.test(s) ? s : `${s}.`);
+  const weapons = o.cast.filter((c) => c.weapon);
+  const what = o.kind === 'armas' ? 'weapon duel' : o.kind === 'gun-fu' ? 'close-quarters gun-fu fight' : o.kind === 'poderes' ? 'weapon-and-energy battle' : 'martial arts fight';
+  const subj = o.cast.map((c, i) => `Subject ${i + 1} is <Picture ${c.pic}>, ${c.name}${c.look ? `: ${flat(c.look)}` : ''}${c.weapon ? `, fighting with ${flat(c.weapon)}` : ''}.`).join(' ');
+  const anchors = (() => { const a = o.shots.map((s) => flat(s.anchor)).filter(Boolean); return a.length >= 2 ? a : []; })();
+  const shots = o.shots.length ? o.shots : [{ action: 'The two fighters exchange a fast combination.' }];
+  const n = shots.length;
+  const times = shots.map((s, i) => (typeof s.t === 'number' && s.t >= 0 && s.t < o.seconds ? s.t : (o.seconds / n) * i));
+  const desc = shots.map((s, i) => {
+    const a = times[i]!; const b = i + 1 < n ? times[i + 1]! : o.seconds;
+    const cam = [flat(s.framing), flat(s.camera)].filter(Boolean).join(', ');
+    const line = s.line && s.speaker ? ` ${s.speaker.toUpperCase()} shouts mid-motion <d>[${o.lang ?? 'English'}] ${flat(s.line)}</d> without stopping the movement.` : '';
+    const cut = i + 1 < n ? ` ${flat(s.cut) ? `CUT ON ${flat(s.cut).replace(/^cut on\s*/i, '').toUpperCase()}` : 'CUT ON THE IMPACT'}.` : o.finisher ? ' The final strike fills the frame with light, sparks and smoke for the transition.' : '';
+    return `[Shot ${i + 1} | ${clock(a)}-${clock(b)}] ${cam ? end(cam.charAt(0).toUpperCase() + cam.slice(1)) + ' ' : ''}${end(flat(s.action))}${line}${cut}`;
+  }).join('\n\n');
+  return [
+    `subject_definitions:\n${o.trigger ? o.trigger + '. ' : ''}${o.style ? end(flat(o.style)) + ' ' : ''}${subj}${weapons.length ? `\n\nEach weapon stays clearly visible with stable length, shape, and alignment, held in the same hand through every cut, parry, spin, crossing pass, and recovery; no weapon bends, melts, doubles or changes size.` : ''}${o.setting ? `\n\nThe setting is ${flat(o.setting).replace(/^the setting is\s*/i, '').replace(/\.$/, '')}.${anchors.length ? ` The fight moves across clear anchors: ${anchors.join(', ')}.` : ''}` : ''}`,
+    `summary:\n${o.trigger ? o.trigger + '. ' : ''}A stylish ${Math.round(o.seconds)}-second cinematic ${what} built as ${n} clear choreographed combination${n > 1 ? 's' : ''}, each one a fast chain of attack, defense, counter and repositioning; the initiative changes hands between combinations. Bodies keep moving through every beat: footwork, spins, crossing passes, ducks and immediate re-entry, never a reset to a neutral pose. The camera moves with the action and cuts on impact and motion.`,
+    `retention_analysis:\n${o.cast.map((c, i) => `Subject ${i + 1} remains ${c.name}${c.weapon ? ` with ${flat(c.weapon)}` : ''}`).join('; ')}. Faces, outfits and weapons stay identical in every shot; there is exactly one of each fighter.`,
+    `detailed_description:\n${desc}`,
+    `overall_soundscape:\n${end(flat(o.soundscape) || 'Fast footwork, cloth snaps, heavy air-cuts, crisp impacts and clashes, breathing under effort')}`,
+    `non_diegetic_music:\n${flat(o.music) || 'N/A'}`,
+  ].join('\n\n');
+}
+
+/** Nome da arma em inglês para o prompt ("Manoplas de RIN" → "RIN's metal gauntlets"); a bíblia grava os objetos em português. */
+export function weaponEnglish(name: string): string {
+  const m = /^(.+?)\s+(?:de|do|da|dos|das)\s+([\p{Lu}][\p{Lu}\p{N} _-]+)$/u.exec(name.trim());
+  const thing = (m ? m[1]! : name).toLowerCase();
+  const dict: Array<[RegExp, string]> = [
+    [/manoplas?|luvas? de metal/, 'metal gauntlets on both hands'], [/katana/, 'katana'], [/espadas?/, 'sword'], [/lan[cç]as?/, 'spear'],
+    [/machad/, 'axe'], [/adagas?|punhal/, 'dagger'], [/bast[aã]o|cajado/, 'staff'], [/pistolas?/, 'pistol'], [/rev[oó]lver/, 'revolver'],
+    [/arco/, 'bow'], [/escudo/, 'shield'], [/foice/, 'scythe'], [/martelo/, 'hammer'], [/nunchaku/, 'nunchaku'], [/chicote/, 'whip'],
+  ];
+  const en = dict.find(([re]) => re.test(thing))?.[1];
+  if (!en) return name;
+  return m ? `${m[2]}'s ${en}` : en;
 }

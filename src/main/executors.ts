@@ -25,7 +25,7 @@ import { clipDefectScore, judgeClipWith } from './vision';
 import { GURU_SLOTS, guruClipDefect, guruAccountError, guruProviderOutage, GURU_OUTAGE_TRIES, guruGenerate, guruLoginAt, guruHealth, guruSeconds, guruNote, guruPageModels, guruPlan, guruPrompt, guruVideoCandidates, guruWants, guruNeedsFlowFrame, GURU_AUDIO_VIDEO, GURU_IMAGE_DEFAULT, GURU_VIDEO_DEFAULT, GURU_MAX_PROMPT, GURU_MAX_REFS, GURU_MODELS, type GuruInputs, type GuruPageModel } from './guru';
 import { graphFamily, injectModelLora, projectPeriod } from '../shared/period-style';
 import { CINE_LORA_STRENGTH, defaultCineLora, photoRealStyle } from '../shared/h3-loras';
-import { fightKind, inferFightKind, fightLoraStack, fightDirection } from '../shared/fight-loras';
+import { fightKind, inferFightKind, fightLoraStack, fightDirection, bunnyFightPrompt, weaponEnglish, type FightShot } from '../shared/fight-loras';
 import { smoothTargetFps } from '../shared/types';
 import { depthBlurClip, depthBlurSigma } from './depth-blur';
 import { spawn } from 'node:child_process';
@@ -2488,15 +2488,37 @@ const wan2gpExec = (o: ExecutorOptions): Executor => async (c) => {
     if (fk && cfg?.root) {
       const hs = h3.settings as Record<string, unknown>;
       const anime = /anime|sakuga|cartoon|2d/i.test(`${c.project.videoStyle ?? ''} ${storyStyle(c.project, { video: true })}`);
-      const st = fightLoraStack(fk, { anime, finisher: !!c.scene!.finisher, have: (f) => !!wan2gpLoraFile(cfg.root!, f), variant: (c.project.scenes ?? []).filter((x) => { const k = kindOf(x); return k && k !== 'dialogo'; }).findIndex((x) => x.id === c.scene!.id) });
+      const weapon = /katana|sword|blade|spear|staff|axe|espada|l[aâ]mina|lan[cç]a|machado|bast[aã]o|naginata|dagger|adaga/i.test(`${(c.scene!.props ?? []).join(' ')} ${c.scene!.videoPrompt ?? ''}`);
+      const st = fightLoraStack(fk, { anime, weapon, finisher: !!c.scene!.finisher, have: (f) => !!wan2gpLoraFile(cfg.root!, f), variant: (c.project.scenes ?? []).filter((x) => { const k = kindOf(x); return k && k !== 'dialogo'; }).findIndex((x) => x.id === c.scene!.id) });
       const al = Array.isArray(hs['activated_loras']) ? (hs['activated_loras'] as unknown[]).map(String) : [];
       const mul = String(hs['loras_multipliers'] ?? '').split(/\s+/).filter(Boolean);
       while (mul.length < al.length) mul.push('1');
       for (const l of st.loras) { al.push(l.file); mul.push(String(l.strength)); }
       if (al.length) { hs['activated_loras'] = al; hs['loras_multipliers'] = mul.join(' '); }
       const p = String(hs['prompt'] ?? '');
-      hs['prompt'] = `${st.prefix ? st.prefix + ', ' : ''}${p}\n${fightDirection(fk, { finisher: !!c.scene!.finisher, anime })}`;
-      c.log(`luta (${fk}${c.scene!.finisher ? ', golpe final' : ''}${anime ? ', anime' : ''}): ${st.loras.map((l) => `${l.file.replace(/\.safetensors$/i, '')} ${l.strength}`).join(' + ') || 'nenhuma LoRA de luta instalada'}${st.notes.length ? ' · ' + st.notes.join('; ') : ''}`);
+      if (fk !== 'dialogo' && /integrated_multimodal_description:/.test(p)) {
+        /* CENA DE LUTA no formato do autor da Weapon Combat (BUNNY): subject_definitions / summary / retention_analysis /
+           detailed_description com [Shot N | tempo] e "CUT ON …" — o bloco antigo + direção genérica dava clipes parados (31/12) */
+        const pre = p.slice(0, p.indexOf('integrated_multimodal_description:')).trim();
+        const style = (/\[Shot 1\]\s*(.*?)\s*<Picture/s.exec(p)?.[1] ?? '').trim();
+        const pics = [...p.matchAll(/<Picture (\d+)> is ([^(;,]+?) \(/g)].map((m) => ({ pic: Number(m[1]), name: m[2]!.trim() }));
+        const lookOf = (n: string) => (c.project.characters ?? []).find((x) => x.name.trim().toUpperCase() === n.toUpperCase())?.look;
+        const props = c.scene!.props ?? [];
+        const cast = pics.filter((x) => lookOf(x.name) !== undefined || (c.project.characters ?? []).some((y) => y.name.trim().toUpperCase() === x.name.toUpperCase()))
+          .map((x) => { const pr = props.find((q) => new RegExp(`\\b${x.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i').test(q)); const lk = pr ? lookOf(pr) : undefined; /* a arma em inglês: o objeto da bíblia vem em português ("Manoplas de RIN") */ return { ...x, look: lookOf(x.name), weapon: pr ? weaponEnglish(pr) : undefined, weaponLook: lk }; });
+        const secs = Number(c.scene!.durationSec ?? 10);
+        const body = bunnyFightPrompt({ kind: fk, seconds: secs, style, trigger: st.prefix, cast, setting: c.scene!.setting, shots: (c.scene!.shots ?? []) as FightShot[], soundscape: c.scene!.soundscape, music: c.scene!.music, lang: c.project.language && /^en/i.test(c.project.language) ? 'English' : (c.project.language ?? 'English'), finisher: !!c.scene!.finisher });
+        hs['prompt'] = `${pre ? pre + '\n' : ''}${body}\n\n${fightDirection(fk, { finisher: !!c.scene!.finisher, anime, loras: st.loras.map((l) => l.file) })}`;
+        /* SAKUGA: quadros em 17k+5 (158 = 6,58 s, o do treino; 243 = 10,1 s) — fora disso a LoRA deriva */
+        if (st.loras.some((l) => /sakuga/i.test(l.file))) { const fr = 17 * Math.max(1, Math.round((secs * 24 - 5) / 17)) + 5; hs['video_length'] = fr; }
+        /* MAIS PASSOS na luta (usuário, 31/12: "a imagem distorce"): o UltraFrame aceita 3 passos na fase baixa, e 1080p */
+        if (isUltraFrame(h3.modelType)) {
+          hs['num_inference_steps'] = 3;
+          const r = /^(\d+)x(\d+)$/.exec(String(hs['resolution'] ?? ''));
+          if (r && Math.max(Number(r[1]), Number(r[2])) < 1900) hs['resolution'] = Number(r[2]) > Number(r[1]) ? '1088x1920' : '1920x1088';
+        }
+      } else hs['prompt'] = `${st.prefix ? st.prefix + ', ' : ''}${p}\n${fightDirection(fk, { finisher: !!c.scene!.finisher, anime, loras: st.loras.map((l) => l.file) })}`;
+      c.log(`luta (${fk}${c.scene!.finisher ? ', golpe final' : ''}${anime ? ', anime' : ''}${fk !== 'dialogo' ? `, formato BUNNY, ${(h3.settings as Record<string, unknown>)['num_inference_steps']} passos, ${(h3.settings as Record<string, unknown>)['resolution']}` : ''}): ${st.loras.map((l) => `${l.file.replace(/\.safetensors$/i, '')} ${l.strength}`).join(' + ') || 'nenhuma LoRA de luta instalada'}${st.notes.length ? ' · ' + st.notes.join('; ') : ''}`);
     }
   }
   saveScenePrompt(c, String((h3.settings as Record<string, unknown>)['prompt'] ?? ''), `Wan2GP ${h3.modelType}`);
