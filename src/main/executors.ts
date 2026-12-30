@@ -3338,7 +3338,12 @@ async function guruImageFrame(c: ExecContext, frame: string, prompt: string, des
       c.log(`Google Flow (${fa.id}) ${what}: quadro com ${refs.length} referência(s)…`);
       const port = await ensureFlowBrowser(c.settings, fa.id, c.log, { headless: !c.settings.automations?.showGuruBrowser });
       const raw = dest.replace(/\.png$/i, '') + '-flow.png';
-      const files = refs.filter((x) => fs.existsSync(x)).slice(0, 10);
+      /* PNG de 4–5 MB (retrato/rosto) travava em 99% no envio do Flow (ep1 s04/s05): vai como JPEG de até 1536 px */
+      const files: string[] = [];
+      for (const [i, x] of refs.filter((y) => fs.existsSync(y)).slice(0, 10).entries()) {
+        const j = dest.replace(/\.png$/i, '') + `-ref${i + 1}.jpg`;
+        try { await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-i', x, '-vf', "scale='min(1536,iw)':'min(1536,ih)':force_original_aspect_ratio=decrease", '-q:v', '3', '-frames:v', '1', j], c.signal); files.push(j); } catch { files.push(x); }
+      }
       const got = await flowGenerate({ port, flowUrl: c.settings.automations?.flowUrl?.trim() || DEFAULT_FLOW_URL, prompt: prompt.replace(/<image(\d+)>/g, 'image $1'), media: 'image', dest: raw, timeoutSec: 900,
         refs: files.map((file, i) => ({ name: `image ${i + 1}`, file })), aspect: c.project.aspect ?? '9:16', signal: c.signal, log: c.log, debugDir: path.join(path.dirname(dest), 'flow-debug') });
       const dq = await ff.run(c.settings.ffprobe, ['-v', 'error', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', frame], c.signal).then((r) => r.stdout.trim().split(',').map(Number)).catch(() => [] as number[]);
