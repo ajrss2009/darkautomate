@@ -31,6 +31,8 @@ import { applySkillMix } from './skill-mix';
 import { normalizeShots } from './h3-ref2v';
 
 export interface ExecContext {
+  /** execução sem cache ("refazer"): os executores não reaproveitam o que guardaram */
+  noCache?: boolean;
   /** thumbnail: nova tentativa porque o gerador não escreveu o texto (o pedido reforça o texto) */
   thumbTextRetry?: number;
   project: Project;
@@ -1211,7 +1213,7 @@ export async function runRoute(opts: RunOptions): Promise<{ ok: boolean; error?:
           try {
             const res = await exec({
               project: sceneProject(project, scene), projectDir, step, binding, scene, sceneDir, outDir,
-              settings: execSettings(), signal: ac.signal,
+              settings: execSettings(), signal: ac.signal, noCache: !!opts.noCache,
               log: (line) => emit({ t: 'log', stepId: step.id, sceneId, line }),
             });
             release?.(); /* aprovação e gravação do cache não seguram a fila do modelo local */
