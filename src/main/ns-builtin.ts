@@ -1979,14 +1979,23 @@ export function refTrimPoint(cuts: number[], want: number, total: number): numbe
         const fight = `
 
 LUTAS ÉPICAS — contrato:
-1. ESTRUTURA (40 a 90 s): ENCONTRO (2 a 3 clipes: os lutadores se veem, o lugar, a tensão) → DESAFIO (1 a 3 clipes de fala: frases curtas de provocação, 4 a 10 palavras, uma por plano, cara a cara) → LUTA (5 a 12 clipes) → VIRADA (quem perdia reage com algo novo) → GOLPE FINAL (1 clipe com "finisher": true) → DESFECHO (1 clipe curto: quem ficou de pé, uma última frase ou o silêncio).
+1. ESTRUTURA (60 a 90 s): GANCHO → FLASHBACK do laço → ENCONTRO (2 a 3 clipes: os lutadores se veem, o lugar, a tensão) → DESAFIO (1 a 3 clipes de fala: frases curtas de provocação, 4 a 10 palavras, uma por plano, cara a cara) → LUTA (5 a 12 clipes) → VIRADA (quem perdia reage com algo novo) → GOLPE FINAL (1 clipe com "finisher": true) → DESFECHO (1 clipe curto: quem ficou de pé, uma última frase ou o silêncio).
 2. TIPOS DE LUTA: use SÓ os tipos que o pedido escolher (1 a 4): "mao-livre" (socos, chutes, agarrões, projeções), "armas" (espadas, lanças, bastões, machados), "gun-fu" (armas de fogo em curta distância), "poderes" (energia, magia, rajadas). Sem escolha no pedido, escolha 1 ou 2 que combinem com a história. ALTERNE os tipos entre as cenas de luta quando houver mais de um (ex.: começa na mão, saca a arma, termina com o poder). Cenas sem golpe (encontro, desafio, desfecho) usam "dialogo".
 3. COREOGRAFIA EXPLÍCITA em cada plano de luta: QUEM ataca, COM O QUÊ, ONDE acerta, COMO o outro bloqueia/esquiva/recebe e POR QUE o próximo golpe nasce daí (ataque → resposta → contato → consequência → troca de iniciativa). Nunca "eles lutam". Dano acumula: guarda baixa, respiração pesada, roupa rasgada, poeira.
 4. AÇÃO ANTES DA FALA: num plano com golpe e fala, o golpe termina primeiro e a fala vem depois (senão o movimento fica lento).
 5. ENQUADRAMENTOS de anime/cinema, alternando: plano geral baixo com os dois pequenos no cenário; close extremo nos olhos antes do ataque; contra-plongée no golpe; câmera acompanhando o corpo; plano parado e longo depois do impacto; split de rostos no desafio. Escreva o tamanho do plano e a altura da câmera NO COMEÇO de cada ação ("low angle close shot: …").
 6. Cada personagem tem visual MUITO distinto (cores de roupa e cabelo opostas) e sempre a MESMA arma na MESMA mão; nada de cópias do lutador ou da arma.
 7. Som: em cada cena "soundscape" com impactos, passos, vento, metal; "music" descreve a trilha (tambores, guitarra, orquestra) ou "N/A" nas falas.
-8. Personagens ORIGINAIS (nada de personagens de marcas, animes ou filmes existentes, mesmo com outro nome).`;
+8. Personagens ORIGINAIS (nada de personagens de marcas, animes ou filmes existentes, mesmo com outro nome).
+STORYTELLING — a luta precisa CONTAR UMA HISTÓRIA (não é só troca de golpes):
+A. GANCHO em 3 s: uma imagem que faz uma pergunta (uma espada quebrada cravada num túmulo, uma carta manchada, um olho que se abre).
+B. LAÇO E FERIDA: cada lutador tem um DESEJO e uma FERIDA ligados ao outro (irmãos de treino, mestre em comum, promessa quebrada, traição aparente). As frases de desafio revelam isso — nunca só insultos.
+C. FLASHBACK (1 a 2 cenas curtas, "dialogo"): o passado dos dois — o treino juntos, a promessa, a noite em que tudo quebrou — com luz e cor diferentes (tons quentes desbotados, bordas claras, câmera lenta suave); mostra só a parte que engana, sem revelar a verdade toda. O mentor/terceiro personagem do passado entra no elenco.
+D. A LUTA CONTA A HISTÓRIA: cada troca muda a relação. No começo um ataca com raiva e o outro só defende (não quer ferir); quem percebe isso muda de atitude. Um ECO: durante a luta, um golpe repete exatamente um movimento do treino do flashback (insert de 1 s do passado no meio do golpe).
+E. VIRADA COM PROVA: a verdade aparece em IMAGEM (flashback da verdade, um objeto, uma cicatriz), não só numa fala.
+F. CLÍMAX COM ESCOLHA: no golpe final alguém escolhe (desvia no último instante, aceita o golpe, protege o outro) — o resultado mostra quem eles são.
+G. DESFECHO COM CONSEQUÊNCIA E GANCHO: o que mudou entre os dois + uma ameaça nova (o verdadeiro inimigo aparece ao longe, um símbolo, uma silhueta).
+Duração de 60 a 90 s; falas curtas mas com subtexto.`;
         const lut = {
           id: 'drama-lutas-epicas', routeId: 'drama-lutas-epicas', aspect: '16:9', durationSec: 60, language: 'pt-BR',
           appearance: 'custom', presentation: 'generated', mixSources: ['ai'], scriptEnding: 'conclusion', multiVoice: true,
