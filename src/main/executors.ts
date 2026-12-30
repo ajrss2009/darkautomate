@@ -3825,7 +3825,18 @@ async function storyboardKeyframe(c: ExecContext, o: ExecutorOptions, orig: stri
   /* um retrato por NOME: folha + retrato da HELENA ocupavam 2 das 3 vagas, a troca punha a Helena em DUAS pessoas e a Vanessa
      ficava de fora (Knockout ep2 s26, 28/12) */
   const seen0 = new Set<string>();
-  const cast0 = refs.pictures.map((p, i) => ({ p, f: refs.files[i] })).filter((x) => x.p.role === 'character' && x.f && fs.existsSync(x.f) && !seen0.has(x.p.name.trim().toUpperCase()) && !!seen0.add(x.p.name.trim().toUpperCase())).slice(0, 3);
+  /* QUEM ESTÁ NESTE PLANO (reference/quem-em-quadro.json): o elenco da cena inteira entrava na troca e a pessoa do 2º plano (MARINA,
+     que fala) virava a amante do 1º plano (ep1 microdrama s02, 29/12). 1º quadro = 1º plano; último quadro = último plano da cena */
+  const onShot = (() => { try {
+    const rows = JSON.parse(fs.readFileSync(path.join(c.projectDir, 'reference', 'quem-em-quadro.json'), 'utf8')) as Array<{ scene?: string; shot?: number; expect?: string[] }>;
+    const mine = rows.filter((r) => r.scene === c.scene?.id && Array.isArray(r.expect)).sort((x, y) => (x.shot ?? 0) - (y.shot ?? 0));
+    const r = sub ? mine[mine.length - 1] : mine[0];
+    return r?.expect?.length ? new Set(r.expect.map((n) => n.trim().toUpperCase())) : undefined;
+  } catch { return undefined; } })();
+  const pics0 = refs.pictures.map((p, i) => ({ p, f: refs.files[i] })).filter((x) => x.p.role === 'character' && x.f && fs.existsSync(x.f));
+  const inShot = onShot ? pics0.filter((x) => onShot.has(x.p.name.trim().toUpperCase())) : pics0;
+  if (onShot && inShot.length && inShot.length < new Set(pics0.map((x) => x.p.name.trim().toUpperCase())).size) c.log(`storyboard do original: neste plano só ${[...onShot].join(', ')} (quem está em quadro no original)`);
+  const cast0 = (inShot.length ? inShot : pics0).filter((x) => !seen0.has(x.p.name.trim().toUpperCase()) && !!seen0.add(x.p.name.trim().toUpperCase())).slice(0, 3);
   /* CRIATURA do elenco fora desta cena: o original mostra a fera ao fundo (jaula) e ela ficava como no original — o
      lobisomem seguia na s003 da moeda. Só criaturas: um humano extra seria trocado por qualquer figurante */
   const upper = (n: string) => n.trim().toUpperCase();
