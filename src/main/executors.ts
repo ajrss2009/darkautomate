@@ -3406,12 +3406,23 @@ async function guruImageFrame(c: ExecContext, frame: string, prompt: string, des
     const port = await ensureFlowBrowser(c.settings, acc.id, c.log, { headless: !c.settings.automations?.showGuruBrowser });
     const relogin = isHeadlessBrowser(acc.id) ? () => withVisibleBrowser(c.settings, acc.id, 'about:blank', c.log, (p) => guruLoginAt(p, c.log, c.signal)) : undefined;
     const raw = dest.replace(/\.png$/i, '') + '-guru.png';
+    fs.writeFileSync(dest.replace(/\.png$/i, '') + '-pedido.txt', prompt);
+    /* MODERAÇÃO do Guru ("The text you entered contains sensitive information", 500063): o harness do projeto reescreve o pedido
+       em termos neutros (sem raiva, grito, briga, corpo, idade, gravidez, maquiagem marcante) mantendo enquadramento, elenco e as marcas
+       <imageN>, e tenta de novo — o último quadro da s22 do ep2 (30/12) ficava velho porque a etapa só falhava */
+    let moderated = 0;
     /* erro da conta/rede (página demorou: "tempo esgotado em Runtime.evaluate", vez da conta, rede) não é do quadro:
        repete no mesmo modelo — o pedido já pago é recuperado pelo registro ao lado do destino (ep2 s25/s27–s30) */
     for (let k = 1; ; k++) {
       try { await guruGenerate({ port, prompt: prompt.replace(/<image(\d+)>/g, 'image $1'), images: refs.filter((x) => fs.existsSync(x)).slice(0, 14), aspect: c.project.aspect ?? '9:16', media: 'image', dest: raw, log: c.log, signal: c.signal, relogin }); break; }
       catch (e) {
         const msg = (e as Error).message;
+        if (!c.signal?.aborted && moderated < 2 && /modera|500063|sensitive information/i.test(msg)) {
+          moderated++;
+          const ans = await askProjectHarnessJson(c, `An image-generation service rejected this prompt as "sensitive". Rewrite it so it passes moderation while describing the SAME picture: same camera, framing, people, positions, clothes, objects, place and light. Remove or soften anything that could be flagged: anger, shouting, scolding, fighting, violence, insults, body or age descriptions ("slim", "slender", "pregnant", "late 20s", "mini dress" → "dress"), makeup emphasis, real brand or person names. Keep every <imageN> or "image N" reference exactly. Answer ONLY JSON: {"prompt": "..."}.\n\nPROMPT:\n${prompt}`, [], c.projectDir).catch(() => '');
+          let np = ''; try { np = String(JSON.parse(ans.slice(ans.indexOf('{'), ans.lastIndexOf('}') + 1)).prompt ?? ''); } catch { /* sem reescrita */ }
+          if (np.length > 80) { prompt = np; fs.writeFileSync(dest.replace(/\.png$/i, '') + `-pedido-neutro${moderated}.txt`, prompt); c.log(`Guru Studio: pedido barrado pela moderação — reescrito em termos neutros (${prompt.length} caracteres), tentando de novo`); continue; }
+        }
         if (k >= 5 || c.signal?.aborted || !guruAccountError(msg)) throw e;
         c.log(`Guru Studio: ${msg.slice(0, 120)} — erro da conta/rede, nova tentativa ${k + 1}/5 em 45 s no mesmo modelo`);
         await new Promise((r) => setTimeout(r, 45_000));
