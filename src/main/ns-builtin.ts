@@ -2009,8 +2009,7 @@ LUTAS ÉPICAS — contrato:
           outputStyle: '⚔ Lutas épicas · anime, heróis e ação\n🗣 encontro → frases de desafio → luta → virada → golpe final\n🥋 1 a 4 tipos: mão livre · armas · gun-fu · poderes (alternando)\n🎛 LoRAs por cena: Combat BASE · Fight Flow · Weapon Combat · GUNFU · Motion Repair · CROWN VFX · Sakuga\n🎬 MiniMax H3 UltraFrame local (Wan2GP)',
         };
         NS_SKILLS.push(lut as unknown as Skill);
-        /* lutas pedem fluidez: o vídeo final sai a 48 fps (RIFE ×2 no Wan2GP + reamostragem); troque em Acabamento → Fluidez (60 ou 62 fps) */
-        (lut as Record<string, unknown>)['wan2gpPost'] = { temporal: 'fps48' };
+        /* interpolação OPCIONAL (pedido do usuário): Acabamento → Fluidez 48/60/62 fps; a skill não liga sozinha */
         const r4 = JSON.parse(JSON.stringify(route));
         r4.id = 'drama-lutas-epicas';
         r4.name = 'Lutas épicas — Z-Image + MiniMax H3 UltraFrame com LoRAs de combate por cena (Wan2GP, local)';
