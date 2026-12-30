@@ -2516,11 +2516,14 @@ const wan2gpExec = (o: ExecutorOptions): Executor => async (c) => {
         /* MAIS PASSOS só nas cenas de luta (usuário, 31/12: "a imagem distorce"): 4 passos na fase baixa do UltraFrame; as outras cenas ficam nos 2 do padrão */
         if (isUltraFrame(h3.modelType)) {
           /* só mais passos, na resolução padrão (720p): 1080p deixava cada clipe 2–3× mais lento sem ser o que corrige a distorção (usuário, 31/12) */
-          /* o máximo que o UltraFrame aceita: 3 passos baixos + 1 alto ("3+1 Cinema"); 4 é recusado pelo Wan2GP e a cena falha */
-          hs['num_inference_steps'] = 3;
+          /* CENA DE AÇÃO: MiniMax H3 Ref2VA PODADO PDD 8 passos (usuário, 30/12: o UltraFrame com 2–3 passos distorce o movimento rápido;
+             os vídeos de exemplo das LoRAs usam 8+ passos). Diálogo e cenas paradas continuam no UltraFrame. */
+          h3.modelType = 'minimax_h3_ref2va_pruned_pdd';
+          for (const k of ['num_inference_steps2', 'guidance2_scale', 'switch_threshold', 'flow_shift']) delete hs[k];
+          Object.assign(hs, { num_inference_steps: 8, guidance_phases: 1, sample_solver: 'euler' });
         }
       } else hs['prompt'] = `${st.prefix ? st.prefix + ', ' : ''}${p}\n${fightDirection(fk, { finisher: !!c.scene!.finisher, anime, loras: st.loras.map((l) => l.file) })}`;
-      c.log(`luta (${fk}${picked ? ', LoRAs escolhidas no roteiro' : ''}${c.scene!.finisher ? ', golpe final' : ''}${anime ? ', anime' : ''}${fk !== 'dialogo' ? `, formato BUNNY, ${(h3.settings as Record<string, unknown>)['num_inference_steps']} passos, ${(h3.settings as Record<string, unknown>)['resolution']}` : ''}): ${st.loras.map((l) => `${l.file.replace(/\.safetensors$/i, '')} ${l.strength}`).join(' + ') || 'nenhuma LoRA de luta instalada'}${st.notes.length ? ' · ' + st.notes.join('; ') : ''}`);
+      c.log(`luta (${fk}${picked ? ', LoRAs escolhidas no roteiro' : ''}${c.scene!.finisher ? ', golpe final' : ''}${anime ? ', anime' : ''}${fk !== 'dialogo' ? `, formato BUNNY, ${h3.modelType}, ${(h3.settings as Record<string, unknown>)['num_inference_steps']} passos, ${(h3.settings as Record<string, unknown>)['resolution']}` : ''}): ${st.loras.map((l) => `${l.file.replace(/\.safetensors$/i, '')} ${l.strength}`).join(' + ') || 'nenhuma LoRA de luta instalada'}${st.notes.length ? ' · ' + st.notes.join('; ') : ''}`);
     }
   }
   saveScenePrompt(c, String((h3.settings as Record<string, unknown>)['prompt'] ?? ''), `Wan2GP ${h3.modelType}`);
