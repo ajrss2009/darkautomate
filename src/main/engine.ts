@@ -884,6 +884,9 @@ export async function runRoute(opts: RunOptions): Promise<{ ok: boolean; error?:
           : undefined,
         panel: str(sx.panel, 200),
         panelNote: str(sx.panelNote, 120),
+        /* lutas épicas: tipo de luta da cena (LoRAs do MiniMax H3) e golpe final */
+        fight: str(sx.fight, 30),
+        finisher: sx.finisher === true ? true : undefined,
         /* parte/episódio (quadrinho viral: 1–3; quadrinho em episódios: até 60) */
         part: Number(sx.part) >= 1 && Number(sx.part) <= 60 ? Math.round(Number(sx.part)) : undefined,
         /* episódios: a cena da prévia (gancho) e a frase da recapitulação (pensamento da protagonista) */

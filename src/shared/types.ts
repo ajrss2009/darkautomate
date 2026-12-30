@@ -172,6 +172,9 @@ export interface Scene {
   shots?: Array<{ t?: number; framing?: string; camera?: string; action?: string; speaker?: string; line?: string; voice?: string; offscreen?: boolean; /** pensamento: voz interior, boca fechada */ thought?: boolean; transition?: string }>;
   /** a fala da cena é PENSAMENTO do personagem (voz interior, boca fechada; eco leve na montagem) */
   thought?: boolean;
+  /** lutas épicas: tipo de luta da cena (dialogo, mao-livre, armas, gun-fu, poderes) → conjunto de LoRAs do MiniMax H3; finisher = golpe final */
+  fight?: string;
+  finisher?: boolean;
   /** cenário da bíblia onde a cena acontece (a folha dele vira referência) */
   location?: string;
   /** objetos da bíblia que aparecem na cena (as folhas viram referência) */

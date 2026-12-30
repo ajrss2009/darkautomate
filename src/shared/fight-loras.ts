@@ -1,0 +1,86 @@
+/*
+ * LUTAS ÉPICAS NO MINIMAX H3 (Wan2GP UltraFrame): conjunto de LoRAs por TIPO DE LUTA de cada cena, alternando entre as cenas.
+ * Pesos e gatilhos tirados das páginas dos autores (Civitai, 12/2026):
+ *  - Combat BASE V3 (徒手): sem gatilho; V2: prfight2 / prfin1 (golpe final). Ação ANTES da fala no mesmo plano.
+ *  - H3 Fight Flow V2: camada de interação (ataque → resposta → contato → consequência → troca de iniciativa); NUNCA acima de 0,6;
+ *    gatilho pela lógica dominante: "Unarmed combat interaction." · "Melee weapon interaction." · "Gun-fu interaction."
+ *  - Weapon Combat V1 (BUNNY): gatilho "BUNNY", 0,7–0,9.
+ *  - Motion Continuity Repair V2: 0,5–0,7 junto de uma LoRA de combate (0,9 sozinha); gatilho opcional bunny_crisp_motion.
+ *  - CROWN VFX & High-Speed Combat V2 (r64, só blocos de vídeo): gatilho sd25_vfx_combat, ~0,55 empilhada.
+ *  - Sakuga Style (anime 2D): gatilho sakuga_style no começo ("2d anime style, sakuga_style, …"), ~6,6 s por clipe.
+ * Função pura: recebe quais arquivos existem e devolve o que usar.
+ */
+export type FightKind = 'dialogo' | 'mao-livre' | 'armas' | 'gun-fu' | 'poderes';
+export const FIGHT_KINDS: FightKind[] = ['mao-livre', 'armas', 'gun-fu', 'poderes'];
+export interface FightStack { loras: Array<{ file: string; strength: number }>; prefix: string; notes: string[] }
+
+/** Nome livre da cena (pt/en) → tipo de luta. */
+export function fightKind(v: unknown): FightKind | undefined {
+  const s = String(v ?? '').toLowerCase();
+  if (!s) return undefined;
+  if (/di[aá]log|fala|desafio|encontro|talk|dialog|standoff/.test(s)) return 'dialogo';
+  if (/gun|tiro|pistol|arma de fogo|firearm/.test(s)) return 'gun-fu';
+  if (/poder|energia|magia|vfx|power|ki\b|energy|magic|especial/.test(s)) return 'poderes';
+  if (/arma|espada|katana|lan[cç]a|bast[aã]o|machado|weapon|sword|blade|spear|staff/.test(s)) return 'armas';
+  if (/m[aã]o|soco|chute|luta|punho|unarmed|fist|kick|martial|briga|fight|combat/.test(s)) return 'mao-livre';
+  return undefined;
+}
+
+/** Primeiro arquivo existente da lista de candidatos (ordem de preferência). */
+function pick(have: (f: string) => boolean, ...files: string[]): string | undefined { return files.find(have); }
+
+export function fightLoraStack(kind: FightKind, o: { anime?: boolean; finisher?: boolean; have: (file: string) => boolean }): FightStack {
+  const loras: FightStack['loras'] = []; const words: string[] = []; const notes: string[] = [];
+  const add = (file: string | undefined, strength: number, trigger?: string, miss?: string) => {
+    if (file) { loras.push({ file, strength }); if (trigger) words.push(trigger); } else if (miss) notes.push(miss);
+  };
+  const combat = pick(o.have, 'H3_COMBAT_V3.safetensors', 'H3_Combat_V2.safetensors');
+  const v2 = combat === 'H3_Combat_V2.safetensors';
+  const flow = pick(o.have, 'H3_Fight_Flow_V2.safetensors', 'H3_Fight_Flow_V1.safetensors');
+  const repair = pick(o.have, 'Motion_Repair_V2.safetensors', 'Motion_Repair.safetensors');
+  const combatWord = v2 ? (o.finisher ? 'prfight2, prfin1' : 'prfight2') : undefined;
+  switch (kind) {
+    case 'dialogo':
+      /* Combat V2/V3 também dá corpo, respiração e voz às cenas de fala (autor: +19% de movimento no plano) */
+      add(combat, 0.35);
+      break;
+    case 'mao-livre':
+      add(combat, 0.65, combatWord, 'Combat BASE (H3_COMBAT_V3) ausente');
+      add(flow, 0.5, 'Unarmed combat interaction.', 'Fight Flow ausente');
+      add(repair, 0.5, undefined, 'Motion Repair ausente');
+      break;
+    case 'armas':
+      add(pick(o.have, 'Bunny_weapon_combatV1.safetensors'), 0.75, 'BUNNY', 'Weapon Combat (Bunny_weapon_combatV1) ausente');
+      add(flow, 0.5, 'Melee weapon interaction.', 'Fight Flow ausente');
+      add(repair, 0.5, undefined, 'Motion Repair ausente');
+      break;
+    case 'gun-fu':
+      add(flow, 0.55, 'Gun-fu interaction.', 'Fight Flow ausente');
+      add(combat, 0.5, combatWord, 'Combat BASE ausente');
+      add(repair, 0.5, undefined, 'Motion Repair ausente');
+      break;
+    case 'poderes':
+      add(pick(o.have, 'CROWN_H3_VFX_Combat_Boost_V2_r64.safetensors'), 0.55, 'sd25_vfx_combat', 'CROWN VFX ausente');
+      add(combat, 0.5, combatWord, 'Combat BASE ausente');
+      add(flow, 0.4, 'Unarmed combat interaction.');
+      break;
+  }
+  if (o.anime) add(pick(o.have, 'sakuga_staging_r16.safetensors'), kind === 'dialogo' ? 0.6 : 0.8, undefined, 'Sakuga Style (sakuga_staging_r16) ausente');
+  const head = o.anime && loras.some((l) => /sakuga/i.test(l.file)) ? ['2d anime style', 'sakuga_style'] : [];
+  return { loras, prefix: [...head, ...words].join(', '), notes };
+}
+
+/** Instruções de direção que o app acrescenta ao prompt da cena de luta (o que os autores pedem que o prompt diga). */
+export function fightDirection(kind: FightKind, o: { finisher?: boolean; anime?: boolean }): string {
+  if (kind === 'dialogo') return 'Physical acting: breathing, weight shifts and tense stillness between the lines; no punches thrown in this shot.';
+  const parts = [
+    'Fight choreography as one continuous exchange: initiation → response → contact → consequence → initiative shift → next action; every follow-through becomes the next wind-up, no reset to a neutral pose, no random waving or spinning in place.',
+    'Hits land with weight: recoil, stagger, lost balance and accumulated damage.',
+  ];
+  if (kind === 'armas') parts.push('Blades meet edge against edge, the edge of one running down the length of the other; each character keeps the same weapon in the same hand; no duplicate weapons.');
+  if (kind === 'gun-fu') parts.push('Close-range gun-fu: muzzle control, disarms and gun-hand traps; no wild spraying.');
+  if (kind === 'poderes') parts.push('Energy attacks with readable sources and targets: straight-edged light columns, plasma trails, shockwaves that push dust and debris.');
+  if (o.anime) parts.push('Hard-edged smears on the moving limb while head and shoulders stay sharp; impact frames on contact; only one body in motion at a time.');
+  if (o.finisher) parts.push('The decisive final strike gets a brief slow-motion emphasis at the moment of impact, then normal speed resumes.');
+  return parts.join(' ');
+}

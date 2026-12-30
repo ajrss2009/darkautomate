@@ -25,6 +25,7 @@ import { clipDefectScore, judgeClipWith } from './vision';
 import { GURU_SLOTS, guruClipDefect, guruAccountError, guruProviderOutage, GURU_OUTAGE_TRIES, guruGenerate, guruLoginAt, guruHealth, guruSeconds, guruNote, guruPageModels, guruPlan, guruPrompt, guruVideoCandidates, guruWants, guruNeedsFlowFrame, GURU_AUDIO_VIDEO, GURU_IMAGE_DEFAULT, GURU_VIDEO_DEFAULT, GURU_MAX_PROMPT, GURU_MAX_REFS, GURU_MODELS, type GuruInputs, type GuruPageModel } from './guru';
 import { graphFamily, injectModelLora, projectPeriod } from '../shared/period-style';
 import { CINE_LORA_STRENGTH, defaultCineLora, photoRealStyle } from '../shared/h3-loras';
+import { fightKind, fightLoraStack, fightDirection } from '../shared/fight-loras';
 import { depthBlurClip, depthBlurSigma } from './depth-blur';
 import { spawn } from 'node:child_process';
 import { decodeMono, hexColor, isAppVisualizer, visualizerBox, writeVisualizer } from './visualizer';
@@ -2479,6 +2480,22 @@ const wan2gpExec = (o: ExecutorOptions): Executor => async (c) => {
   /* cartão do UltraFrame escolhido na etapa: vale ele (com os passos/fases do DWD e 1080p), não a escolha geral do Wan2GP */
   const h3 = isUltraFrame(tpl.model_type) ? applyH3Choice(tpl.model_type, settings, { model: tpl.model_type }) : h3Pick && (h3Pick.model || h3Pick.lora) ? applyH3Choice(tpl.model_type, settings, h3Pick) : (tpl as { keepModel?: boolean }).keepModel ? { modelType: tpl.model_type, settings } as ReturnType<typeof applyH3Choice> : applyHyperflowDefault(tpl.model_type, settings);
   if (h3.note) c.log(h3.note);
+  /* LUTAS ÉPICAS: o tipo de luta da cena escolhe o conjunto de LoRAs (combate, interação, armas, VFX, sakuga) + gatilhos e direção no prompt */
+  { const fk = c.step.kind === 'video' && c.scene ? fightKind(c.scene.fight) : undefined;
+    if (fk && cfg?.root) {
+      const hs = h3.settings as Record<string, unknown>;
+      const anime = /anime|sakuga|cartoon|2d/i.test(`${c.project.videoStyle ?? ''} ${storyStyle(c.project, { video: true })}`);
+      const st = fightLoraStack(fk, { anime, finisher: !!c.scene!.finisher, have: (f) => !!wan2gpLoraFile(cfg.root!, f) });
+      const al = Array.isArray(hs['activated_loras']) ? (hs['activated_loras'] as unknown[]).map(String) : [];
+      const mul = String(hs['loras_multipliers'] ?? '').split(/\s+/).filter(Boolean);
+      while (mul.length < al.length) mul.push('1');
+      for (const l of st.loras) { al.push(l.file); mul.push(String(l.strength)); }
+      if (al.length) { hs['activated_loras'] = al; hs['loras_multipliers'] = mul.join(' '); }
+      const p = String(hs['prompt'] ?? '');
+      hs['prompt'] = `${st.prefix ? st.prefix + ', ' : ''}${p}\n${fightDirection(fk, { finisher: !!c.scene!.finisher, anime })}`;
+      c.log(`luta (${fk}${c.scene!.finisher ? ', golpe final' : ''}${anime ? ', anime' : ''}): ${st.loras.map((l) => `${l.file.replace(/\.safetensors$/i, '')} ${l.strength}`).join(' + ') || 'nenhuma LoRA de luta instalada'}${st.notes.length ? ' · ' + st.notes.join('; ') : ''}`);
+    }
+  }
   saveScenePrompt(c, String((h3.settings as Record<string, unknown>)['prompt'] ?? ''), `Wan2GP ${h3.modelType}`);
   /* RefMods: identidade de cada personagem em cena injetada no H3 (os mods são feitos uma vez e reaproveitados) */
   /* com o 1º E o último quadro o rosto já vem dos quadros: o RefMod só punha retratos/lugares soltos no meio do clipe (ep2 s21/s22/s28, 29/12) */

@@ -1972,6 +1972,50 @@ export function refTrimPoint(cuts: number[], want: number, total: number): numbe
       r2.description = 'Escreve o episódio a partir da ideia, cria o elenco/cenários/objetos na Biblioteca (Z-Image, folhas de rosto) e gera cada clipe com fala no MiniMax H3 UltraFrame (Wan2GP).';
       for (const st of r2.steps) if (st.id === 'script') st.label = 'Roteiro do episódio (história original, cartelas e falas)';
       NS_ROUTES.push(r2);
+      /* LUTAS ÉPICAS (anime, heróis, ação): encontro → frases de desafio → luta em planos de anime/cinema → virada → golpe final.
+         Cada cena tem um TIPO DE LUTA ("fight") que escolhe o conjunto de LoRAs do MiniMax H3 no Wan2GP UltraFrame (shared/fight-loras.ts),
+         alternando entre as cenas; o usuário escolhe de 1 a 4 tipos (mão livre, armas, gun-fu, poderes). */
+      if (!NS_SKILLS.some((x) => x.id === 'drama-lutas-epicas')) {
+        const fight = `
+
+LUTAS ÉPICAS — contrato:
+1. ESTRUTURA (40 a 90 s): ENCONTRO (2 a 3 clipes: os lutadores se veem, o lugar, a tensão) → DESAFIO (1 a 3 clipes de fala: frases curtas de provocação, 4 a 10 palavras, uma por plano, cara a cara) → LUTA (5 a 12 clipes) → VIRADA (quem perdia reage com algo novo) → GOLPE FINAL (1 clipe com "finisher": true) → DESFECHO (1 clipe curto: quem ficou de pé, uma última frase ou o silêncio).
+2. TIPOS DE LUTA: use SÓ os tipos que o pedido escolher (1 a 4): "mao-livre" (socos, chutes, agarrões, projeções), "armas" (espadas, lanças, bastões, machados), "gun-fu" (armas de fogo em curta distância), "poderes" (energia, magia, rajadas). Sem escolha no pedido, escolha 1 ou 2 que combinem com a história. ALTERNE os tipos entre as cenas de luta quando houver mais de um (ex.: começa na mão, saca a arma, termina com o poder). Cenas sem golpe (encontro, desafio, desfecho) usam "dialogo".
+3. COREOGRAFIA EXPLÍCITA em cada plano de luta: QUEM ataca, COM O QUÊ, ONDE acerta, COMO o outro bloqueia/esquiva/recebe e POR QUE o próximo golpe nasce daí (ataque → resposta → contato → consequência → troca de iniciativa). Nunca "eles lutam". Dano acumula: guarda baixa, respiração pesada, roupa rasgada, poeira.
+4. AÇÃO ANTES DA FALA: num plano com golpe e fala, o golpe termina primeiro e a fala vem depois (senão o movimento fica lento).
+5. ENQUADRAMENTOS de anime/cinema, alternando: plano geral baixo com os dois pequenos no cenário; close extremo nos olhos antes do ataque; contra-plongée no golpe; câmera acompanhando o corpo; plano parado e longo depois do impacto; split de rostos no desafio. Escreva o tamanho do plano e a altura da câmera NO COMEÇO de cada ação ("low angle close shot: …").
+6. Cada personagem tem visual MUITO distinto (cores de roupa e cabelo opostas) e sempre a MESMA arma na MESMA mão; nada de cópias do lutador ou da arma.
+7. Som: em cada cena "soundscape" com impactos, passos, vento, metal; "music" descreve a trilha (tambores, guitarra, orquestra) ou "N/A" nas falas.
+8. Personagens ORIGINAIS (nada de personagens de marcas, animes ou filmes existentes, mesmo com outro nome).`;
+        const lut = {
+          id: 'drama-lutas-epicas', routeId: 'drama-lutas-epicas', aspect: '16:9', durationSec: 60, language: 'pt-BR',
+          appearance: 'custom', presentation: 'generated', mixSources: ['ai'], scriptEnding: 'conclusion', multiVoice: true,
+          nameCards: true, dramaSfx: true, faceSheets: true,
+          name: 'Lutas épicas — anime, heróis e ação · MiniMax H3 UltraFrame + LoRAs de combate (Wan2GP)',
+          description: 'Personagens se encontram, trocam frases de desafio e lutam em enquadramentos de anime ou de cinema, com virada e golpe final. Escolha de 1 a 4 tipos de luta (mão livre, armas, gun-fu, poderes): cada cena usa o conjunto de LoRAs do tipo dela (Combat BASE, Fight Flow, Weapon Combat, Motion Repair, CROWN VFX e Sakuga no estilo anime), alternando entre as cenas. Folhas de rosto no Z-Image e clipes no MiniMax H3 UltraFrame (Wan2GP, local).',
+          global: `Você cria um CURTA DE LUTA original com nível de anime de ação ou de filme de artes marciais, a partir da ideia do projeto (estilo, época, lugar e idioma vêm do pedido; nunca imponha etnia).` + rules + fight,
+          steps: {
+            script: 'Grave script.md com: TITULO, LOGLINE, TIPOS DE LUTA escolhidos, ELENCO (nome · papel · aparência em inglês com cores · arma/poder · como fala) e a sequência cena a cena: ação curta entre parênteses e falas `NOME: fala` em pt-BR. Some a duração do projeto.' + fight,
+            bible: '`## Personagens fixos` (2 a 4 lutadores com nome; INGLÊS: idade, compleição, pele, rosto, olhos, cabelo, ROUPA DE LUTA COM CORES, arma ou poder com cor e forma, marcas — sempre vestidos; cores bem diferentes entre eles) e `## Vozes` (pt-BR: timbre forte e claro).',
+            sets: '`## Cenários` (1 a 3 arenas com chão, luz e clima próprios: telhado na chuva, templo em ruínas, beco de neon…) e `## Objetos` (as armas, uma por lutador), em INGLÊS.',
+            scene_plan: 'Clipes de 4 a 7 s somando a duração do projeto. Em CADA cena: "fight" = "dialogo" | "mao-livre" | "armas" | "gun-fu" | "poderes" (só os tipos escolhidos; alterne entre as cenas de luta) e, na cena do golpe decisivo, "finisher": true. Cada cena com 2 a 4 `shots` (tempo, enquadramento, câmera, ação em INGLÊS com nomes em MAIÚSCULAS e a coreografia explícita, quem fala, fala em pt-BR); `setting` com a luz e o clima da arena; `soundscape` com os impactos; `music` com a trilha ou "N/A".' + rules + fight + motion,
+            video: 'O app monta o prompt ref2v, envia as folhas do elenco/arena/armas e acrescenta as LoRAs, os gatilhos e a direção de luta do tipo da cena. Nada a escrever à mão.',
+            edit: 'Corte seco no impacto; trilha de ação forte nas lutas e baixa nas falas; silêncio de meio segundo antes do golpe final; cartelas com nome e estilo de luta na primeira aparição; -14 LUFS.',
+            review: 'Reprove: luta sem coreografia legível (golpes no ar, ninguém acerta); lutador ou arma duplicados; arma trocando de mão ou de dono; rosto ou roupa mudando; câmera sem variar; fala cortada; golpe final sem peso; personagem de marca existente.',
+            metadata: 'Título com o confronto e a promessa ("X contra Y: …"), descrição com o gancho, tags de anime/luta/IA e aviso de conteúdo sintético.',
+            thumbnail: 'Quadro do choque dos dois lutadores (golpe ou armas cruzadas), cores fortes, 2 a 4 palavras grandes.',
+          },
+          reviewCriteria: 'Encontro, desafio, luta, virada e golpe final; tipos de luta alternando; coreografia legível com contato e consequência; enquadramentos variados de anime/cinema; elenco e armas iguais em todas as cenas; sem duplicados; falas inteiras.',
+          outputStyle: '⚔ Lutas épicas · anime, heróis e ação\n🗣 encontro → frases de desafio → luta → virada → golpe final\n🥋 1 a 4 tipos: mão livre · armas · gun-fu · poderes (alternando)\n🎛 LoRAs por cena: Combat BASE · Fight Flow · Weapon Combat · Motion Repair · CROWN VFX · Sakuga\n🎬 MiniMax H3 UltraFrame local (Wan2GP)',
+        };
+        NS_SKILLS.push(lut as unknown as Skill);
+        const r4 = JSON.parse(JSON.stringify(route));
+        r4.id = 'drama-lutas-epicas';
+        r4.name = 'Lutas épicas — Z-Image + MiniMax H3 UltraFrame com LoRAs de combate por cena (Wan2GP, local)';
+        r4.description = 'Escreve o confronto, cria os lutadores/arenas/armas na Biblioteca (Z-Image, folhas de rosto) e gera cada clipe no MiniMax H3 UltraFrame com o conjunto de LoRAs do tipo de luta da cena.';
+        for (const st of r4.steps) { if (st.id === 'script') st.label = 'Roteiro da luta (encontro, desafio, luta, virada, golpe final)'; if (st.kind === 'music') st.label = 'Trilha de ação'; }
+        NS_ROUTES.push(r4);
+      }
     }
     /* HQ OU STORYBOARD: as páginas/quadros anexados definem composição, posições, olhares e falas (leitura de HQ do app);
        o padrão de série (gancho, planos mudando, cartelas, cor por sequência, movimento) e as mesmas ferramentas locais.
