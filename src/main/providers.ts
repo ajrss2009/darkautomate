@@ -384,6 +384,8 @@ async function snapPoll(p: ProviderConfig, uuid: string, signal: AbortSignal, lo
     log?.(`Snapgen ${j?.status_desc || `status ${status}`}${pct}${credits}`);
     if (status === 2) return j;
     if (status === 3) throw new Error(`Snapgen falhou: ${j?.error_message || j?.error_code || j?.status_desc || 'erro desconhecido'}`);
+    /* status negativo = recusada (ex.: −2 moderação do Muse 2): para já, em vez de esperar o tempo esgotar */
+    if (status < 0) throw new Error(`Snapgen recusou (moderação): ${j?.error_message || j?.error_code || `status ${status}`}`);
     if (Date.now() - started > timeoutMs) throw new Error(`Snapgen: tempo esgotado aguardando ${uuid}`);
   }
 }
