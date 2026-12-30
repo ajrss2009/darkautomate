@@ -3326,6 +3326,26 @@ async function wan2gpKreaIdent(c: ExecContext, o: ExecutorOptions, frame: string
 /** Quadro pela DESCRIÇÃO no Nano Banana 2.1 do Guru Studio (nuvem, 0 crédito, até 14 referências): todo o elenco, objetos e lugar.
  *  Não usa a placa de vídeo; divide a vez da conta com os vídeos (GURU_SLOTS). */
 async function guruImageFrame(c: ExecContext, frame: string, prompt: string, dest: string, refs: string[], what = 'pela descrição do plano'): Promise<string | undefined> {
+  /* quadro no GOOGLE FLOW (Nano Banana do Flow) em vez do Guru: storyboard_frames.params.imageSite = 'flow' e imageAccount = id da conta
+     (ep1 microdrama na conta 2, pedido do usuário 29/12) */
+  const fp = c.step.params as Record<string, unknown> | undefined;
+  if (String(fp?.['imageSite'] ?? '') === 'flow') {
+    const fa = flowAccount(c.settings, String(fp?.['imageAccount'] ?? '') || undefined);
+    const prev = flowLocks.get(fa.id) ?? Promise.resolve();
+    let rel!: () => void; const mine = new Promise<void>((r) => { rel = r; });
+    flowLocks.set(fa.id, prev.then(() => mine)); await prev.catch(() => {});
+    try {
+      c.log(`Google Flow (${fa.id}) ${what}: quadro com ${refs.length} referência(s)…`);
+      const port = await ensureFlowBrowser(c.settings, fa.id, c.log, { headless: !c.settings.automations?.showGuruBrowser });
+      const raw = dest.replace(/\.png$/i, '') + '-flow.png';
+      const files = refs.filter((x) => fs.existsSync(x)).slice(0, 10);
+      const got = await flowGenerate({ port, flowUrl: c.settings.automations?.flowUrl?.trim() || DEFAULT_FLOW_URL, prompt: prompt.replace(/<image(\d+)>/g, 'image $1'), media: 'image', dest: raw, timeoutSec: 900,
+        refs: files.map((file, i) => ({ name: `image ${i + 1}`, file })), aspect: c.project.aspect ?? '9:16', signal: c.signal, log: c.log, debugDir: path.join(path.dirname(dest), 'flow-debug') });
+      const dq = await ff.run(c.settings.ffprobe, ['-v', 'error', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', frame], c.signal).then((r) => r.stdout.trim().split(',').map(Number)).catch(() => [] as number[]);
+      await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-i', got, ...(dq[0] && dq[1] ? ['-vf', `scale=${dq[0]}:${dq[1]}:force_original_aspect_ratio=increase:flags=lanczos,crop=${dq[0]}:${dq[1]}`] : []), '-frames:v', '1', dest], c.signal);
+      return dest;
+    } finally { rel(); }
+  }
   const acc = flowAccount(c.settings, c.project.flowAccount);
   const sem = guruLocks.get(acc.id) ?? { active: 0, waiting: [] as Array<() => void> };
   guruLocks.set(acc.id, sem);
