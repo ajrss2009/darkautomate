@@ -90,6 +90,7 @@ export const MCP_TOOLS: McpTool[] = [
       referenceVideo: str('vídeo de referência (remix/clone): caminho do arquivo; o app mede duração, quadros-chave, cortes e paleta'),
       remixMode: str('remix: same (mesma história e falas) | new-lines (mesma história, falas novas) | new-story (nova história, mesma forma)'),
       remixSimilarity: num('remix: semelhança com o original, 0–100 (100 = o mais próximo; 0 = o mais criativo; padrão 85)'),
+      fightPiH3: bool('lutas: cenas de ação no pi-H3 DWD 4 passos (1º quadro pelo Qwen Image 2.1) no lugar do Singularity V3 × 10Eros — mais rápido e nítido, rosto pode variar'),
       faceSheets: bool('folha de personagem em 2 imagens para o H3: close do rosto + corpo 3/4 frente e costas com o rosto borrado'),
       harness: str('harness de IA de texto/revisão do projeto (ex.: antigravity, claude, codex) — vai primeiro em todas as etapas de harness e vira o revisor do projeto; o Claude sai da rota quando outro é escolhido'),
       harnessModel: str('modelo do harness escolhido (opcional, ex.: gemini-4-hydrogen-medium)'),
@@ -340,6 +341,7 @@ export function createMcpServer(deps: McpDeps) {
           else if (!deps.prepareReferenceVideo) notes.push('vídeo de referência: indisponível nesta versão');
           else { try { await deps.prepareReferenceVideo(p.id, args.referenceVideo, typeof args.durationSec === 'number'); notes.push('vídeo de referência medido'); } catch (e) { notes.push(`vídeo de referência falhou (${(e as Error).message.slice(0, 120)})`); } }
         }
+        if (args.fightPiH3 === true) { const q = ops.readProject(s, p.id); q.fightPiH3 = true; ops.saveProjectFile(s, q); notes.push('ação no pi-H3'); }
         if (args.faceSheets === true) { const q = ops.readProject(s, p.id); q.faceSheets = true; ops.saveProjectFile(s, q); notes.push('rosto em close + corpo 3/4'); }
         /* harness escolhido (Antigravity no lugar do Claude sem cota, Knockout 27/12): primeiro em toda etapa de harness e revisor do projeto */
         if (typeof args.harness === 'string' && args.harness.trim()) {

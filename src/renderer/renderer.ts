@@ -1356,6 +1356,7 @@ async function renderNew() {
   const nameCardsCb = h('input', { type: 'checkbox', id: 'np-name-cards' }) as HTMLInputElement;
   const dramaSfxCb = h('input', { type: 'checkbox', id: 'np-drama-sfx' }) as HTMLInputElement;
   const faceSheetsCb = h('input', { type: 'checkbox', id: 'np-face-sheets' }) as HTMLInputElement;
+  const fightPiCb = h('input', { type: 'checkbox', id: 'np-fight-pi' }) as HTMLInputElement;
   /* storyboard depois do plano de cenas; com aprovação, a execução pausa até você aprovar */
   const storyCb = h('input', { type: 'checkbox', id: 'np-storyboard' }) as HTMLInputElement;
   const storyApproveCb = h('input', { type: 'checkbox', id: 'np-storyboard-approve' }) as HTMLInputElement;
@@ -2033,7 +2034,7 @@ async function renderNew() {
       refScriptFile: refScript, refVideoFile: refVideo, refVideoUrl: !refVideo && refVidUrl.value.trim() ? refVidUrl.value.trim() : undefined, refScriptUse: !!refScript && scriptUse.checked, remixMode: remixModeSel.value as 'same' | 'new-lines' | 'new-story', remixSimilarity: Number(remixSim.value),cloneEngine: cloneEngineSel.value as 'viggle' | 'h3' | 'h3swap' | 'guru' | 'guruh3' | 'h3wan' | 'h3trechos', attachFiles: attachFiles.length ? [...attachFiles] : undefined,
       subtitles: subsSel.value as 'off' | 'srt' | 'burn', subtitleFont: subsFont.value || undefined, subtitleKind: (subsKind.value || undefined) as SubtitleStyle['kind'], subtitlePosition: (subsPos.value || undefined) as SubtitleStyle['position'] | undefined,
       audioFirst: audioFirstCb.checked, codeMusic: codeMusicCb.checked || undefined,
-      musicOff: !musicOnCb.checked || undefined, nameCards: nameCardsCb.checked, dramaSfx: dramaSfxCb.checked, faceSheets: faceSheetsCb.checked || undefined,
+      musicOff: !musicOnCb.checked || undefined, nameCards: nameCardsCb.checked, dramaSfx: dramaSfxCb.checked, faceSheets: faceSheetsCb.checked || undefined, fightPiH3: fightPiCb.checked || undefined,
       storyboard: storyCb.checked ? { enabled: true, approval: storyApproveCb.checked, sketches: storyApproveCb.checked && sketchMode.value ? { mode: sketchMode.value as 'sketch' | 'frame' | 'both', count: Number(sketchCount.value) || 2 } : undefined } : undefined,
       characterIds: pickedChars.size ? [...pickedChars] : undefined,
       characterVariants: Object.keys(charVariants).length ? Object.fromEntries(Object.entries(charVariants).filter(([id]) => pickedChars.has(id))) : undefined,
@@ -2276,6 +2277,7 @@ async function renderNew() {
         h('label', { class: 'inline chk', title: 'Trilha sintetizada por código, sem IA e offline, com a duração exata do vídeo e o clima da skill. Vale para qualquer rota; a trilha da rota fica de reserva.' }, codeMusicCb, '🎼 Trilha por código'),
         h('label', { class: 'inline chk', title: 'Desmarcado: o vídeo sai sem trilha sonora (a etapa de música da rota não roda). Útil no remix normal.' }, musicOnCb, '🎵 Trilha sonora'),
         h('label', { class: 'inline chk', title: 'Dramas e remix (não quadrinho): o nome do personagem aparece na tela na primeira cena em que ele fala, como nos microdramas.' }, nameCardsCb, '🏷️ Nome do personagem ao aparecer'),
+        h('label', { class: 'inline chk', title: 'Lutas: as cenas de ação vão para o pi-H3 DWD 4 passos (parte de um 1º quadro gerado com o elenco) no lugar do Singularity V3 × 10Eros. Cerca de 2× mais rápido e com efeitos mais nítidos, mas o rosto pode variar em close. Diálogo continua no UltraFrame.' }, fightPiCb, '⚡ Ação no pi-H3 (mais rápido)'),
         h('label', { class: 'inline chk', title: 'Efeitos sonoros por código só nos momentos dramáticos: impacto na revelação, baque no tapa, batimento na ameaça, subida no gancho final (no máximo 1 cena em 4).' }, dramaSfxCb, '💥 Efeitos nos momentos dramáticos'),
         h('label', { class: 'inline chk', title: 'Folha de personagem para o MiniMax H3 em 2 imagens: close grande do ROSTO (o mesmo com todas as roupas) + corpo 3/4 de frente e 3/4 de costas com o rosto borrado. O H3 tira o rosto só do close (mais consistência, sem clone). Vale a partir da etapa de referências do elenco.' }, faceSheetsCb, '🧑 Rosto em close + corpo 3/4 (folha do H3)'),
         h('label', { class: 'inline chk', title: 'Depois do plano de cenas, monta o storyboard (um quadro por cena: tempo, ato, visual, câmera, narração e efeitos) em out/storyboard.html.' }, storyCb, '🎞 Criar storyboard'),
@@ -2576,7 +2578,7 @@ async function renderNew() {
       h('div', { class: 'card np-essential' },
         rowOf(name)!, titleBox, idea.closest('label') as HTMLElement, rowOf(skill)!, info, episodeBox, rowOf(aspect)!, titleThumbCard),
       drawer('np-g-cast', 'Elenco e voz', castSum, charsBox, labelOf(faceSheetsCb), castBox, voiceBox, foldBox),
-      drawer('np-g-style', 'Estilo e imagem', styleSum, rowOf(visualSel), visualCard, styleBox, paletteCard, mixBox, rowOf(scriptStyle)!, rowOf(periodSel), labelOf(promptList)),
+      drawer('np-g-style', 'Estilo e imagem', styleSum, labelOf(fightPiCb), rowOf(visualSel), visualCard, styleBox, paletteCard, mixBox, rowOf(scriptStyle)!, rowOf(periodSel), labelOf(promptList)),
       drawer('np-g-audio', 'Áudio e trilha', audioSum, musicBox, labelOf(subsSel), labelOf(subsFont), labelOf(subsKind), labelOf(subsPos), labelOf(audioFirstCb), labelOf(codeMusicCb), labelOf(musicOnCb), labelOf(nameCardsCb), labelOf(dramaSfxCb), wmRow),
       drawer('np-g-catalog', 'Diretrizes 11/2026 · disclosure · gerador', () => `${discLabel.value.trim() || 'sem disclosure'}${genOn.checked ? ` · ${genFamily.value}/${genModel.value.trim() || 'sem ID'}` : ''}`, catalogBox),
       drawer('np-g-prod', 'Produção', prodSum, routePlan, prodRow!, h('div', { class: 'row' }, labelOf(agySel), labelOf(flowSel)), labelOf(autoUp), pub.el, prod.el, mus.el, serieBox, clipBox, avatarBox, cfgBox,

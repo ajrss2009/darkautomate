@@ -66,7 +66,7 @@ import { ROUTES } from '../main/presets';
   assert.ok(r, 'rota remix-microdrama');
   const m = r!.steps.find((s) => s.kind === 'music')!;
   assert.equal((m.bindings[0] as { workflow?: string }).workflow, 'yue2-text2music.json');
-  assert.ok(SKILLS.filter((s: { id: string; nameCards?: boolean; dramaSfx?: boolean }) => s.nameCards || s.dramaSfx).every((s: { id: string }) => /microdrama|serie-cinematografica/.test(s.id)), 'só microdrama e série cinematográfica ligam nome/efeitos sozinhas');
+  assert.ok(SKILLS.filter((s: { id: string; nameCards?: boolean; dramaSfx?: boolean }) => s.nameCards || s.dramaSfx).every((s: { id: string }) => /microdrama|serie-cinematografica|lutas/.test(s.id)), 'só microdrama, série cinematográfica e lutas ligam nome/efeitos sozinhas');
   console.log('ok   skill e rota do remix de microdrama');
 }
 

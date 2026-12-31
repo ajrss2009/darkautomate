@@ -9,7 +9,7 @@ import type { Attachment, Project } from './types';
 export const NEXT_PART_KEEP = [
   'route', 'characters', 'cast', 'narrationVoice', 'palette', 'styleRef', 'videoStyle', 'subtitles', 'subtitleStyle', 'executorBypass',
   'h3Speech', 'h3SpeechMode', 'variants', 'thumbnailTemplate', 'plugins', 'memories', 'presentation', 'mediaSources', 'audioFirst',
-  'disclosure', 'musicVolume', 'sfxVolume', 'musicOff', 'dramaSfx', 'faceSheets', 'period',
+  'disclosure', 'musicVolume', 'sfxVolume', 'musicOff', 'dramaSfx', 'faceSheets', 'fightPiH3', 'period',
   /* mesmo visual e, no remix, o mesmo modo de remix */
   'visualStyle', 'remixMode', 'remixSimilarity', 'remixDurationSec', 'cloneEngine',
   /* todas as configurações de produção (skill congelada, executores, agentes, contas, roteiro, música, efeitos, marca d'água,

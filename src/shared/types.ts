@@ -591,6 +591,9 @@ export interface Project {
   localGpuSteps?: string[];
   /** sem trilha sonora: a etapa de música da rota é retirada (remix com trilha opcional) */
   musicOff?: boolean;
+  /** cenas de AÇÃO (skill de lutas) no pi-H3 DWD 4 passos (FL2VA, parte de um 1º quadro gerado pelo Qwen Image 2.1) no lugar do Singularity V3 × 10Eros:
+   *  ~2× mais rápido e efeitos mais nítidos, mas o rosto pode variar em close (sem lista de referências) */
+  fightPiH3?: boolean;
   /** dramas (não quadrinho): o nome do personagem aparece na tela na primeira cena em que ele fala, como nos microdramas */
   nameCards?: boolean;
   /** efeitos sonoros por código só nos momentos dramáticos (revelação, tapa, ameaça, gancho final) */

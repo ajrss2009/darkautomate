@@ -2593,6 +2593,25 @@ const wan2gpExec = (o: ExecutorOptions): Executor => async (c) => {
           if (fm.pika) { (hs['activated_loras'] as string[] | undefined)?.length ? (hs['activated_loras'] as string[]).unshift(fm.pika) : (hs['activated_loras'] = [fm.pika]); const m2 = String(hs['loras_multipliers'] ?? '').split(/\s+/).filter(Boolean); hs['loras_multipliers'] = ['1', ...m2].join(' '); }
           else if (!fm.baked) c.log('luta: nem a Turbo Fusion 8 passos nem a Pika H3 Flex estão em loras/minimax_h3 — 8 passos sem acelerador');
         }
+        /* OPÇÃO DO PROJETO "Ação no pi-H3" (usuário, 31/12): a cena de ação vai para o pi-H3 DWD 4 passos (FL2VA) partindo de um 1º quadro
+           com o elenco (Qwen Image 2.1) — ~2× mais rápido que o 10Eros e com efeitos mais nítidos; o rosto pode variar em close.
+           Sem o 1º quadro, a cena fica no 10Eros. */
+        if (c.project.fightPiH3 && c.sceneDir) {
+          const gen = path.join(c.sceneDir, 'frames', 'pi-start.png');
+          const act = (c.scene!.shots ?? []).slice(0, 1).map((x) => String((x as { action?: string; description?: string }).action ?? (x as { description?: string }).description ?? '')).join(' ') || String(c.scene!.visualIntent ?? c.scene!.title ?? '');
+          const frame = fs.existsSync(gen) ? gen : await qwenFirstFrame(c, o, gen, `The START of the fight shot: ${act}`, Number(vars['seed']) || 1, anime ? '2D anime key frame' : undefined);
+          if (frame) {
+            h3.modelType = 'minimax_h3_fl2va_pruned_pi_dwd_4step';
+            for (const k of ['image_refs', 'video_prompt_type', 'num_inference_steps2', 'guidance2_scale', 'switch_threshold', 'guidance_phases', 'image_end']) delete hs[k];
+            Object.assign(hs, { image_prompt_type: 'S', image_start: [frame], num_inference_steps: 4, guidance_scale: 1, flow_shift: 12, sample_solver: 'euler' });
+            /* o DWD carrega o próprio acelerador: Pika/Turbo Fusion e LoRAs de aceleração saem, ficam só as de luta */
+            { const al0 = Array.isArray(hs['activated_loras']) ? (hs['activated_loras'] as string[]) : []; const ml0 = String(hs['loras_multipliers'] ?? '').split(/\s+/).filter(Boolean);
+              const kp = al0.map((x, i) => [x, ml0[i] ?? '1'] as const).filter(([x]) => !classifyH3Lora(path.basename(x)) && !/pika_h3|turbo_fusion/i.test(x));
+              hs['activated_loras'] = kp.map(([x]) => x); hs['loras_multipliers'] = kp.map(([, m]) => m).join(' '); }
+            hs['prompt'] = 'The shot begins exactly from the start frame: the same characters with identical faces, hair and outfits, in the same setting and light.\n' + String(hs['prompt']).replace(/<Picture \d+>,?\s*/g, '');
+            c.log(`luta: ação no pi-H3 DWD 4 passos (opção do projeto), partindo de ${path.relative(c.projectDir, frame)}`);
+          } else c.log('luta: o 1º quadro para o pi-H3 não saiu — cena no Singularity V3 × 10Eros');
+        }
       } else hs['prompt'] = `${st.prefix ? st.prefix + ', ' : ''}${p}\n${fightDirection(fk, { finisher: !!c.scene!.finisher, anime, loras: st.loras.map((l) => l.file) })}`;
       c.log(`luta (${fk}${picked ? ', LoRAs escolhidas no roteiro' : ''}${c.scene!.finisher ? ', golpe final' : ''}${anime ? ', anime' : ''}${fk !== 'dialogo' ? `, formato BUNNY, ${h3.modelType}, ${(h3.settings as Record<string, unknown>)['num_inference_steps']} passos, ${(h3.settings as Record<string, unknown>)['resolution']}` : ''}): ${st.loras.map((l) => `${l.file.replace(/\.safetensors$/i, '')} ${l.strength}`).join(' + ') || 'nenhuma LoRA de luta instalada'}${st.notes.length ? ' · ' + st.notes.join('; ') : ''}`);
     }
@@ -3647,7 +3666,7 @@ async function qwenAngleRefresh(c: ExecContext, o: ExecutorOptions, file: string
 }
 
 /** 1º quadro sem plano do original (cena do remix além do fim do original): Qwen Image 2.1 Turbo com o elenco/cenário da cena */
-async function qwenFirstFrame(c: ExecContext, o: ExecutorOptions, gen: string, prompt: string, seed?: number): Promise<string | undefined> {
+async function qwenFirstFrame(c: ExecContext, o: ExecutorOptions, gen: string, prompt: string, seed?: number, look?: string): Promise<string | undefined> {
   if (!c.scene) return undefined;
   try {
       const refs = ref2vPictures(c.settings, c.project, c.projectDir, c.scene, { storyboard: false });
@@ -3678,7 +3697,7 @@ async function qwenFirstFrame(c: ExecContext, o: ExecutorOptions, gen: string, p
       const wan = Wan2gpClient.get(c.settings.wan2gp!, path.join(o.toolsDir ?? path.resolve(__dirname, '../../tools'), 'wan2gp_bridge.py'));
       c.log(`sem quadro de abertura: gerando o 1º quadro no Qwen Image 2.1 com ${cast.length} referência(s)…`);
       const r = await wan.generate('qwen_image_21_turbo_7B', {
-        prompt: `${cast.length ? roles + '. Keep each character\'s exact face, hair and clothing. ' : ''}A cinematic live-action film still${sc0.location ? ` in the ${sc0.location}` : ''}: the characters are inside the real environment, interacting naturally, in the poses of the action — NOT a character reference sheet, NOT a line-up of people standing side by side, NO plain or grey studio background.${sc0.setting ? ` Lighting and set: ${sc0.setting}.` : ''} Action: ${prompt.slice(0, 1400)}`,
+        prompt: `${cast.length ? roles + '. Keep each character\'s exact face, hair and clothing. ' : ''}${look ? `A ${look} still` : 'A cinematic live-action film still'}${sc0.location ? ` in the ${sc0.location}` : ''}: the characters are inside the ${look ? '' : 'real '}environment, interacting naturally, in the poses of the action — NOT a character reference sheet, NOT a line-up of people standing side by side, NO plain or grey studio background.${sc0.setting ? ` Lighting and set: ${sc0.setting}.` : ''} Action: ${prompt.slice(0, 1400)}`,
         ...(cast.length ? { image_refs: cast.map((x) => x.f!), video_prompt_type: hasBg ? 'KI' : 'I' } : {}),
         image_mode: 1, resolution: `${sz.width}x${sz.height}`, num_inference_steps: 8, guidance_scale: 1, seed: seed || 1, batch_size: 1,
       }, c.signal, c.log);

@@ -194,6 +194,8 @@ export interface NewProjectInput {
   /** trilha sonora por código (vence a da rota) */
   codeMusic?: boolean;
   musicOff?: boolean; nameCards?: boolean; dramaSfx?: boolean;
+  /** cenas de ação no pi-H3 DWD 4 passos no lugar do 10Eros */
+  fightPiH3?: boolean;
   /** folha de personagem em 2 imagens (close do rosto + corpo 3/4 com rosto borrado) — marcada no Novo projeto */
   faceSheets?: boolean;
   /** criar storyboard depois do plano de cenas; approval = pausar até o usuário aprovar */
@@ -389,6 +391,7 @@ export function createProject(s: Settings, input: NewProjectInput): Project {
     audioFirst: typeof input.audioFirst === 'boolean' ? input.audioFirst : undefined,
     musicOff: input.musicOff ? true : undefined,
     nameCards: typeof input.nameCards === 'boolean' ? (input.nameCards || undefined) : (skill?.nameCards || undefined),
+    fightPiH3: input.fightPiH3 || undefined,
     dramaSfx: typeof input.dramaSfx === 'boolean' ? (input.dramaSfx || undefined) : (skill?.dramaSfx || undefined),
     /* acabamento padrão da skill (ex.: lutas épicas a 48 fps) */
     wan2gpPost: (skill as { wan2gpPost?: Project['wan2gpPost'] } | undefined)?.wan2gpPost ? { ...(skill as unknown as { wan2gpPost: NonNullable<Project['wan2gpPost']> }).wan2gpPost } : undefined,

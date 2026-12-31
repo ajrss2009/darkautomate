@@ -82,7 +82,8 @@ export function fightLoraStack(kind: FightKind, o: { anime?: boolean; finisher?:
     if (kind === 'armas' || (kind === 'poderes' && o.weapon)) add(pick(o.have, 'Bunny_weapon_combatV1.safetensors'), 0.6, 'BUNNY');
     if (kind === 'gun-fu') add(pick(o.have, 'GunFu.safetensors'), 0.6, 'BUNNY');
     if (kind === 'poderes') add(pick(o.have, 'CROWN_H3_VFX_Combat_Boost_V2_r64.safetensors'), 0.45, 'sd25_vfx_combat');
-    if (kind !== 'dialogo') add(pick(o.have, 'Motion_Repair_V2.safetensors', 'Motion_Repair.safetensors'), 0.3);
+    /* Motion Repair V2 (31/12): 0,5 com a BUNNY 2D (teste do trem: traço mais limpo); a V1 fica nos 0,3 */
+    { const mr = pick(o.have, 'Motion_Repair_V2.safetensors', 'Motion_Repair.safetensors'); if (kind !== 'dialogo') add(mr, mr === 'Motion_Repair_V2.safetensors' ? 0.5 : 0.3); }
     return { loras, prefix: words.join(', '), notes };
   }
   const combat = pick(o.have, 'H3_COMBAT_V3.safetensors', 'H3_Combat_V2.safetensors');
@@ -115,7 +116,7 @@ export function fightLoraStack(kind: FightKind, o: { anime?: boolean; finisher?:
         /* GUNFU (treinada sozinha, sem a BASE): o autor manda GUNFU 0,9 + Combat 0,5 + Motion Repair 0,3 no corpo a corpo */
         add(gf, 0.9, 'BUNNY');
         add(combat, 0.5, combatWord);
-        add(repair, 0.3);
+        add(repair, repair === 'Motion_Repair_V2.safetensors' ? 0.4 : 0.3);
       } else {
         notes.push('GUNFU (GunFu.safetensors) ausente');
         add(flow, 0.55, 'Gun-fu interaction.', 'Fight Flow ausente');
@@ -129,7 +130,7 @@ export function fightLoraStack(kind: FightKind, o: { anime?: boolean; finisher?:
       if (o.weapon && pick(o.have, 'Bunny_weapon_combatV1.safetensors')) {
         /* poder COM arma (corte de energia da katana): a Weapon Combat segura a lâmina; sem Fight Flow "Unarmed" */
         add(pick(o.have, 'Bunny_weapon_combatV1.safetensors'), 0.6, 'BUNNY');
-        add(repair, 0.3);
+        add(repair, repair === 'Motion_Repair_V2.safetensors' ? 0.4 : 0.3);
       } else {
         add(combat, 0.5, combatWord, 'Combat BASE ausente');
         add(flow, 0.4, 'Unarmed combat interaction.');
@@ -261,7 +262,7 @@ export function chosenFightStack(ids: string[], kind: FightKind, o: { have: (fil
     if (!it || ((id === 'sakuga' || id === 'anime2d') && !o.anime)) continue;
     const file = it.files.find(o.have);
     if (!file) { notes.push(`${id} ausente`); continue; }
-    const s = b2d && id !== 'anime2d' ? (id === 'repair' ? 0.3 : id === 'vfx' ? 0.45 : 0.6) : o.finisher && id === 'kinetic' ? 2.2 : o.finisher && id === 'hitstop' ? 2.5 : o.finisher && id === 'windup' ? 2.0 : it.strength;
+    const s = b2d && id !== 'anime2d' ? (id === 'repair' ? (file === 'Motion_Repair_V2.safetensors' ? 0.5 : 0.3) : id === 'vfx' ? 0.45 : 0.6) : o.finisher && id === 'kinetic' ? 2.2 : o.finisher && id === 'hitstop' ? 2.5 : o.finisher && id === 'windup' ? 2.0 : it.strength;
     loras.push({ file, strength: s });
     if (it.trigger) words.push(it.trigger);
     if (id === 'flow') words.push(kind === 'armas' || kind === 'poderes' ? 'Melee weapon interaction.' : kind === 'gun-fu' ? 'Gun-fu interaction.' : 'Unarmed combat interaction.');
