@@ -337,6 +337,21 @@ export function withDramaExtras<T extends { steps: RouteStep[] }>(route: T, proj
  *  parâmetros (troca no H3: pedido v1.5 + roupa do vídeo) — senão o cache reaproveita a saída antiga e a etapa é pulada */
 export const BUILTIN_TOOL_VERSION: Record<string, number> = { 'h3-character-swap': 10 };
 
+/** Assinatura do CONTEÚDO da cena (título, fala, intenção e ações dos planos): o clipe guardado só vale para a mesma cena. Função pura. */
+export function sceneSig(scene: Scene): string {
+  const shots = ((scene as { shots?: Array<{ action?: string; line?: string }> }).shots ?? []).map((x) => [x.action ?? '', x.line ?? ''].join('|'));
+  return crypto.createHash('sha1').update(JSON.stringify([scene.title, scene.narration, scene.visualIntent, shots])).digest('hex').slice(0, 16);
+}
+/** O clipe/imagem guardado na pasta da cena é DESTA cena? Pela assinatura gravada ao gerar; sem ela (projetos antigos), pelo pedido
+    salvo em prompts/ ter a ação do 1º plano. Plano reescrito com os mesmos ids (Tifa × Lara v2, 31/12) reaproveitava os clipes da v1. */
+export function sceneMediaMatches(sceneDir: string, sub: string, scene: Scene): boolean {
+  try { return fs.readFileSync(path.join(sceneDir, sub, '.scene-sig'), 'utf8').trim() === sceneSig(scene); } catch { /* sem assinatura */ }
+  const act = String(((scene as { shots?: Array<{ action?: string }> }).shots ?? [])[0]?.action ?? '').replace(/\s+/g, ' ').trim().slice(0, 50);
+  if (!act) return true;
+  try { const pr = fs.readdirSync(path.join(sceneDir, 'prompts')).map((n) => fs.readFileSync(path.join(sceneDir, 'prompts', n), 'utf8').replace(/\s+/g, ' ')).join('\n');
+    return !pr || pr.includes(act); } catch { return true; }
+}
+
 export function cacheKey(project: Project, step: RouteStep, binding: Binding, scene?: Scene): string {
   const h = crypto.createHash('sha256');
   const tv = binding.type === 'builtin' ? BUILTIN_TOOL_VERSION[(binding as { tool?: string }).tool ?? ''] : undefined;
@@ -1015,6 +1030,7 @@ export async function runRoute(opts: RunOptions): Promise<{ ok: boolean; error?:
       const dir = path.join(sceneDirOf(projectDir, scene), sub) + path.sep;
       files = Object.values(cache).find((fl) => ok(fl) && fl.every((f) => f.startsWith(dir)));
       if (!files) return false;
+      if (!sceneMediaMatches(sceneDirOf(projectDir, scene), sub, scene)) { emit({ t: 'log', stepId: step.id, sceneId: scene.id, line: `${step.id}: o arquivo guardado é de outra versão da cena (plano reescrito) — gera de novo` }); return false; }
       emit({ t: 'log', stepId: step.id, sceneId: scene.id, line: `${step.id}: ${path.basename(files[0]!)} já gerado para esta cena — reaproveitado (a configuração mudou depois)` });
       cache[cacheKey(project, step, bindings[0]!, scene)] = files;
       try { writeJsonAtomic(cachePath, toRel(cache, projectDir)); } catch { /* grava na próxima etapa */ }
@@ -1238,6 +1254,8 @@ export async function runRoute(opts: RunOptions): Promise<{ ok: boolean; error?:
             if (res.files.length > 0) {
               cache[key] = res.files;
               writeJsonAtomic(cachePath, toRel(cache, projectDir));
+              const sub = step.kind === 'video' ? 'clips' : step.kind === 'image' ? 'frames' : undefined;
+              if (scene && sub) { try { fs.mkdirSync(path.join(sceneDirOf(projectDir, scene), sub), { recursive: true }); fs.writeFileSync(path.join(sceneDirOf(projectDir, scene), sub, '.scene-sig'), sceneSig(scene)); } catch { /* opcional */ } }
             }
             finish(step, scene, res.files);
             if (step.kind === 'music' && !scene && res.files.length) writeMusicSource(path.join(projectDir, 'out'), { by: 'route', key: musicKey(project) });
