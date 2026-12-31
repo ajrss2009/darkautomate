@@ -90,7 +90,226 @@
       "download": "https://civitai.com/api/download/models/3371723",
       "mirrors": [],
       "optional": true
+    },
+    {
+      "style": "h3-bunny-pure-2d-anime",
+      "family": "minimax_h3",
+      "file": "BUNNY_Pure_2D_Anime.safetensors",
+      "sizeBytes": 155110272,
+      "sha256": "A60783538F7E03A59A9D882F5407DEDBB6EFAF0649841960C36C168C328E79A7",
+      "page": "https://civitai.com/models/3084671?modelVersionId=3518711",
+      "download": "https://civitai.com/api/download/models/3518711",
+      "mirrors": []
+    },
+    {
+      "style": "h3-bunny-weapon-combatv1",
+      "family": "minimax_h3",
+      "file": "Bunny_weapon_combatV1.safetensors",
+      "sizeBytes": 155110272,
+      "sha256": "D49DE2902F3EA5E6889D9489C031ED64694DE93D6A77C111D164F83C0DC359DF",
+      "mirrors": []
+    },
+    {
+      "style": "h3-crown-h3-vfx-combat-boost-v2-r64",
+      "family": "minimax_h3",
+      "file": "CROWN_H3_VFX_Combat_Boost_V2_r64.safetensors",
+      "sizeBytes": 1192827536,
+      "sha256": "799A7DD52D4D23729C85C84E7FD0A7F1FD4FE0BE667AA1DCA18EBFC6C3FA31D7",
+      "mirrors": []
+    },
+    {
+      "style": "h3-gunfu",
+      "family": "minimax_h3",
+      "file": "GunFu.safetensors",
+      "sizeBytes": 155110272,
+      "sha256": "975083859A69CD1BD503E026E987C27CF2B66E97D992DB353D2CEB7D0B175791",
+      "mirrors": []
+    },
+    {
+      "style": "h3-h3-combat-v3",
+      "family": "minimax_h3",
+      "file": "H3_COMBAT_V3.safetensors",
+      "sizeBytes": 155110280,
+      "sha256": "1AE697B52FA8C22E41F7CA77FE1EC681D12122BFD38ECF74D3334ABBFC3802F4",
+      "mirrors": []
+    },
+    {
+      "style": "h3-h3-fight-flow-v2",
+      "family": "minimax_h3",
+      "file": "H3_Fight_Flow_V2.safetensors",
+      "sizeBytes": 155110296,
+      "sha256": "EE3AF45C4EC4EFB2460A20F08B122A2A8DABC2A8D317D257AC3623795477C608",
+      "mirrors": []
+    },
+    {
+      "style": "h3-h3-high-tension-combat",
+      "family": "minimax_h3",
+      "file": "H3_High_Tension_Combat.safetensors",
+      "sizeBytes": 155110288,
+      "sha256": "78B80DCB5748DDC7B2AAD6591EEE15C70C0A7A66B10D370FD27C48B65636BB63",
+      "mirrors": []
+    },
+    {
+      "style": "h3-kinetix-act-hit-stop-h3-v1",
+      "family": "minimax_h3",
+      "file": "KinetiX_act_hit_stop_h3_v1.safetensors",
+      "sizeBytes": 1428104,
+      "sha256": "B8CC09F1CA0F1DC7D27CA7F8FAE14C0A473C216BE1D04988CC896FEB275A31E7",
+      "mirrors": []
+    },
+    {
+      "style": "h3-kinetix-act-kinetic-chain-h3-v1",
+      "family": "minimax_h3",
+      "file": "KinetiX_act_kinetic_chain_h3_v1.safetensors",
+      "sizeBytes": 1666128,
+      "sha256": "D2B11FD77A8045B3FBB027574D5B99FA4BF57EAA6B829B4383DAF053EE781FB1",
+      "mirrors": []
+    },
+    {
+      "style": "h3-kinetix-act-windup-tension-h3-v1-2",
+      "family": "minimax_h3",
+      "file": "KinetiX_act_windup_tension_h3_v1.2.safetensors",
+      "sizeBytes": 1110744,
+      "sha256": "4CF63826C5294AD08DE724C190495302B5E9076C827F3A9D084DDA83C0183133",
+      "mirrors": []
+    },
+    {
+      "style": "h3-kinetix-act-windup-tension-h3-v1",
+      "family": "minimax_h3",
+      "file": "KinetiX_act_windup_tension_h3_v1.safetensors",
+      "sizeBytes": 1666136,
+      "sha256": "CAD2488E56A9FCA911AC2312383146F1A2F08059B4233FDD9484B5876F7E6164",
+      "mirrors": []
+    },
+    {
+      "style": "h3-kinetix-dyn-surface-friction-h3-v1",
+      "family": "minimax_h3",
+      "file": "KinetiX_dyn_surface_friction_h3_v1.safetensors",
+      "sizeBytes": 1666136,
+      "sha256": "96260E34D9329E27591C34FDB19627BF8030AB8C9C9F78513FBABFDCE728A713",
+      "mirrors": []
+    },
+    {
+      "style": "h3-motion-repair-v2",
+      "family": "minimax_h3",
+      "file": "Motion_Repair_V2.safetensors",
+      "sizeBytes": 155110272,
+      "sha256": "EDFA0E2858CAEBA7BE9108883F61DA8525D3C58AF998C94AC7A449D9603D7574",
+      "page": "https://civitai.com/models/2890788?modelVersionId=3366092",
+      "download": "https://civitai.com/api/download/models/3366092",
+      "mirrors": []
+    },
+    {
+      "style": "h3-superhunman",
+      "family": "minimax_h3",
+      "file": "SuperHunman.safetensors",
+      "sizeBytes": 155110288,
+      "sha256": "2069CFFD9F9AA910982A1844D14EBDDF3BFD44F6AD5A0F90DABBDF0B05E30E6E",
+      "page": "https://civitai.com/models/3009590?modelVersionId=3415263",
+      "download": "https://civitai.com/api/download/models/3415263",
+      "mirrors": []
+    },
+    {
+      "style": "h3-anyflow2-h3-ref2va-4step-body-bf16",
+      "family": "minimax_h3",
+      "file": "anyflow2_h3_ref2va_4step_body_bf16.safetensors",
+      "sizeBytes": 2767262152,
+      "sha256": "A7ED2A8746906EE1E22CA1DCD3EE45170E203E92C1E7D3FD70BDC3F4E153807F",
+      "mirrors": []
+    },
+    {
+      "style": "h3-anyflow2-h3-ref2va-4step-head1-bf16",
+      "family": "minimax_h3",
+      "file": "anyflow2_h3_ref2va_4step_head1_bf16.safetensors",
+      "sizeBytes": 1397576,
+      "sha256": "6C24DFB66EE0923592EFA3481F4946BCBC32B2D46EEFFD4D2CB4F3E7C6E3B932",
+      "mirrors": []
+    },
+    {
+      "style": "h3-anyflow2-h3-ref2va-4step-head2-bf16",
+      "family": "minimax_h3",
+      "file": "anyflow2_h3_ref2va_4step_head2_bf16.safetensors",
+      "sizeBytes": 1397576,
+      "sha256": "C016BD3A1F8396CA936E2382A72718A7F2481E3702F930E0ED019DFBB6F8D57E",
+      "mirrors": []
+    },
+    {
+      "style": "h3-anyflow2-h3-ref2va-4step-head3-bf16",
+      "family": "minimax_h3",
+      "file": "anyflow2_h3_ref2va_4step_head3_bf16.safetensors",
+      "sizeBytes": 1397576,
+      "sha256": "B942C340B63D5FF7DD5566C28ACF50F73B47E2E063CD750EAA1D67516E5360AC",
+      "mirrors": []
+    },
+    {
+      "style": "h3-anyflow2-h3-ref2va-4step-head4-bf16",
+      "family": "minimax_h3",
+      "file": "anyflow2_h3_ref2va_4step_head4_bf16.safetensors",
+      "sizeBytes": 1397576,
+      "sha256": "186590E71A87FD0A358ED72F88E8F4C212E9BC4E6E8FDA2A146212BE09A49C1A",
+      "mirrors": []
+    },
+    {
+      "style": "h3-kinetix-combat-bridge-kof-pro-v2-1",
+      "family": "minimax_h3",
+      "file": "kinetix_combat_bridge_kof_pro_v2.1.safetensors",
+      "sizeBytes": 46220352,
+      "sha256": "716364FF36DA5A2653E930F205E3EE8F99B0F48F154A3DA8F9C3DB47B7A1F2FA",
+      "mirrors": []
+    },
+    {
+      "style": "h3-minimax-h3-impact-response-slider",
+      "family": "minimax_h3",
+      "file": "minimax_h3_Impact_Response_Slider.safetensors",
+      "sizeBytes": 38815768,
+      "sha256": "45A143DDEDCAA6CDD786118AF4ACB0CB840B9B1AD26AC69D40EF2A556AFA2C48",
+      "page": "https://civitai.com/models/3022784?modelVersionId=3432497",
+      "download": "https://civitai.com/api/download/models/3432497",
+      "mirrors": []
+    },
+    {
+      "style": "h3-minimax-h3-fl2v-turbo-4stepqkvm-3-0",
+      "family": "minimax_h3",
+      "file": "minimax_h3_fl2v_turbo_4stepQKVM_3.0.safetensors",
+      "sizeBytes": 2030511056,
+      "sha256": "C299032CD68C06AC3E141FA5F363D37A88CEAEAB84474D77ADBDD65FEC2CFDCE",
+      "page": "https://civitai.com/models/3042931?modelVersionId=3471678",
+      "download": "https://civitai.com/api/download/models/3471678",
+      "mirrors": []
+    },
+    {
+      "style": "h3-minimax-h3-fl2va-pi-1-5-4step-dwd-lora-bf16",
+      "family": "minimax_h3",
+      "file": "minimax_h3_fl2va_pi_1_5_4step_dwd_lora_bf16.safetensors",
+      "sizeBytes": 567975958,
+      "sha256": "5826E0E7C99CBA1C104832D41F547C350089794800444477302B7903D15FC3BF",
+      "mirrors": []
+    },
+    {
+      "style": "h3-minimax-h3-ref2v-turbo-fusion-8step-v1-0-comfyui",
+      "family": "minimax_h3",
+      "file": "minimax_h3_ref2v_turbo_fusion_8step_v1.0_comfyui.safetensors",
+      "sizeBytes": 5209509820,
+      "sha256": "7AE8101C7C6D6576B4BC410E38E0A4BC4F21AA9108570D0F7394655A3700CE22",
+      "mirrors": []
+    },
+    {
+      "style": "h3-pika-h3-flex-ref2va-v1-bf16",
+      "family": "minimax_h3",
+      "file": "pika_h3_flex_ref2va_v1_bf16.safetensors",
+      "sizeBytes": 1956172304,
+      "sha256": "DE3745CEB7D8D5C20898DD8FA3A05F1C0B00089CCD55297B2A8BAB95C766B0E0",
+      "mirrors": []
+    },
+    {
+      "style": "h3-sakuga-staging-r16",
+      "family": "minimax_h3",
+      "file": "sakuga_staging_r16.safetensors",
+      "sizeBytes": 155109840,
+      "sha256": "2D0890B4B9CE04A4F3069F34FA628D15D63C5BE88513FF234AFFB29B645053E0",
+      "mirrors": []
     }
   ],
-  "gdriveFolder": "https://drive.google.com/drive/folders/1zNlEyFJJcXhhWPLg83g2NoQMjFPFFq5v"
+  "gdriveFolder": "https://drive.google.com/drive/folders/1zNlEyFJJcXhhWPLg83g2NoQMjFPFFq5v",
+  "_doc_h3": "Família minimax_h3: LoRAs de vídeo do MiniMax H3 (lutas, movimento, aceleradores) guardadas em models/loras/minimax_h3/ (31/12/2026); o instalador as põe em <Wan2GP>/loras/minimax_h3/."
 }
