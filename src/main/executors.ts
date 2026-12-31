@@ -2541,12 +2541,14 @@ const wan2gpExec = (o: ExecutorOptions): Executor => async (c) => {
         const style = (/\[Shot 1\]\s*(.*?)\s*<Picture/s.exec(p)?.[1] ?? '').trim();
         const pics = [...p.matchAll(/<Picture (\d+)> is ([^(;,]+?) \(/g)].map((m) => ({ pic: Number(m[1]), name: m[2]!.trim() }));
         const lookOf = (n: string) => (c.project.characters ?? []).find((x) => x.name.trim().toUpperCase() === n.toUpperCase())?.look;
-        const props = c.scene!.props ?? [];
+        /* MÃO LIVRE: lâmina não entra como arma de ninguém (a katana do KAITO aparecia na s05 sem armas, 30/12); manoplas e luvas ficam */
+        const props = (c.scene!.props ?? []).filter((q) => fk !== 'mao-livre' || !/katana|sword|blade|spear|staff|axe|espada|l[aâ]mina|lan[cç]a|machado|bast[aã]o|naginata|dagger|adaga/i.test(q));
         const cast = pics.filter((x) => lookOf(x.name) !== undefined || (c.project.characters ?? []).some((y) => y.name.trim().toUpperCase() === x.name.toUpperCase()))
           .map((x) => { const pr = props.find((q) => new RegExp(`\\b${x.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i').test(q)); const lk = pr ? lookOf(pr) : undefined; /* a arma em inglês: o objeto da bíblia vem em português ("Manoplas de RIN") */ return { ...x, look: lookOf(x.name), weapon: pr ? weaponEnglish(pr) : undefined, weaponLook: lk }; });
         const secs = Number(c.scene!.durationSec ?? 10);
         const body = bunnyFightPrompt({ kind: fk, seconds: secs, style, trigger: st.prefix, cast, setting: c.scene!.setting, shots: (c.scene!.shots ?? []) as FightShot[], soundscape: c.scene!.soundscape, music: c.scene!.music, lang: c.project.language && /^en/i.test(c.project.language) ? 'English' : (c.project.language ?? 'English'), finisher: !!c.scene!.finisher });
         hs['prompt'] = `${pre ? pre + '\n' : ''}${body}\n\n${fightDirection(fk, { finisher: !!c.scene!.finisher, anime, loras: st.loras.map((l) => l.file) })}`;
+        if (fk === 'mao-livre' && weapon) hs['prompt'] += '\nUnarmed fight: no swords, blades or drawn weapons in anyone\'s hands; a sword, if shown, stays sheathed on its owner\'s back or belt for the whole shot.';
         /* SAKUGA: quadros em 17k+5 (158 = 6,58 s, o do treino; 243 = 10,1 s) — fora disso a LoRA deriva */
         if (st.loras.some((l) => /sakuga/i.test(l.file))) { const fr = 17 * Math.max(1, Math.round((secs * 24 - 5) / 17)) + 5; hs['video_length'] = fr; }
         /* MAIS PASSOS só nas cenas de luta (usuário, 31/12: "a imagem distorce"): 4 passos na fase baixa do UltraFrame; as outras cenas ficam nos 2 do padrão */
