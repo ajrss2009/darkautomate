@@ -2356,7 +2356,7 @@ const wan2gpExec = (o: ExecutorOptions): Executor => async (c) => {
       (vars as Record<string, unknown>)['ref_images'] = files;
       vars['ref_prompt'] = buildRef2vPrompt({ durationSec: Number(vars['seconds']) || c.scene.durationSec || 8, shots: talkShots(c.project, c.scene.id, c.scene.shots), style: storyStyle(c.project, { video: true }),
         setting: sceneSettingText(c.project as never, c.scene), wardrobe: refs.wardrobe, ages: refs.ages, soundscape: c.scene.soundscape, music: 'N/A',
-        language: c.project.language, pictures: refs.pictures.slice(0, n), voices: [], identities: refs.identities });
+        language: c.project.language, pictures: refs.pictures.slice(0, n), voices: [], identities: refs.identities, silent: !sceneHasLine(c.scene) });
       shotsPrompt = true;
       c.log(`Wan2GP H3: ${c.scene.shots.length} plano(s) com as falas em ${c.project.language ?? 'pt-BR'}, ${n} referência(s) (${refs.pictures.slice(0, n).map((p) => p.role === 'panel' ? 'painel' : p.name).join(', ')})`);
     }
@@ -2573,8 +2573,8 @@ const wan2gpExec = (o: ExecutorOptions): Executor => async (c) => {
           /* UMA vez por personagem: o close do rosto e a folha 3/4 da mesma pessoa viravam Subject 1 e Subject 2 — duas Laras lutando (Tifa × Lara s07, 31/12) */
           .filter((x, k, a) => a.findIndex((y) => y.name.trim().toUpperCase() === x.name.trim().toUpperCase()) === k);
         const secs = Number(c.scene!.durationSec ?? 10);
-        const body = bunnyFightPrompt({ kind: fk, seconds: secs, style, trigger: st.prefix, cast, setting: c.scene!.setting, shots: (c.scene!.shots ?? []) as FightShot[], soundscape: c.scene!.soundscape, music: 'None. No music at all; only diegetic sound effects', lang: c.project.language && /^en/i.test(c.project.language) ? 'English' : (c.project.language ?? 'English'), finisher: !!c.scene!.finisher });
-        hs['prompt'] = `${pre ? pre + '\n' : ''}${body}\n\n${fightDirection(fk, { finisher: !!c.scene!.finisher, anime, loras: st.loras.map((l) => l.file) })}`;
+        const body = bunnyFightPrompt({ kind: fk, seconds: secs, style, trigger: st.prefix, cast, setting: c.scene!.setting, shots: (c.scene!.shots ?? []) as FightShot[], soundscape: c.scene!.soundscape, music: 'None. No music at all; only diegetic sound effects', lang: h3Language(c.project.language), finisher: !!c.scene!.finisher });
+        hs['prompt'] = `${pre ? pre + '\n' : ''}${body}\n\n${fightDirection(fk, { finisher: !!c.scene!.finisher, anime, loras: st.loras.map((l) => l.file), speech: sceneHasLine(c.scene!) })}`;
         if (fk === 'mao-livre' && weapon) hs['prompt'] += '\nUnarmed fight: no swords, blades or drawn weapons in anyone\'s hands; a sword, if shown, stays sheathed on its owner\'s back or belt for the whole shot.';
         /* PLANO SOLO numa cena de luta (a mão no coldre, a encarada): só ela em quadro — sem isto o modelo inventava a adversária
            copiando a mesma personagem (Tifa × Lara s07, 31/12: duas Laras trocando socos) */
@@ -2627,7 +2627,7 @@ const wan2gpExec = (o: ExecutorOptions): Executor => async (c) => {
             c.log(`luta: ação no pi-H3 DWD 4 passos (opção do projeto), partindo de ${path.relative(c.projectDir, frame)}`);
           } else c.log('luta: o 1º quadro para o pi-H3 não saiu — cena no Singularity V3 × 10Eros');
         }
-      } else hs['prompt'] = `${st.prefix ? st.prefix + ', ' : ''}${p}\n${fightDirection(fk, { finisher: !!c.scene!.finisher, anime, loras: st.loras.map((l) => l.file) })}`;
+      } else hs['prompt'] = `${st.prefix ? st.prefix + ', ' : ''}${p}\n${fightDirection(fk, { finisher: !!c.scene!.finisher, anime, loras: st.loras.map((l) => l.file), speech: sceneHasLine(c.scene!) })}`;
       c.log(`luta (${fk}${picked ? ', LoRAs escolhidas no roteiro' : ''}${c.scene!.finisher ? ', golpe final' : ''}${anime ? ', anime' : ''}${fk !== 'dialogo' ? `, formato BUNNY, ${h3.modelType}, ${(h3.settings as Record<string, unknown>)['num_inference_steps']} passos, ${(h3.settings as Record<string, unknown>)['resolution']}` : ''}): ${st.loras.map((l) => `${l.file.replace(/\.safetensors$/i, '')} ${l.strength}`).join(' + ') || 'nenhuma LoRA de luta instalada'}${st.notes.length ? ' · ' + st.notes.join('; ') : ''}`);
     }
   }
@@ -2690,6 +2690,33 @@ const wan2gpExec = (o: ExecutorOptions): Executor => async (c) => {
     }
     if (best.score < 0.8) c.log(`⚠ MiniMax H3 (Wan2GP): cena ${c.scene.id} ficou com a fala imperfeita (${best.why}) — confira na revisão`);
     else c.log(`MiniMax H3 (Wan2GP): cena ${c.scene.id} — fala conferida (${Math.round(best.score * 100)}%)`);
+  }
+  /* CENA SEM FALA: o H3 às vezes inventa uma (inglês ou língua nenhuma — Tifa × Lara s12/s18/s20/s28/s34, 31/12). Confere às cegas
+     (Whisper sem o roteiro como prompt e sem idioma forçado: com o roteiro ele "ouvia" o texto certo no balbucio) e refaz com outra semente (até 3, fica a de menos palavras) */
+  if (c.step.kind === 'video' && c.scene && c.sceneDir && !sceneHasLine(c.scene) && !(c.step.params as Record<string, unknown> | undefined)?.['refVideo']) {
+    const tools = o.toolsDir ?? path.resolve(__dirname, '../../tools');
+    const wcfg = c.settings.whisper ?? { python: 'python', model: 'small', device: 'cpu' };
+    const strayOut = path.join(c.sceneDir, '.takes', 'stray-words.json');
+    const stray = async (): Promise<string> => { try { fs.mkdirSync(path.dirname(strayOut), { recursive: true }); return (await transcribe(wcfg, path.join(tools, 'whisper_words.py'), dest, strayOut, undefined, c.signal)).text.trim(); } catch (e) { if (c.signal.aborted) throw e; return ''; } };
+    const nWords = (t: string) => t.split(/\s+/).filter((w) => /\p{L}{2,}/u.test(w)).length;
+    let heardS = await stray(); let bestN = nWords(heardS);
+    const seedS = Number((h3.settings as Record<string, unknown>)['seed'] ?? vars['seed']) || 1;
+    const bakS = path.join(c.sceneDir, '.takes', 'best-silent' + path.extname(dest));
+    for (let take = 2; take <= 3 && bestN >= 3 && !c.signal.aborted; take++) {
+      c.log(`MiniMax H3 (Wan2GP): cena ${c.scene.id} sem fala no roteiro, mas o clipe inventou uma ("${heardS.slice(0, 80)}") — nova tomada ${take}/3 (semente ${seedS + take - 1})`);
+      fs.copyFileSync(dest, bakS);
+      try {
+        const r2 = await client.generate(h3.modelType, { ...(h3.settings as Record<string, unknown>), seed: (seedS + take - 1) % 2147483647 }, c.signal, c.log);
+        const p2 = r2.files.find((x) => wantExt.test(x) && fs.existsSync(x));
+        if (!p2) throw new Error('sem arquivo de vídeo');
+        fs.copyFileSync(p2, dest);
+        const h = await stray(); const n = nWords(h);
+        if (n < bestN) { c.log(`MiniMax H3 (Wan2GP): tomada ${take} com menos fala inventada (${n} palavra(s) contra ${bestN})`); bestN = n; heardS = h; }
+        else { fs.copyFileSync(bakS, dest); c.log(`MiniMax H3 (Wan2GP): tomada ${take} não ficou melhor — mantida a anterior`); }
+      } catch (e) { if (fs.existsSync(bakS)) fs.copyFileSync(bakS, dest); if (c.signal.aborted) throw e; c.log(`MiniMax H3 (Wan2GP): nova tomada falhou (${(e as Error).message.slice(0, 120)}) — mantida a anterior`); }
+    }
+    if (bestN >= 3) c.log(`⚠ MiniMax H3 (Wan2GP): cena ${c.scene.id} ainda tem fala inventada ("${heardS.slice(0, 80)}") — confira na revisão`);
+    else c.log(`MiniMax H3 (Wan2GP): cena ${c.scene.id} — sem fala inventada`);
   }
   if (c.step.kind === 'sfx') return { files: [await sceneSfxWav(c, dest)] };
   /* loop perfeito (mesma imagem no início e no fim): a mesma marca dos workflows do ComfyUI */
@@ -7739,6 +7766,9 @@ export function thoughtRanges(s: Pick<Scene, 'thought' | 'shots'>, seconds: numb
   });
   return out;
 }
+
+/** A cena tem alguma fala (narração da cena ou linha de um plano)? Função pura. */
+export const sceneHasLine = (s: Pick<Scene, 'narration' | 'shots'>): boolean => !!s.narration?.trim() || (s.shots ?? []).some((x) => !!(x as { line?: string }).line?.trim());
 
 /** Pedido do H3 SEM a voz interior: a frase pensada sai e fica o silêncio de boca fechada. Sem pensamento no pedido → undefined. Função pura. */
 export function silentThoughtPrompt(prompt: string): string | undefined {

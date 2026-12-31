@@ -59,6 +59,8 @@ export interface H3Shot {
 export interface H3SceneSpec {
   durationSec: number;
   shots: H3Shot[];
+  /** cena sem fala nenhuma (nem dublagem à parte): pede silêncio de boca fechada */
+  silent?: boolean;
   /** estilo visual geral do [Shot 1] */
   style: string;
   /** composição inicial / cenário (inglês) */
@@ -416,7 +418,8 @@ export function buildRef2vPrompt(spec: H3SceneSpec): string {
     parts.push(bits.join(' '));
   });
 
-  const sound = sentence(spec.soundscape || 'Natural room tone, soft footsteps, fabric movement and breathing');
+  /* cena SEM fala: o H3 inventava uma (em inglês ou numa língua inexistente) — Tifa × Lara s34, 31/12 */
+  const sound = sentence(spec.soundscape || 'Natural room tone, soft footsteps, fabric movement and breathing') + (!spec.silent ? '' : ' No dialogue: nobody says any words, in any language; every mouth stays closed.');
   const music = spec.music === 'N/A' ? 'N/A' : sentence(spec.music || 'N/A');
   const out = flat(`integrated_multimodal_description: ${parts.join(' ')} overall_soundscape: ${sound} non_diegetic_music: ${music}`);
   /* elenco de animais com roupa: no vídeo nada de "hyper-realistic" (vira "anthropomorphic", pedido do usuário) */

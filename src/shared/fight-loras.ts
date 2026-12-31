@@ -155,12 +155,14 @@ export function fightLoraStack(kind: FightKind, o: { anime?: boolean; finisher?:
  *  - Sakuga: enquadramento e altura da câmera no começo, contato lâmina contra lâmina, borrão em dois quadros com cabeça e
  *    ombros nítidos, só um corpo em movimento por vez.
  */
-export function fightDirection(kind: FightKind, o: { finisher?: boolean; anime?: boolean; loras?: string[] }): string {
-  if (kind === 'dialogo') return 'Physical acting: breathing, weight shifts and tense stillness between the lines; no punches thrown in this shot.';
+/** Regra das cenas SEM fala: sem ela o H3 inventava falas em inglês ou numa língua inexistente (Tifa × Lara s12/s18/s20/s28, 31/12). */
+export const NO_WORDS = 'No words are spoken in this shot: no dialogue, no shouted words and no speech in any language; only breathing, effort grunts and impact sounds.';
+export function fightDirection(kind: FightKind, o: { finisher?: boolean; anime?: boolean; loras?: string[]; speech?: boolean }): string {
+  if (kind === 'dialogo') return 'Physical acting: breathing, weight shifts and tense stillness between the lines; no punches thrown in this shot.' + (o.speech === false ? ' ' + NO_WORDS : '');
   const has = (re: RegExp) => (o.loras ?? []).some((l) => re.test(l));
   const parts: string[] = [];
   if (has(/fight_flow/i)) parts.push('The fighters fight the same fight: initiation → response → contact → consequence → initiative shift → next action; the position, balance, distance and posture left by each move are the starting state of the next one, never a reset to a neutral pose.');
-  if (has(/combat_v|combat_base|h3_combat/i) && kind !== 'armas') parts.push('Every exchange says who attacks first, where the strike lands, how the opponent answers with an asymmetric parry, slip or duck, and why the next attack follows naturally; grounded pivot kick chains; hit reactions persist and accumulate (bent torso, lowered guard, slower feet). A line of dialogue is spoken only after the strike is fully completed.');
+  if (has(/combat_v|combat_base|h3_combat/i) && kind !== 'armas') parts.push(`Every exchange says who attacks first, where the strike lands, how the opponent answers with an asymmetric parry, slip or duck, and why the next attack follows naturally; grounded pivot kick chains; hit reactions persist and accumulate (bent torso, lowered guard, slower feet).${o.speech === false ? '' : ' A line of dialogue is spoken only after the strike is fully completed.'}`);
   if (has(/weapon_combat|bunny_weapon/i)) parts.push('Weapon logic in every beat: attack → contact → deflection → recovery → next strike; weapon flourishes connect directly into real attacks; large swings, rotations and spatial repositioning; each weapon keeps its full length and shape in the same hand.');
   if (has(/kinetic_chain/i)) parts.push('Every strike is a full-body kinetic chain: grounded foot drive → rotational hip torque → fluid spinal whip → shoulder and arm follow-through → terminal impact; no isolated arm swings, no floating torsos.');
   if (has(/hit_stop/i)) parts.push('At each decisive contact a brief hit-stop micro-freeze: the strike bites with visible resistance, then the motion releases.');
@@ -172,6 +174,7 @@ export function fightDirection(kind: FightKind, o: { finisher?: boolean; anime?:
   if (o.anime || has(/sakuga/i)) parts.push('Sakuga staging: each shot opens with its shot scale and camera height; blades meet edge against edge, the edge of one running down the length of the other; fast limbs are smeared across two frames while the head and shoulders stay sharp; impact frames on contact; only one body is in motion at a time, the other holds, then answers.');
   if (!parts.length) parts.push('Fight choreography as one continuous exchange with clear attack, defense, counter and reaction.');
   if (o.finisher) parts.push('The decisive final strike gets a brief slow-motion emphasis at the moment of impact, then normal speed resumes.');
+  if (o.speech === false) parts.push(NO_WORDS);
   return parts.join(' ');
 }
 
@@ -212,7 +215,7 @@ export function bunnyFightPrompt(o: {
     `summary:\n${o.trigger ? o.trigger + '. ' : ''}A stylish ${Math.round(o.seconds)}-second cinematic ${what} built as ${n} clear choreographed combination${n > 1 ? 's' : ''}, each one a fast chain of attack, defense, counter and repositioning; the initiative changes hands between combinations. Bodies keep moving through every beat: footwork, spins, crossing passes, ducks and immediate re-entry, never a reset to a neutral pose. The camera moves with the action and cuts on impact and motion.`,
     `retention_analysis:\n${o.cast.map((c, i) => `Subject ${i + 1} remains ${c.name}${c.weapon ? ` with ${flat(c.weapon)}` : ''}`).join('; ')}. Faces, outfits and weapons stay identical in every shot; there is exactly one of each fighter.`,
     `detailed_description:\n${desc}`,
-    `overall_soundscape:\n${end(flat(o.soundscape) || 'Fast footwork, cloth snaps, heavy air-cuts, crisp impacts and clashes, breathing under effort')} Sound effects only, no music.`,
+    `overall_soundscape:\n${end(flat(o.soundscape) || 'Fast footwork, cloth snaps, heavy air-cuts, crisp impacts and clashes, breathing under effort')} Sound effects only, no music.${o.shots.some((s) => s.line && s.speaker) ? '' : ' No dialogue: nobody says any words, in any language.'}`,
     `non_diegetic_music:\n${flat(o.music) || 'N/A'}`,
   ].join('\n\n');
 }
