@@ -211,7 +211,7 @@ export function bunnyFightPrompt(o: {
     `summary:\n${o.trigger ? o.trigger + '. ' : ''}A stylish ${Math.round(o.seconds)}-second cinematic ${what} built as ${n} clear choreographed combination${n > 1 ? 's' : ''}, each one a fast chain of attack, defense, counter and repositioning; the initiative changes hands between combinations. Bodies keep moving through every beat: footwork, spins, crossing passes, ducks and immediate re-entry, never a reset to a neutral pose. The camera moves with the action and cuts on impact and motion.`,
     `retention_analysis:\n${o.cast.map((c, i) => `Subject ${i + 1} remains ${c.name}${c.weapon ? ` with ${flat(c.weapon)}` : ''}`).join('; ')}. Faces, outfits and weapons stay identical in every shot; there is exactly one of each fighter.`,
     `detailed_description:\n${desc}`,
-    `overall_soundscape:\n${end(flat(o.soundscape) || 'Fast footwork, cloth snaps, heavy air-cuts, crisp impacts and clashes, breathing under effort')}`,
+    `overall_soundscape:\n${end(flat(o.soundscape) || 'Fast footwork, cloth snaps, heavy air-cuts, crisp impacts and clashes, breathing under effort')} Sound effects only, no music.`,
     `non_diegetic_music:\n${flat(o.music) || 'N/A'}`,
   ].join('\n\n');
 }

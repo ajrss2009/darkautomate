@@ -2240,7 +2240,24 @@ export function applyWan2gpReferenceVoice(settings: Record<string, unknown>, ref
 
 /** modelo das CENAS DE AÇÃO no Wan2GP: Singularity V3 podado (fine-tune do Ref2VA para combate; o Wan2GP baixa o peso na 1ª vez)
     + a LoRA Pika H3 Flex quando instalada. O cartão do V3 vai para finetunes/ se faltar. */
-export function fightActionModel(root: string): { model: string; pika?: string } {
+export function fightActionModel(root: string): { model: string; pika?: string; baked?: boolean } {
+  /* 1ª escolha: Singularity V3 × 10Eros-Max (OliviaRossi) com a Turbo Fusion 8 passos já fundida — testes de 30/12 no GunFu,
+     navio e trem: mais fiel à luz e à ação do original que o V3 + Turbo Fusion, no mesmo tempo; não leva acelerador à parte */
+  const eros = 'Minimax-h3_SingularityV3_x_10ErosMaxRaw_ref2va_TurboFusion8s_pruned_int8_convrot.safetensors';
+  if (fs.existsSync(path.join(root, 'ckpts', eros))) {
+    const eid = 'minimax_h3_singularity_v3_10eros_tf8_pruned';
+    const ecard = path.join(root, 'finetunes', eid + '.json');
+    try {
+      if (!fs.existsSync(ecard)) {
+        fs.mkdirSync(path.dirname(ecard), { recursive: true });
+        fs.writeFileSync(ecard, JSON.stringify({ model: { name: 'MiniMax H3 Singularity V3 x 10Eros-Max Ref2VA TurboFusion 8 steps Pruned 20B', architecture: 'minimax_h3_ref2va_pruned',
+          description: 'OliviaRossi PRISM merge of Singularity V3 and 10Eros-Max (Ref2VA), with the LightX2V Turbo Fusion 8-step LoRA baked in. Pruned int8 ConvRot.',
+          URLs: ['https://huggingface.co/OliviaRossi/Minimax-H3-SingularityV3-x-10ErosMax-Ref2VA/resolve/main/' + eros] },
+          prompt: 'summary: A red fox explores a snowy forest during a five-second cinematic shot.' }, null, 4));
+      }
+      return { model: eid, baked: true };
+    } catch { /* cai para o V3 */ }
+  }
   const id = 'minimax_h3_singularity_v3_pruned';
   const card = path.join(root, 'finetunes', id + '.json');
   try {
@@ -2322,6 +2339,14 @@ const wan2gpExec = (o: ExecutorOptions): Executor => async (c) => {
     if (body) { c.scene.shots = body.shots; c.log(`o corpo da cena é ${body.name} (cenas vizinhas)`); }
     const sp = c.step.params as Record<string, unknown> | undefined;
     const refs = ref2vPictures(c.settings, c.project, c.projectDir, c.scene, { storyboard: sp?.['storyboardI2v'] !== false && sp?.['storyboard'] !== false, direct: !!sp?.['refsDirect'], noSet: !!sp?.['refVideo'] });
+    /* LUTA DE MÃO LIVRE: a folha da lâmina não vai como referência — com ela o H3 punha a katana na mão do KAITO (s06, 30/12),
+       mesmo com o pedido de "espada embainhada"; manoplas e luvas continuam */
+    if (c.scene.fight && inferFightKind(c.scene) === 'mao-livre') {
+      const blade = /katana|sword|blade|spear|staff|axe|espada|l[aâ]mina|lan[cç]a|machado|bast[aã]o|naginata|dagger|adaga/i;
+      const keep = refs.pictures.map((p, i) => i >= refs.files.length || p.role === 'character' || p.role === 'panel' || !blade.test(String(p.name ?? '')));
+      const drop = refs.pictures.filter((_, i) => !keep[i]).map((p) => p.name);
+      if (drop.length) { refs.files = refs.files.filter((_, i) => keep[i] !== false); refs.pictures = refs.pictures.filter((_, i) => keep[i]); c.log(`luta de mão livre: sem a folha de ${drop.join(', ')} nas referências`); }
+    }
     const n = Math.min(refs.files.length, 9);
     const files: string[] = [];
     for (const [i, f0] of refs.files.slice(0, n).entries()) {
@@ -2546,7 +2571,7 @@ const wan2gpExec = (o: ExecutorOptions): Executor => async (c) => {
         const cast = pics.filter((x) => lookOf(x.name) !== undefined || (c.project.characters ?? []).some((y) => y.name.trim().toUpperCase() === x.name.toUpperCase()))
           .map((x) => { const pr = props.find((q) => new RegExp(`\\b${x.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i').test(q)); const lk = pr ? lookOf(pr) : undefined; /* a arma em inglês: o objeto da bíblia vem em português ("Manoplas de RIN") */ return { ...x, look: lookOf(x.name), weapon: pr ? weaponEnglish(pr) : undefined, weaponLook: lk }; });
         const secs = Number(c.scene!.durationSec ?? 10);
-        const body = bunnyFightPrompt({ kind: fk, seconds: secs, style, trigger: st.prefix, cast, setting: c.scene!.setting, shots: (c.scene!.shots ?? []) as FightShot[], soundscape: c.scene!.soundscape, music: c.scene!.music, lang: c.project.language && /^en/i.test(c.project.language) ? 'English' : (c.project.language ?? 'English'), finisher: !!c.scene!.finisher });
+        const body = bunnyFightPrompt({ kind: fk, seconds: secs, style, trigger: st.prefix, cast, setting: c.scene!.setting, shots: (c.scene!.shots ?? []) as FightShot[], soundscape: c.scene!.soundscape, music: 'None. No music at all; only diegetic sound effects', lang: c.project.language && /^en/i.test(c.project.language) ? 'English' : (c.project.language ?? 'English'), finisher: !!c.scene!.finisher });
         hs['prompt'] = `${pre ? pre + '\n' : ''}${body}\n\n${fightDirection(fk, { finisher: !!c.scene!.finisher, anime, loras: st.loras.map((l) => l.file) })}`;
         if (fk === 'mao-livre' && weapon) hs['prompt'] += '\nUnarmed fight: no swords, blades or drawn weapons in anyone\'s hands; a sword, if shown, stays sheathed on its owner\'s back or belt for the whole shot.';
         /* SAKUGA: quadros em 17k+5 (158 = 6,58 s, o do treino; 243 = 10,1 s) — fora disso a LoRA deriva */
@@ -2566,7 +2591,7 @@ const wan2gpExec = (o: ExecutorOptions): Executor => async (c) => {
             const kp = al0.map((x, i) => [x, ml0[i] ?? '1'] as const).filter(([x]) => !classifyH3Lora(path.basename(x)));
             hs['activated_loras'] = kp.map(([x]) => x); hs['loras_multipliers'] = kp.map(([, m]) => m).join(' '); }
           if (fm.pika) { (hs['activated_loras'] as string[] | undefined)?.length ? (hs['activated_loras'] as string[]).unshift(fm.pika) : (hs['activated_loras'] = [fm.pika]); const m2 = String(hs['loras_multipliers'] ?? '').split(/\s+/).filter(Boolean); hs['loras_multipliers'] = ['1', ...m2].join(' '); }
-          else c.log('luta: nem a Turbo Fusion 8 passos nem a Pika H3 Flex estão em loras/minimax_h3 — 8 passos sem acelerador');
+          else if (!fm.baked) c.log('luta: nem a Turbo Fusion 8 passos nem a Pika H3 Flex estão em loras/minimax_h3 — 8 passos sem acelerador');
         }
       } else hs['prompt'] = `${st.prefix ? st.prefix + ', ' : ''}${p}\n${fightDirection(fk, { finisher: !!c.scene!.finisher, anime, loras: st.loras.map((l) => l.file) })}`;
       c.log(`luta (${fk}${picked ? ', LoRAs escolhidas no roteiro' : ''}${c.scene!.finisher ? ', golpe final' : ''}${anime ? ', anime' : ''}${fk !== 'dialogo' ? `, formato BUNNY, ${h3.modelType}, ${(h3.settings as Record<string, unknown>)['num_inference_steps']} passos, ${(h3.settings as Record<string, unknown>)['resolution']}` : ''}): ${st.loras.map((l) => `${l.file.replace(/\.safetensors$/i, '')} ${l.strength}`).join(' + ') || 'nenhuma LoRA de luta instalada'}${st.notes.length ? ' · ' + st.notes.join('; ') : ''}`);
