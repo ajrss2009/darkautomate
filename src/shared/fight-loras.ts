@@ -208,7 +208,9 @@ export function bunnyFightPrompt(o: {
     const cam = [flat(s.framing), flat(s.camera)].filter(Boolean).join(', ');
     const line = s.line && s.speaker ? ` ${s.speaker.toUpperCase()} shouts mid-motion <d>[${o.lang ?? 'English'}] ${flat(s.line)}</d> without stopping the movement.` : '';
     const cut = i + 1 < n ? ` ${flat(s.cut) ? `CUT ON ${flat(s.cut).replace(/^cut on\s*/i, '').toUpperCase()}` : 'CUT ON THE IMPACT'}.` : o.finisher ? ' The final strike fills the frame with light, sparks and smoke for the transition.' : '';
-    return `[Shot ${i + 1} | ${clock(a)}-${clock(b)}] ${cam ? end(cam.charAt(0).toUpperCase() + cam.slice(1)) + ' ' : ''}${end(flat(s.action))}${line}${cut}`;
+    /* LADO DE CADA UMA em todo plano (Tifa × Lara v2 s16: trocavam de lado entre os cortes) — o 1º lutador do elenco à esquerda, o 2º à direita, salvo quando a ação já diz o lado ou descreve a passagem cruzada */
+    const sides = o.cast.length === 2 && !/\b(left|right|cross(es|ing)?|swap|past each other|spins? past)\b/i.test(flat(s.action)) ? ` ${o.cast[0]!.name} on the left of the frame, ${o.cast[1]!.name} on the right.` : '';
+    return `[Shot ${i + 1} | ${clock(a)}-${clock(b)}] ${cam ? end(cam.charAt(0).toUpperCase() + cam.slice(1)) + ' ' : ''}${end(flat(s.action))}${sides}${line}${cut}`;
   }).join('\n\n');
   return [
     `subject_definitions:\n${o.trigger ? o.trigger + '. ' : ''}${o.style ? end(flat(o.style)) + ' ' : ''}${subj}${weapons.length ? `\n\nEach weapon stays clearly visible with stable length, shape, and alignment, held in the same hand through every cut, parry, spin, crossing pass, and recovery; no weapon bends, melts, doubles or changes size.` : ''}${o.setting ? `\n\nThe setting is ${flat(o.setting).replace(/^the setting is\s*/i, '').replace(/\.$/, '')}.${anchors.length ? ` The fight moves across clear anchors: ${anchors.join(', ')}.` : ''}` : ''}`,
