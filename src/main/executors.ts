@@ -2574,6 +2574,9 @@ const wan2gpExec = (o: ExecutorOptions): Executor => async (c) => {
         const body = bunnyFightPrompt({ kind: fk, seconds: secs, style, trigger: st.prefix, cast, setting: c.scene!.setting, shots: (c.scene!.shots ?? []) as FightShot[], soundscape: c.scene!.soundscape, music: 'None. No music at all; only diegetic sound effects', lang: c.project.language && /^en/i.test(c.project.language) ? 'English' : (c.project.language ?? 'English'), finisher: !!c.scene!.finisher });
         hs['prompt'] = `${pre ? pre + '\n' : ''}${body}\n\n${fightDirection(fk, { finisher: !!c.scene!.finisher, anime, loras: st.loras.map((l) => l.file) })}`;
         if (fk === 'mao-livre' && weapon) hs['prompt'] += '\nUnarmed fight: no swords, blades or drawn weapons in anyone\'s hands; a sword, if shown, stays sheathed on its owner\'s back or belt for the whole shot.';
+        /* PLANO SOLO numa cena de luta (a mão no coldre, a encarada): só ela em quadro — sem isto o modelo inventava a adversária
+           copiando a mesma personagem (Tifa × Lara s07, 31/12: duas Laras trocando socos) */
+        if (cast.length === 1) hs['prompt'] += `\nOnly ${cast[0]!.name} appears in this shot; the opponent stays off-screen. Never show a second copy or double of ${cast[0]!.name}, no other person in frame.`;
         /* SAKUGA: quadros em 17k+5 (158 = 6,58 s, o do treino; 243 = 10,1 s) — fora disso a LoRA deriva */
         if (st.loras.some((l) => /sakuga/i.test(l.file))) { const fr = 17 * Math.max(1, Math.round((secs * 24 - 5) / 17)) + 5; hs['video_length'] = fr; }
         /* MAIS PASSOS só nas cenas de luta (usuário, 31/12: "a imagem distorce"): 4 passos na fase baixa do UltraFrame; as outras cenas ficam nos 2 do padrão */
@@ -2596,10 +2599,11 @@ const wan2gpExec = (o: ExecutorOptions): Executor => async (c) => {
         /* OPÇÃO DO PROJETO "Ação no pi-H3" (usuário, 31/12): a cena de ação vai para o pi-H3 DWD 4 passos (FL2VA) partindo de um 1º quadro
            com o elenco (Qwen Image 2.1) — ~2× mais rápido que o 10Eros e com efeitos mais nítidos; o rosto pode variar em close.
            Sem o 1º quadro, a cena fica no 10Eros. */
-        if (c.project.fightPiH3 && c.sceneDir) {
+        if (c.project.fightPiH3 && c.sceneDir && cast.length < 2) c.log('luta: plano solo — fica fora do pi-H3 (ele só tem o 1º quadro e inventava a adversária)');
+        if (c.project.fightPiH3 && c.sceneDir && cast.length >= 2) {
           const gen = path.join(c.sceneDir, 'frames', 'pi-start.png');
           const act = (c.scene!.shots ?? []).slice(0, 1).map((x) => String((x as { action?: string; description?: string }).action ?? (x as { description?: string }).description ?? '')).join(' ') || String(c.scene!.visualIntent ?? c.scene!.title ?? '');
-          const frame = fs.existsSync(gen) ? gen : await qwenFirstFrame(c, o, gen, `The START of the fight shot: ${act}`, Number(vars['seed']) || 1, anime ? '2D anime key frame' : undefined);
+          const frame = fs.existsSync(gen) ? gen : await qwenFirstFrame(c, o, gen, `The START of the fight shot: ${act}`, Number(vars['seed']) || 1, anime ? '2D anime key frame' : undefined, cast.map((x) => x.name));
           if (frame) {
             h3.modelType = 'minimax_h3_fl2va_pruned_pi_dwd_4step';
             for (const k of ['image_refs', 'video_prompt_type', 'num_inference_steps2', 'guidance2_scale', 'switch_threshold', 'guidance_phases', 'image_end']) delete hs[k];
@@ -3666,7 +3670,7 @@ async function qwenAngleRefresh(c: ExecContext, o: ExecutorOptions, file: string
 }
 
 /** 1º quadro sem plano do original (cena do remix além do fim do original): Qwen Image 2.1 Turbo com o elenco/cenário da cena */
-async function qwenFirstFrame(c: ExecContext, o: ExecutorOptions, gen: string, prompt: string, seed?: number, look?: string): Promise<string | undefined> {
+async function qwenFirstFrame(c: ExecContext, o: ExecutorOptions, gen: string, prompt: string, seed?: number, look?: string, names?: string[]): Promise<string | undefined> {
   if (!c.scene) return undefined;
   try {
       const refs = ref2vPictures(c.settings, c.project, c.projectDir, c.scene, { storyboard: false });
@@ -3675,7 +3679,9 @@ async function qwenFirstFrame(c: ExecContext, o: ExecutorOptions, gen: string, p
       /* só quem a cena NOMEIA, nome mais longo primeiro: "Helena (cinco anos depois)" não traz também a Helena grávida
          (Knockout ep1 s28/s29, 27/12: as duas lado a lado numa folha de estúdio) */
       let intent = `${sc0.visualIntent ?? ''} ${sc0.title ?? ''} ${sc0.speaker ?? ''}`.toLowerCase();
-      const named = new Set<string>();
+      const named = new Set<string>((names ?? []).map((n) => (c.project.characters ?? []).find((y) => y.name.trim().toUpperCase() === n.trim().toUpperCase())?.name ?? n));
+      /* names: quem o prompt de LUTA põe em cena — o pi-H3 parte só deste quadro; com uma lutadora só no quadro ele inventava
+         a adversária copiando a mesma (Tifa × Lara s07, 31/12: duas Laras) */
       for (const x of cast.filter((y) => y.p.role === 'character').sort((a, b) => b.p.name.length - a.p.name.length)) {
         const k = x.p.name.toLowerCase(); if (k && intent.includes(k)) { named.add(x.p.name); intent = intent.split(k).join(' '); }
       }
