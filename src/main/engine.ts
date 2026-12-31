@@ -1115,7 +1115,10 @@ export async function runRoute(opts: RunOptions): Promise<{ ok: boolean; error?:
     // cache: qualquer binding da cadeia com artefato válido evita reexecução
     const staleUpstream = REASSEMBLE_KINDS.has(step.kind) && step.dependsOn.find((d) => fresh.has(d));
     if (staleUpstream) emit({ t: 'log', stepId: step.id, sceneId, line: `"${staleUpstream}" foi refeita nesta execução → ${step.id} refeita (sem cache)` });
-    if (!opts.noCache && !staleUpstream) {
+    /* REFAZER SÓ CENAS (sceneIds sem stepIds): o sem-cache vale para as etapas das cenas; roteiro, bíblia e plano (etapas do projeto)
+       ficam no cache — senão o plano inteiro era reescrito e o projeto perdia as cenas prontas (Tifa × Lara, 31/12) */
+    const keepProject = !scene && !!opts.only?.sceneIds?.length && !opts.only?.stepIds?.length;
+    if ((!opts.noCache || keepProject) && !staleUpstream) {
       for (const b of bindings) {
         const hit = cache[cacheKey(project, step, b, scene)];
         if (hit && hit.length > 0 && hit.every((f) => fs.existsSync(f)) && !emptyPlan(step, hit)) {

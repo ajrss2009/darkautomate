@@ -679,6 +679,34 @@ export function hqMissingLines(text: string, reading: string): string[] {
   }
   return out;
 }
+/** PLANO DA LUTA conferido (Tifa × Lara, 31/12: a skill pedia 3 combinações de ~3,3 s com os dois lutadores e o plano saiu com
+    cenas de 8 s, 1 ou 2 planos e muito "One person in frame" — clipes parados ou com a adversária inventada). Função pura. */
+export function fightPlanIssues(plan: string, names: string[]): string[] {
+  let arr: Array<{ id?: string; fight?: string; finisher?: boolean; durationSec?: number; shots?: Array<{ action?: string; camera?: string; line?: string }> }> = [];
+  try { const j = JSON.parse(plan) as unknown; arr = (Array.isArray(j) ? j : ((j as { scenes?: unknown[] }).scenes ?? [])) as typeof arr; } catch { return []; }
+  const N = names.map((n) => n.trim().toUpperCase()).filter(Boolean);
+  const out: string[] = [];
+  const noKind = arr.filter((sc) => !['dialogo', 'mao-livre', 'armas', 'gun-fu', 'poderes'].includes(String(sc.fight ?? ''))).map((sc) => sc.id ?? '?');
+  if (noKind.length) out.push(`cenas sem o campo fight (dialogo | mao-livre | armas | gun-fu | poderes): ${noKind.slice(0, 12).join(', ')}${noKind.length > 12 ? '…' : ''} — é OBRIGATÓRIO em todas`);
+  const fights = arr.filter((sc) => sc.fight && sc.fight !== 'dialogo');
+  const total = arr.reduce((t, sc) => t + Number(sc.durationSec ?? 0), 0);
+  if (total > 0 && fights.reduce((t, sc) => t + Number(sc.durationSec ?? 0), 0) < total * 0.5) out.push('menos da metade da duração é luta — pelo menos 60% do filme é luta');
+  for (const sc of arr) {
+    if (!sc.fight || sc.fight === 'dialogo') continue;
+    const id = sc.id ?? '?'; const shots = sc.shots ?? [];
+    if (Number(sc.durationSec ?? 0) < 9.5) out.push(`${id}: cena de luta com ${sc.durationSec ?? '?'} s — faça 10 s (o golpe final até 15 s)`);
+    if (shots.length < 3) out.push(`${id}: cena de luta com ${shots.length} plano(s) — faça EXATAMENTE 3 shots de ~3,3 s, cada um uma combinação de 3 a 5 movimentos`);
+    shots.forEach((x, i) => {
+      const act = String(x.action ?? '');
+      const who = N.filter((n) => act.toUpperCase().includes(n));
+      if (/one person in frame/i.test(act) || (N.length >= 2 && who.length < 2)) out.push(`${id} shot ${i + 1}: só um lutador no plano — os DOIS lutadores em quadro trocando golpes (ataque → defesa → contra-ataque)`);
+      else if (act.split(/\s+/).length < 18) out.push(`${id} shot ${i + 1}: ação curta demais — narre a combinação golpe a golpe (quem ataca, onde pega, como o outro responde, por que vem o próximo)`);
+      if (/\b(static|slow|locked[- ]off|small amplitude)\b/i.test(String(x.camera ?? ''))) out.push(`${id} shot ${i + 1}: câmera parada ou lenta ("${x.camera}") — use câmera dinâmica`);
+      if (String(x.line ?? '').split(/\s+/).filter(Boolean).length > 6) out.push(`${id} shot ${i + 1}: fala com mais de 6 palavras na luta — encurte ou leve para uma cena de diálogo`);
+    });
+  }
+  return out;
+}
 /** Plano de cenas contra o roteiro: falas cobertas, planos vazios e número de cenas para a duração. Função pura. */
 export function hqPlanIssues(plan: string, script: string, targetSec: number, reading = ''): string[] {
   let arr: Array<{ id?: string; narration?: string; shots?: Array<{ line?: string; action?: string; speaker?: string }> }> = [];
@@ -1093,6 +1121,25 @@ const harnessExec = (o: ExecutorOptions): Executor => async (c) => {
         const okJson = c.step.kind !== 'scene_plan' || (() => { try { JSON.parse(raw); return true; } catch { return false; } })();
         if (raw && okJson && !(c.step.kind === 'script' && looksLikeReading(raw))) fs.writeFileSync(file, raw);
         else if (raw && c.step.kind === 'script' && looksLikeReading(raw)) c.log('correção descartada: o modelo devolveu a LEITURA em vez do roteiro');
+      }
+      validateText(c.step.kind, file);
+    }
+  }
+  /* LUTAS: o plano tem de seguir o formato da skill (3 combinações com os dois lutadores) — confere e pede a correção (até 2×) */
+  if (c.step.kind === 'scene_plan' && /^drama-lutas-epicas/.test(c.project.routeId ?? c.project.skillId ?? '')) {
+    const names = (c.project.characters ?? []).map((x) => x.name).filter(Boolean);
+    for (let fix = 1; fix <= 2 && !c.signal.aborted; fix++) {
+      const cur = fs.readFileSync(file, 'utf8');
+      const issues = fightPlanIssues(cur, names);
+      if (!issues.length) { if (fix > 1) c.log('plano da luta: formato conferido ✓'); break; }
+      c.log(`⚠ plano da luta fora do formato (${issues.length}): ${issues.slice(0, 8).join(' · ')} — pedindo a correção (${fix}/2)`);
+      const ask = `O arquivo ${path.basename(file)} abaixo é o plano de cenas de um curta de LUTA, mas as cenas de luta não seguem o formato pedido. Problemas que o app encontrou:\n- ${issues.join('\n- ')}\n\nReescreva o arquivo INTEIRO (mesmo JSON, mesmas cenas e falas de diálogo) corrigindo TODOS esses pontos: cada cena de luta com 10 s (golpe final até 15 s) e EXATAMENTE 3 shots de ~3,3 s; em cada shot os DOIS lutadores em quadro, pelo nome em MAIÚSCULAS, numa combinação de 3 a 5 movimentos encadeados (quem ataca primeiro, onde o golpe pega, como o outro responde com aparo, desvio ou abaixar assimétricos, e o contra-ataque); a iniciativa troca a cada shot; "camera" dinâmica (low fast push-in, circular tracking, whip pan, crash zoom, handheld rush), "anchor" e "cut" em cada shot; falas na luta com no máximo 6 palavras. Responda SÓ com o JSON.\n\n${cur}`;
+      const t2 = Date.now();
+      const r2 = await runHarness(cfg, { cwd, prompt: ask, model, effort, signal: c.signal, onLine: c.log, timeoutSec: stepTimeoutSec(c.step, c.project.targetDurationSec) + 30, env, schema,
+        tools: schema ? undefined : { roots: [c.projectDir], allowShell: false } });
+      { /* o JSON da resposta vale mesmo num harness que não grava o arquivo (o pedido diz: responda SÓ com o JSON) */
+        const raw = prov.stripFences(r2.stdout).trim();
+        if (fs.statSync(file).mtimeMs < t2 && raw && (() => { try { const j = JSON.parse(raw) as unknown; return Array.isArray(j) || Array.isArray((j as { scenes?: unknown }).scenes); } catch { return false; } })()) fs.writeFileSync(file, raw);
       }
       validateText(c.step.kind, file);
     }
