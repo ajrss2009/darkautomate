@@ -13,7 +13,7 @@ import * as path from 'node:path';
 import type { Binding, Project, Scene, Settings } from '../shared/types';
 import type { ExecContext, ExecResult, Executor } from './engine';
 import { saveProject } from './engine';
-import { GAME_3D, GAME_3D_STYLE, nijiPhotoStyle, portraitStyleOf, NIJI_PHOTO, SEMI_REAL, SEMI_REAL_STYLE, STYLE_WORDS, styleKind, type StyleKind, applyCharacters, charDir, charFile, findByName, generateReferenceImage, getCharacter, isRealAnimal, listCharacters, lookSpecies, referenceFile, syncBibleToLibrary } from './characters';
+import { GAME_3D, GAME_3D_STYLE, GAME_3D_PEOPLE, nijiPhotoStyle, portraitStyleOf, NIJI_PHOTO, SEMI_REAL, SEMI_REAL_STYLE, STYLE_WORDS, styleKind, type StyleKind, applyCharacters, charDir, charFile, findByName, generateReferenceImage, getCharacter, isRealAnimal, listCharacters, lookSpecies, referenceFile, syncBibleToLibrary } from './characters';
 import { createHash } from 'node:crypto';
 import { characterSheet } from './prompts';
 import { attachmentPath, characterPhoto } from './attachments';
@@ -838,8 +838,8 @@ async function outfitRefs(c: ExecContext, executors: Partial<Record<Binding['typ
         const exec = executors[b.type]; if (!exec) continue;
         const withRef = b.type === 'flow' && !!base;
         const prompt = withRef
-          ? `The SAME person as in the attached reference picture (${name}: identical face, hair, skin and age; body exactly as described: ${identity}), now wearing ${outfit}. One single full-body figure, front view, standing, neutral expression, plain light grey studio background, soft even light, sharp focus, ${styleKind(style) === 'photo' ? 'photorealistic' : (styleKind(style) === '3d' && GAME_3D.test(style) ? GAME_3D_STYLE : STYLE_WORDS[styleKind(style) as Exclude<StyleKind, 'photo'>])}. Only the clothing changes. Style: ${style}.`
-          : `Full-body studio ${styleKind(style) === 'photo' ? 'photograph' : 'portrait'} of ${name} standing alone in the center of the frame: ${identity}, wearing ${outfit}${pc.look && /\b\d{1,3}[- ]year[- ]old\b/i.test(pc.look) ? '' : ''}. A single front-facing full-body figure filling the frame from head to feet, neutral expression, plain empty light grey backdrop around the figure, soft even studio light, sharp focus, ${styleKind(style) === 'photo' ? 'photorealistic, cinematic' : (styleKind(style) === '3d' && GAME_3D.test(style) ? GAME_3D_STYLE : STYLE_WORDS[styleKind(style) as Exclude<StyleKind, 'photo'>])}. Style: ${style}.`;
+          ? `The SAME person as in the attached reference picture (${name}: identical face, hair, skin and age; body exactly as described: ${identity}), now wearing ${outfit}. One single full-body figure, front view, standing, neutral expression, plain light grey studio background, soft even light, sharp focus, ${styleKind(style) === 'photo' ? 'photorealistic' : (styleKind(style) === '3d' && GAME_3D.test(style) ? `${GAME_3D_STYLE}, ${GAME_3D_PEOPLE}` : STYLE_WORDS[styleKind(style) as Exclude<StyleKind, 'photo'>])}. Only the clothing changes. Style: ${style}.`
+          : `Full-body studio ${styleKind(style) === 'photo' ? 'photograph' : 'portrait'} of ${name} standing alone in the center of the frame: ${identity}, wearing ${outfit}${pc.look && /\b\d{1,3}[- ]year[- ]old\b/i.test(pc.look) ? '' : ''}. A single front-facing full-body figure filling the frame from head to feet, neutral expression, plain empty light grey backdrop around the figure, soft even studio light, sharp focus, ${styleKind(style) === 'photo' ? 'photorealistic, cinematic' : (styleKind(style) === '3d' && GAME_3D.test(style) ? `${GAME_3D_STYLE}, ${GAME_3D_PEOPLE}` : STYLE_WORDS[styleKind(style) as Exclude<StyleKind, 'photo'>])}. Style: ${style}.`;
         try {
           const img = await genOutfitImage(c, exec, b, prompt, name, withRef ? base : undefined);
           fs.mkdirSync(path.dirname(dst), { recursive: true }); fs.copyFileSync(img, dst);

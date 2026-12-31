@@ -3689,6 +3689,10 @@ async function qwenFirstFrame(c: ExecContext, o: ExecutorOptions, gen: string, p
           if (fs.existsSync(pf)) { cast.unshift({ p: { role: 'location', name: sc0.location } as (typeof cast)[number]['p'], f: pf }); break; }
         }
       }
+      /* UMA imagem por personagem, a com rosto: a folha 3/4 tem o rosto borrado e, mandada junto como "TIFA" de novo, virava
+         outra pessoa no quadro (Tifa × Lara s01, 31/12: um homem sem camisa no lugar dela) */
+      { const seen = new Set<string>(); const blurred = (f?: string) => /--folha|folha|sheet/i.test(path.basename(f ?? ''));
+        cast = [...cast].sort((x, y) => Number(blurred(x.f)) - Number(blurred(y.f))).filter((x) => { if (x.p.role !== 'character') return true; const k = x.p.name.trim().toUpperCase(); if (seen.has(k)) return false; seen.add(k); return true; }); }
       cast = cast.sort((x, y) => (x.p.role === 'location' ? -1 : 0) - (y.p.role === 'location' ? -1 : 0)).slice(0, 5);
       const res = ff.resolution(c.project.aspect);
       const sz = fitArea(res.w, res.h, 1, 16);
@@ -3697,7 +3701,7 @@ async function qwenFirstFrame(c: ExecContext, o: ExecutorOptions, gen: string, p
       const wan = Wan2gpClient.get(c.settings.wan2gp!, path.join(o.toolsDir ?? path.resolve(__dirname, '../../tools'), 'wan2gp_bridge.py'));
       c.log(`sem quadro de abertura: gerando o 1º quadro no Qwen Image 2.1 com ${cast.length} referência(s)…`);
       const r = await wan.generate('qwen_image_21_turbo_7B', {
-        prompt: `${cast.length ? roles + '. Keep each character\'s exact face, hair and clothing. ' : ''}${look ? `A ${look} still` : 'A cinematic live-action film still'}${sc0.location ? ` in the ${sc0.location}` : ''}: the characters are inside the ${look ? '' : 'real '}environment, interacting naturally, in the poses of the action — NOT a character reference sheet, NOT a line-up of people standing side by side, NO plain or grey studio background.${sc0.setting ? ` Lighting and set: ${sc0.setting}.` : ''} Action: ${prompt.slice(0, 1400)}`,
+        prompt: `${cast.length ? roles + `. Keep each character's exact face, hair and clothing. ${cast.filter((x) => x.p.role === 'character').length === 1 ? 'Only ' + cast.find((x) => x.p.role === 'character')!.p.name + ' is in the frame, nobody else. ' : 'Only these characters are in the frame, nobody else. '}` : ''}${look ? `A ${look} still` : 'A cinematic live-action film still'}${sc0.location ? ` in the ${sc0.location}` : ''}: the characters are inside the ${look ? '' : 'real '}environment, interacting naturally, in the poses of the action — NOT a character reference sheet, NOT a line-up of people standing side by side, NO plain or grey studio background.${sc0.setting ? ` Lighting and set: ${sc0.setting}.` : ''} Action: ${prompt.slice(0, 1400)}`,
         ...(cast.length ? { image_refs: cast.map((x) => x.f!), video_prompt_type: hasBg ? 'KI' : 'I' } : {}),
         image_mode: 1, resolution: `${sz.width}x${sz.height}`, num_inference_steps: 8, guidance_scale: 1, seed: seed || 1, batch_size: 1,
       }, c.signal, c.log);

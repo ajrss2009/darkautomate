@@ -344,7 +344,9 @@ export const portraitStyleOf = (style = ''): string => (styleKind(style) === 'ni
 /* 3D DE GAME (cinemática AAA, Tifa × Lara 31/12): "3D" com videogame/cutscene/AAA/Unreal é render realista e detalhado, não desenho animado estilo Pixar */
 export const GAME_3D = /video\s?game|videogame|\bgames?\b|cutscene|\baaa\b|unreal/i;
 /* sem a palavra c-a-r-t-o-o-n: styleKind leria o estilo como 2D */
-export const GAME_3D_STYLE = 'hyper-detailed 3D AAA video game cinematic render (Unreal Engine 5 cutscene quality), realistic adult proportions, realistic skin with pores and sweat, strand-level hair, detailed fabric and leather textures, volumetric light, depth of field, game-engine realism (not a stylized animated feature, no oversized eyes)';
+export const GAME_3D_STYLE = 'hyper-detailed 3D AAA video game cinematic render (Unreal Engine 5 cutscene quality), photoreal materials and textures, volumetric light, depth of field, game-engine realism (not a stylized animated feature)';
+/* só no RETRATO de pessoa: no cenário estas palavras punham um homem no salão vazio (Tifa × Lara, 31/12) */
+export const GAME_3D_PEOPLE = 'realistic adult proportions, realistic skin with pores and sweat, strand-level hair, detailed fabric and leather, no oversized eyes';
 export function styleWords(style = ''): string {
   const k = styleKind(style);
   if (k === '3d' && GAME_3D.test(style)) return GAME_3D_STYLE;
