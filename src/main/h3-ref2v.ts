@@ -377,7 +377,9 @@ export function buildRef2vPrompt(spec: H3SceneSpec): string {
       const me = s.speaker.trim().toUpperCase();
       bits.push(`${me} is the only person in this shot, alone in ${me}'s own place, holding the corded telephone handset to the ear and speaking into it, eyes slightly down or into the distance, never into the camera lens; ${phone.filter((n) => n !== me).join(' and ')} is somewhere else and does not appear in this shot.`);
     } else {
-      const castNames = pics.filter((p) => p.role === 'character').map((p) => p.name.trim().toUpperCase()).filter((n) => !dead.includes(n));
+      /* um nome por personagem: close do rosto + folha de corpo contavam como DUAS pessoas e o plano solo ganhava
+         "The two face each other…" — saía uma gêmea (Tifa × Lara s25, 31/12) */
+      const castNames = [...new Set(pics.filter((p) => p.role === 'character').map((p) => p.name.trim().toUpperCase()).filter((n) => !dead.includes(n)))];
       const gaze = /toward|towards|looks? at|look(?:s|ing)? (?:left|right)|facing|profile|across|turns? to|off-screen|face each other|to each other|eyes on/i;
       if (far) bits.push(/behind|from the back|backs?\b|walking away/i.test(s.action ?? '') ? 'They are seen from behind, faces not visible.' : 'The figures stay small and far away, faces not visible; the landscape fills most of the frame.');
       else if (!empty && !s.thought && castNames.length >= 2 && !gaze.test(s.action ?? '')) {
