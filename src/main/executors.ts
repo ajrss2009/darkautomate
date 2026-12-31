@@ -5797,7 +5797,8 @@ const builtinExec = (o: ExecutorOptions): Executor => async (c) => {
     const music = fs.readdirSync(c.outDir).filter((f) => /^music.(mp3|wav|m4a|ogg|flac|aac)$/i.test(f))
       .sort((a, b) => fs.statSync(path.join(c.outDir, b)).mtimeMs - fs.statSync(path.join(c.outDir, a)).mtimeMs)[0];
     /* volume da trilha: o do editor (projeto) vence o da rota; 0 = mudo (mudo da faixa também) */
-    const musicVol = c.project.tracks?.music?.muted ? 0 : (c.project.musicVolume ?? Number(params.musicVolume ?? 0.05));
+    /* sem trilha (opção do projeto, ou a skill de lutas, que não gera música — 30/12): uma music.* velha em out/ não entra */
+    const musicVol = c.project.musicOff || /lutas/.test(String(c.project.skillId ?? c.project.routeId ?? '')) || c.project.tracks?.music?.muted ? 0 : (c.project.musicVolume ?? Number(params.musicVolume ?? 0.05));
     /* TRILHA REATIVA (histórias): o volume sobe e desce com a intensidade de cada cena, na timeline real */
     const env = music && musicVol > 0 && wantsScore(c.project) && c.project.reactiveScore !== false && params.reactiveScore !== false ? scoreEnvelope(c.project, timeline) : undefined;
     if (env) c.log(`trilha reativa: ${env.changes} mudança(s) de intensidade, ${env.peaks} pico(s) de tensão`);
