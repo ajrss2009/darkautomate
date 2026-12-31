@@ -39,7 +39,7 @@ function runPy(python: string, args: string[], signal: AbortSignal): Promise<{ c
 
 let opencvTried = false;
 /** Rostos no trecho (face_track.py + OpenCV; instala o opencv-python-headless uma vez). Sem OpenCV: [] (centro). */
-async function trackFaces(c: ShortsCtx, src: string, m: Moment, out: string): Promise<{ points: Array<{ t: number; cx: number }>; width?: number; height?: number }> {
+export async function trackFaces(c: Pick<ShortsCtx, 'settings' | 'toolsDir' | 'signal' | 'log'>, src: string, m: Moment, out: string): Promise<{ points: Array<{ t: number; cx: number }>; width?: number; height?: number }> {
   const script = path.join(c.toolsDir, 'face_track.py');
   if (!fs.existsSync(script)) { c.log('shorts: face_track.py ausente — enquadramento no centro'); return { points: [] }; }
   const python = c.settings.whisper?.python || 'python';

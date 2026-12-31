@@ -1,4 +1,5 @@
 import { httpFetch } from './http';
+import { reframeVertical } from './reframe';
 import { normalizeShots } from './h3-ref2v';
 import { BUILTIN_AGENTS } from './agents-builtin';
 import { detectBins, probeBins, run } from './ffmpeg';
@@ -887,6 +888,7 @@ function mcpDeps() {
     runProject: (id: string, only?: Only, _resume?: boolean, noCache?: boolean) => startRun(id, only, !!noCache),
     cancelProject: (id: string) => { const ac = running.get(id); if (!ac) return false; ac.abort(); return true; },
     renderFinal: (id: string) => { const p = ops.readProject(settings, id); return startRun(id, { stepIds: finalizeSteps(p, [], true) }, true); },
+    reframeVertical: (id: string) => { void reframeVertical({ settings, projectDir: projectDirOf(settings, id), toolsDir: toolsDir(), signal: AbortSignal.timeout(3 * 3600_000), log: (l) => console.log(`[9:16] ${id}: ${l}`) }).catch((e) => console.error(`[9:16] ${id}: falhou — ${(e as Error).message}`)); },
     running: () => [...running.keys()],
     progressOf: (id: string) => progressByProject.get(id) ?? null,
     runBatch: async (ids: string[], concurrency = 1) => {

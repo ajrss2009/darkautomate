@@ -33,6 +33,7 @@ export interface McpDeps {
   /** linhas da aba Projetos (status, miniaturas, mídia…) */
   listRows: () => Promise<Array<Record<string, unknown>>>;
   runProject: (id: string, only?: { stepIds?: string[]; sceneIds?: string[] }, resume?: boolean, noCache?: boolean) => Promise<{ ok: boolean; error?: string }>;
+  reframeVertical?: (id: string) => void;
   cancelProject: (id: string) => boolean;
   renderFinal: (id: string) => Promise<{ ok: boolean; error?: string }>;
   running: () => string[];
@@ -150,6 +151,11 @@ export const MCP_TOOLS: McpTool[] = [
     name: 'filmforge_log',
     description: 'Log da última execução do projeto (mais recente no fim).',
     inputSchema: obj({ projectId: str('id do projeto'), tail: num('quantas linhas (padrão 80)') }, ['projectId']),
+  },
+  {
+    name: 'filmforge_reframe_vertical',
+    description: 'Reenquadra o vídeo final 16:9 em 9:16 (sem gerar de novo), seguindo o rosto cena a cena. Assíncrono; saída out/final-9x16.mp4.',
+    inputSchema: obj({ projectId: str('id do projeto') }, ['projectId']),
   },
   {
     name: 'filmforge_render_final',
@@ -453,6 +459,12 @@ export function createMcpServer(deps: McpDeps) {
         const p = project();
         const tail = typeof args.tail === 'number' ? Math.max(1, Math.min(2000, args.tail)) : 80;
         return text((p.log ?? []).slice(-tail).join('\n') || '(sem log ainda)');
+      }
+      case 'filmforge_reframe_vertical': {
+        const id = need('projectId');
+        if (!deps.reframeVertical) throw new Error('reenquadrar indisponível neste modo');
+        deps.reframeVertical(id);
+        return text(`reenquadramento 9:16 de ${id} iniciado (saída out/final-9x16.mp4)`);
       }
       case 'filmforge_render_final': {
         const id = need('projectId');
