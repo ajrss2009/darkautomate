@@ -2,6 +2,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import type { Settings } from '../shared/types';
 import * as ff from './ffmpeg';
+import { titleCardAt } from './cinema';
 import { cameraPath, cropXExpr } from './long-shorts';
 import { trackFaces } from './long-shorts-run';
 
@@ -22,17 +23,37 @@ export async function reframeVertical(o: { settings: Settings; projectDir: strin
   const cropW = Math.min(W, Math.round((H * 9) / 16 / 2) * 2);
   const dir = path.join(out, 'vertical');
   fs.mkdirSync(dir, { recursive: true });
+  /* CARTELA DE TÍTULO (gravada no final 16:9): recortar cortava o texto — nesse intervalo vai o quadro inteiro
+     sobre o próprio quadro desfocado (Tifa × Lara, 31/12) */
+  const total = tl.scenes.reduce((a, x) => Math.max(a, x.start + x.seconds), 0);
+  const title = fs.existsSync(path.join(out, 'title-card.txt')) ? titleCardAt(tl.scenes[0]?.seconds ?? 0, total) : undefined;
+  const fit = `split[a][b];[a]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,boxblur=24:2[bg];[b]scale=1080:-2:flags=lanczos[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2,fps=30`;
   const segs: string[] = [];
   for (const [i, sc] of tl.scenes.entries()) {
     if (o.signal.aborted) throw new Error('cancelado');
-    const seg = path.join(dir, `${String(i + 1).padStart(2, '0')}-${sc.id}.mp4`);
-    segs.push(seg);
-    if (fs.existsSync(seg) && fs.statSync(seg).size > 10_000) continue;
-    const tr = await trackFaces(o, src, { start: sc.start, end: sc.start + sc.seconds }, seg.replace(/\.mp4$/, '.faces.json'));
-    const x = tr.points.length ? cropXExpr(cameraPath(tr.points, sc.seconds), W, cropW) : String(Math.round((W - cropW) / 2));
-    await ff.run(o.settings.ffmpeg, ['-y', '-ss', sc.start.toFixed(3), '-t', sc.seconds.toFixed(3), '-i', src, '-an',
-      '-vf', `crop=${cropW}:${H}:x='${x}':y=0,scale=1080:1920:flags=lanczos,fps=30`, '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '19', '-pix_fmt', 'yuv420p', seg], o.signal);
-    o.log(`9:16 ${i + 1}/${tl.scenes.length} ${sc.id}: ${tr.points.length ? `seguindo o rosto (${tr.points.length} pontos)` : 'sem rosto — centro'}`);
+    const end = sc.start + sc.seconds;
+    /* pedaços da cena: antes / durante / depois da cartela */
+    const cuts = [sc.start, ...(title ? [title.start, title.start + title.seconds] : []).filter((t) => t > sc.start + 0.05 && t < end - 0.05), end];
+    let tr: Awaited<ReturnType<typeof trackFaces>> | undefined;
+    for (let k = 0; k + 1 < cuts.length; k++) {
+      const a0 = cuts[k]!, a1 = cuts[k + 1]!;
+      const seg = path.join(dir, `${String(i + 1).padStart(2, '0')}-${sc.id}${cuts.length > 2 ? `-${k + 1}` : ''}.mp4`);
+      segs.push(seg);
+      if (fs.existsSync(seg) && fs.statSync(seg).size > 10_000) continue;
+      const inTitle = !!title && a0 >= title.start - 0.05 && a1 <= title.start + title.seconds + 0.05;
+      let vf = fit;
+      if (!inTitle) {
+        tr ??= await trackFaces(o, src, { start: sc.start, end }, path.join(dir, `${String(i + 1).padStart(2, '0')}-${sc.id}.faces.json`));
+        /* falsos rostos (buraco de bala, joelho) são bem menores que o rosto real da cena: fora (s16, 31/12) */
+        const big = Math.max(0, ...tr.points.map((p) => Number((p as { fw?: number }).fw ?? 0)));
+        const pts = tr.points.filter((p) => !big || Number((p as { fw?: number }).fw ?? big) >= big * 0.6).map((p) => ({ ...p, t: p.t - (a0 - sc.start) }));
+        const x = pts.length ? cropXExpr(cameraPath(pts, a1 - a0, { centerUntilFirst: true }), W, cropW) : String(Math.round((W - cropW) / 2));
+        vf = `crop=${cropW}:${H}:x='${x}':y=0,scale=1080:1920:flags=lanczos,fps=30`;
+      }
+      await ff.run(o.settings.ffmpeg, ['-y', '-ss', a0.toFixed(3), '-t', (a1 - a0).toFixed(3), '-i', src, '-an',
+        '-vf', vf, '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '19', '-pix_fmt', 'yuv420p', seg], o.signal);
+      o.log(`9:16 ${i + 1}/${tl.scenes.length} ${sc.id}${cuts.length > 2 ? ` (${k + 1})` : ''}: ${inTitle ? 'cartela — quadro inteiro' : tr?.points.length ? `seguindo o rosto (${tr.points.length} pontos)` : 'sem rosto — centro'}`);
+    }
   }
   const list = path.join(dir, 'list.txt');
   fs.writeFileSync(list, segs.map((s) => `file '${s.replace(/\\/g, '/').replace(/'/g, "'\\''")}'`).join('\n'));

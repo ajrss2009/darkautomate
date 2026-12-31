@@ -110,10 +110,11 @@ export function fallbackMoments(sentences: Sentence[], n: number, duration: numb
  * Caminho da câmera (centro x normalizado 0..1) a partir dos rostos detectados: zona morta (só mexe quando o rosto
  * sai 8% do centro do quadro), mudança de pessoa vira corte seco e o resto é suave. Sem rosto: centro. Função pura.
  */
-export function cameraPath(points: Array<{ t: number; cx: number }>, duration: number, o: { deadZone?: number; step?: number } = {}): Array<{ t: number; x: number }> {
+export function cameraPath(points: Array<{ t: number; cx: number }>, duration: number, o: { deadZone?: number; step?: number; centerUntilFirst?: boolean } = {}): Array<{ t: number; x: number }> {
   const dz = o.deadZone ?? 0.08, step = o.step ?? 0.5;
   const keys: Array<{ t: number; x: number }> = [];
-  let x = points.length ? points[0]!.cx : 0.5;
+  /* centerUntilFirst: antes do 1º rosto a câmera fica no centro (o 1º rosto pode só aparecer no fim do plano) */
+  let x = points.length && !(o.centerUntilFirst && points[0]!.t > step) ? points[0]!.cx : 0.5;
   let pi = 0;
   for (let t = 0; t <= duration + 1e-6; t += step) {
     const near = points.filter((p) => Math.abs(p.t - t) <= step * 0.75);
