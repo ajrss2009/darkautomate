@@ -110,6 +110,7 @@ export const MCP_TOOLS: McpTool[] = [
       stepIds: arr('executar só estas etapas da rota', { type: 'string' }),
       sceneIds: arr('executar só estas cenas', { type: 'string' }),
       fresh: bool('refazer sem cache (ex.: depois de trocar voz ou referência); o clipe anterior das cenas escolhidas é substituído'),
+      reroll: bool('outra tomada: nova semente nas cenas de sceneIds (como "Outra tomada" na interface); implica fresh'),
     }, ['projectId']),
   },
   {
@@ -381,7 +382,13 @@ export function createMcpServer(deps: McpDeps) {
         const only = (Array.isArray(args.stepIds) || Array.isArray(args.sceneIds))
           ? { stepIds: args.stepIds as string[] | undefined, sceneIds: args.sceneIds as string[] | undefined } : undefined;
         const resume = args.resume === true;
-        const r = await deps.runProject(id, only, resume, args.fresh === true);
+        const reroll = args.reroll === true && Array.isArray(args.sceneIds) && args.sceneIds.length > 0;
+        if (reroll) {
+          const p = project();
+          for (const sc of p.scenes ?? []) if ((args.sceneIds as string[]).includes(sc.id)) sc.variation = (sc.variation ?? 0) + 1;
+          ops.saveProjectFile(s, p);
+        }
+        const r = await deps.runProject(id, only, resume, args.fresh === true || reroll);
         return text(r.ok ? `execução de ${id} iniciada (acompanhe com filmforge_status)` : `não foi possível executar: ${r.error ?? 'erro'}`, !r.ok);
       }
       case 'filmforge_batch_run': {
