@@ -2578,11 +2578,20 @@ const wan2gpExec = (o: ExecutorOptions): Executor => async (c) => {
         if (fk === 'mao-livre' && weapon) hs['prompt'] += '\nUnarmed fight: no swords, blades or drawn weapons in anyone\'s hands; a sword, if shown, stays sheathed on its owner\'s back or belt for the whole shot.';
         /* PLANO SOLO numa cena de luta (a mão no coldre, a encarada): só ela em quadro — sem isto o modelo inventava a adversária
            copiando a mesma personagem (Tifa × Lara s07, 31/12: duas Laras trocando socos) */
-        if (cast.length === 1) hs['prompt'] += `\nOnly ${cast[0]!.name} appears in this shot; the opponent stays off-screen. Never show a second copy or double of ${cast[0]!.name}, no other person in frame.`;
+        /* PLANO SOLO: o texto de LUTA (golpes contra alguém) fazia o modelo pôr uma segunda pessoa para apanhar — mesmo com "só ela".
+           Fica o prompt da própria cena (planos com "One person in frame") e saem as LoRAs de combate (Tifa × Lara s01, 31/12) */
+        if (cast.length === 1) {
+          hs['prompt'] = `${p}\nOnly ${cast[0]!.name} appears in this shot; the opponent stays off-screen. Never show a second copy or double of ${cast[0]!.name}, no other person in frame.`;
+          const drop = new Set(st.loras.map((l) => l.file)); const al1 = (hs['activated_loras'] as string[] | undefined) ?? []; const ml1 = String(hs['loras_multipliers'] ?? '').split(/\s+/).filter(Boolean);
+          const kp1 = al1.map((x, k) => [x, ml1[k] ?? '1'] as const).filter(([x]) => !drop.has(x) || /BUNNY_Pure_2D|Motion_Repair/i.test(x));
+          hs['activated_loras'] = kp1.map(([x]) => x); hs['loras_multipliers'] = kp1.map(([, m]) => m).join(' ');
+          c.log(`luta: plano solo de ${cast[0]!.name} — prompt da cena, sem LoRAs de combate`);
+        }
         /* SAKUGA: quadros em 17k+5 (158 = 6,58 s, o do treino; 243 = 10,1 s) — fora disso a LoRA deriva */
         if (st.loras.some((l) => /sakuga/i.test(l.file))) { const fr = 17 * Math.max(1, Math.round((secs * 24 - 5) / 17)) + 5; hs['video_length'] = fr; }
         /* MAIS PASSOS só nas cenas de luta (usuário, 31/12: "a imagem distorce"): 4 passos na fase baixa do UltraFrame; as outras cenas ficam nos 2 do padrão */
-        if (isUltraFrame(h3.modelType)) {
+        /* plano solo não é troca de golpes: fica no UltraFrame, como as partes calmas (usuário, 31/12) */
+        if (isUltraFrame(h3.modelType) && cast.length >= 2) {
           /* só mais passos, na resolução padrão (720p): 1080p deixava cada clipe 2–3× mais lento sem ser o que corrige a distorção (usuário, 31/12) */
           /* CENA DE AÇÃO: MiniMax H3 SINGULARITY V3 (Ref2VA com camadas do FL2VA, afinado para combate) + Turbo Fusion 8 passos (ou a Pika H3 Flex), 8 passos
              (usuário, 30/12: "ficou muito melhor que o PDD"; o PDD podado borrava GunFu e anime). Sem o V3 instalável, Ref2VA completo + Pika.
