@@ -341,8 +341,13 @@ export const STYLE_WORDS: Record<Exclude<StyleKind, 'photo'>, string> = {
 
 /** Rótulo do estilo do retrato (niji-foto separado do niji pintado). */
 export const portraitStyleOf = (style = ''): string => (styleKind(style) === 'niji' && NIJI_PHOTO.test(style) ? 'niji-foto' : styleKind(style));
+/* 3D DE GAME (cinemática AAA, Tifa × Lara 31/12): "3D" com videogame/cutscene/AAA/Unreal é render realista e detalhado, não desenho animado estilo Pixar */
+export const GAME_3D = /video\s?game|videogame|\bgames?\b|cutscene|\baaa\b|unreal/i;
+/* sem a palavra c-a-r-t-o-o-n: styleKind leria o estilo como 2D */
+export const GAME_3D_STYLE = 'hyper-detailed 3D AAA video game cinematic render (Unreal Engine 5 cutscene quality), realistic adult proportions, realistic skin with pores and sweat, strand-level hair, detailed fabric and leather textures, volumetric light, depth of field, game-engine realism (not a stylized animated feature, no oversized eyes)';
 export function styleWords(style = ''): string {
   const k = styleKind(style);
+  if (k === '3d' && GAME_3D.test(style)) return GAME_3D_STYLE;
   if (k === 'photo') return 'photorealistic, cinematic';
   return k === 'niji' && NIJI_PHOTO.test(style) ? nijiPhotoStyle(style) : STYLE_WORDS[k];
 }
