@@ -61,6 +61,9 @@ export function inferFightKind(sc: { fight?: string; finisher?: boolean; title?:
   return 'mao-livre';
 }
 
+/** LoRA de anime 2D puro do autor BUNNY (sem gatilho; 0,6–0,7) */
+export const BUNNY_2D = 'BUNNY_Pure_2D_Anime.safetensors';
+
 /** Primeiro arquivo existente da lista de candidatos (ordem de preferência). */
 function pick(have: (f: string) => boolean, ...files: string[]): string | undefined { return files.find(have); }
 
@@ -69,6 +72,19 @@ export function fightLoraStack(kind: FightKind, o: { anime?: boolean; finisher?:
   const add = (file: string | undefined, strength: number, trigger?: string, miss?: string) => {
     if (file) { loras.push({ file, strength }); if (trigger) words.push(trigger); } else if (miss) notes.push(miss);
   };
+  /* ANIME: BUNNY Pure 2D Anime (usuário, 30/12: "troque para bunny 2d"; teste do trem: traço 2D limpo, sem o borrão da Sakuga).
+     O autor pede ela SOZINHA, no máximo com 1 Motion Repair: LoRAs de movimento realistas (Combat, Flow, KinetiX) trazem de volta
+     a cara de 3D. Só a especialidade do mesmo autor (arma branca, GunFu) ou o VFX de poder entram, mais leves. O GOLPE FINAL fica
+     no conjunto da Sakuga, que dá golpes maiores. */
+  const bunny2d = o.anime && !o.finisher ? pick(o.have, BUNNY_2D) : undefined;
+  if (bunny2d) {
+    add(bunny2d, kind === 'dialogo' ? 0.6 : 0.65);
+    if (kind === 'armas' || (kind === 'poderes' && o.weapon)) add(pick(o.have, 'Bunny_weapon_combatV1.safetensors'), 0.6, 'BUNNY');
+    if (kind === 'gun-fu') add(pick(o.have, 'GunFu.safetensors'), 0.6, 'BUNNY');
+    if (kind === 'poderes') add(pick(o.have, 'CROWN_H3_VFX_Combat_Boost_V2_r64.safetensors'), 0.45, 'sd25_vfx_combat');
+    if (kind !== 'dialogo') add(pick(o.have, 'Motion_Repair_V2.safetensors', 'Motion_Repair.safetensors'), 0.3);
+    return { loras, prefix: words.join(', '), notes };
+  }
   const combat = pick(o.have, 'H3_COMBAT_V3.safetensors', 'H3_Combat_V2.safetensors');
   const v2 = combat === 'H3_Combat_V2.safetensors';
   const flow = pick(o.have, 'H3_Fight_Flow_V2.safetensors', 'H3_Fight_Flow_V1.safetensors');
@@ -229,6 +245,7 @@ export const FIGHT_LORA_CATALOG: Array<{ id: string; files: string[]; strength: 
   { id: 'windup', files: ['KinetiX_act_windup_tension_h3_v1.2.safetensors', 'KinetiX_act_windup_tension_h3_v1.safetensors'], strength: 1.2, words: 'deliberate wind-up holding coiled tension at the peak of the backswing, then an explosive high-velocity release', use: 'golpe pesado anunciado: carga lenta e enrolada → soltura explosiva, contra o balanço de ritmo igual (KinetiX Windup Tension V1.2, +0,8–1,5)' },
   { id: 'friction', files: ['KinetiX_dyn_surface_friction_h3_v1.safetensors'], strength: 1.5, words: 'boots bite the ground, hard braking with zero foot sliding', use: 'pés no chão: pisadas que agarram, freadas secas, sem pés deslizando (KinetiX Surface Friction, + agarra / − desliza; use negativo só para gelo)' },
   { id: 'vfx', files: ['CROWN_H3_VFX_Combat_Boost_V2_r64.safetensors'], strength: 0.55, trigger: 'sd25_vfx_combat', use: 'poderes e energia: raios, cortes de energia, ondas de choque (CROWN VFX, ~0,55, gatilho sd25_vfx_combat)' },
+  { id: 'anime2d', files: [BUNNY_2D], strength: 0.65, use: 'só em ANIME: traço 2D puro de anime, sem cara de 3D, em ação e em atuação (BUNNY Pure 2D Anime, 0,6–0,7, sem gatilho; o app usa ela em toda cena de anime e tira as LoRAs de movimento realistas)' },
   { id: 'sakuga', files: ['sakuga_staging_r16.safetensors'], strength: 0.65, use: 'só em ANIME: cortes, timing e encenação de anime de ação (Sakuga, gatilho sakuga_style)' },
   { id: 'repair', files: ['Motion_Repair_V2.safetensors', 'Motion_Repair.safetensors'], strength: 0.4, use: 'giros rápidos e combos longos sem membros quebrados (Motion Repair, 0,3–0,5)' },
 ];
@@ -236,12 +253,15 @@ export const FIGHT_LORA_CATALOG: Array<{ id: string; files: string[]; strength: 
 /** Conjunto escolhido pelo roteiro (ids do catálogo, até 4) → LoRAs, gatilhos e palavras de ativação. */
 export function chosenFightStack(ids: string[], kind: FightKind, o: { have: (file: string) => boolean; anime?: boolean; finisher?: boolean }): FightStack | undefined {
   const loras: FightStack['loras'] = []; const words: string[] = []; const notes: string[] = []; const extra: string[] = [];
+  /* anime com a BUNNY 2D instalada (fora do golpe final): ela entra sempre e as LoRAs de movimento realistas saem (pedido do autor) */
+  const b2d = o.anime && !o.finisher && o.have(BUNNY_2D);
+  if (b2d) ids = ['anime2d', ...ids.filter((x) => ['weapon', 'gunfu', 'vfx', 'repair'].includes(String(x).toLowerCase().trim()))];
   for (const id of [...new Set(ids.map((x) => String(x).toLowerCase().trim()))].slice(0, 4)) {
     const it = FIGHT_LORA_CATALOG.find((c) => c.id === id);
-    if (!it || (id === 'sakuga' && !o.anime)) continue;
+    if (!it || ((id === 'sakuga' || id === 'anime2d') && !o.anime)) continue;
     const file = it.files.find(o.have);
     if (!file) { notes.push(`${id} ausente`); continue; }
-    const s = o.finisher && id === 'kinetic' ? 2.2 : o.finisher && id === 'hitstop' ? 2.5 : o.finisher && id === 'windup' ? 2.0 : it.strength;
+    const s = b2d && id !== 'anime2d' ? (id === 'repair' ? 0.3 : id === 'vfx' ? 0.45 : 0.6) : o.finisher && id === 'kinetic' ? 2.2 : o.finisher && id === 'hitstop' ? 2.5 : o.finisher && id === 'windup' ? 2.0 : it.strength;
     loras.push({ file, strength: s });
     if (it.trigger) words.push(it.trigger);
     if (id === 'flow') words.push(kind === 'armas' || kind === 'poderes' ? 'Melee weapon interaction.' : kind === 'gun-fu' ? 'Gun-fu interaction.' : 'Unarmed combat interaction.');
