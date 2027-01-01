@@ -6838,7 +6838,25 @@ async function h3SwapRefine(c: ExecContext, o: ExecutorOptions): Promise<ExecRes
           'Same place, camera, framing, lighting, cuts and timing as <Video 1>, from its first frame to its last. Preserve the sound of <Video 1>. No caption or text anywhere.'].join('\n');
         const sig = crypto.createHash('sha1').update(`${cmodel}|${prompt}|${here.map((x) => x.r.f + ':' + fs.statSync(x.r.f).size).join('|')}|${fs.statSync(chunk).size}|${size.width}x${size.height}|${seed}`).digest('hex');
         const outF = path.join(cdir, `gerado-${String(i + 1).padStart(2, '0')}.mp4`), sigF = outF + '.sig';
-        if (fs.existsSync(outF) && (() => { try { return fs.readFileSync(sigF, 'utf8') === sig; } catch { return false; } })()) { c.log(`${tag}: reaproveitado`); gen = outF; }
+        /* a troca ACONTECEU neste arquivo? o revisor olha 2 quadros (30% e 75%) e as fotos */
+        const swapCheck = async (pick: string, k: number | string): Promise<boolean> => {
+          let swapped = true;
+          for (const at of [0.3, 0.75]) {
+            if (!swapped) break;
+            const fr = path.join(cdir, `confere-${String(i + 1).padStart(2, '0')}-${k}-${Math.round(at * 100)}.jpg`);
+            await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-ss', (sg.d * at).toFixed(3), '-i', pick, '-frames:v', '1', '-vf', 'scale=-2:480', fr], c.signal).catch(() => undefined);
+            if (fs.existsSync(fr)) {
+              const lr = here.map((x, j) => { const d = path.join(cdir, `foto-${j + 1}${path.extname(x.r.f)}`); try { fs.copyFileSync(x.r.f, d); } catch { /* sem cópia */ } return d; });
+              const out = await askProjectHarnessJson(c, `Image 1 is a frame of a generated video. Images 2 to ${here.length + 1} are the NEW characters that must appear in it, in place of these old ones:\n${here.map((x, j) => `image ${j + 2} replaces ${x.target}`).join('\n')}\nFor each pair: is the OLD character still visible in image 1 (not replaced)?\nAnswer ONLY with JSON: {"seen":"one short sentence on the characters in image 1","old_still_there":[${here.map(() => 'true|false').join(', ')}]}`, [fr, ...lr], cdir);
+              try { const j = JSON.parse(out) as { seen?: string; old_still_there?: unknown }; if (Array.isArray(j.old_still_there) && j.old_still_there.length === here.length) { swapped = !j.old_still_there.some((v) => v === true); c.log(`${tag}: conferência — ${(j.seen ?? '').slice(0, 120)}${swapped ? '' : ' → a troca NÃO aconteceu'}`); } } catch { /* sem resposta: aceita */ }
+            }
+          }
+          return swapped;
+        };
+        /* guardado: reaproveita SÓ se a troca aconteceu (os guardados de antes da conferência em 2 quadros podiam ter o original de volta) */
+        const keptOk = fs.existsSync(outF) && (() => { try { return fs.readFileSync(sigF, 'utf8') === sig; } catch { return false; } })()
+          && (fs.existsSync(outF + '.ok') || await swapCheck(outF, 'guardado') || (c.log(`${tag}: o guardado tem o personagem original de volta — gera de novo`), false));
+        if (keptOk) { c.log(`${tag}: reaproveitado`); gen = outF; try { fs.writeFileSync(outF + '.ok', ''); } catch { /* sem marca */ } }
         else {
           const tries = clamp(Number(prm['chunkTries'] ?? 3) || 3, 1, 5);
           let best = -1;
@@ -6855,23 +6873,19 @@ async function h3SwapRefine(c: ExecContext, o: ExecutorOptions): Promise<ExecRes
             if (!pick) throw new Error(`o H3 não gerou o ${tag}: ${res.files.join(', ')}`);
             const sim = await sceneKept(pick, chunk);
             /* a troca ACONTECEU? o revisor olha o quadro do meio e as fotos — com o pedido longo o H3 só copiou o vídeo (SSIM alto) */
-            let swapped = true;
-            if (sim >= 0.3) {
-              const fr = path.join(cdir, `confere-${String(i + 1).padStart(2, '0')}-${k}.jpg`);
-              await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-ss', (sg.d * 0.35).toFixed(3), '-i', pick, '-frames:v', '1', '-vf', 'scale=-2:480', fr], c.signal).catch(() => undefined);
-              if (fs.existsSync(fr)) {
-                const lr = here.map((x, j) => { const d = path.join(cdir, `foto-${j + 1}${path.extname(x.r.f)}`); try { fs.copyFileSync(x.r.f, d); } catch { /* sem cópia */ } return d; });
-                const out = await askProjectHarnessJson(c, `Image 1 is a frame of a generated video. Images 2 to ${here.length + 1} are the NEW characters that must appear in it, in place of these old ones:\n${here.map((x, j) => `image ${j + 2} replaces ${x.target}`).join('\n')}\nFor each pair: is the OLD character still visible in image 1 (not replaced)?\nAnswer ONLY with JSON: {"seen":"one short sentence on the characters in image 1","old_still_there":[${here.map(() => 'true|false').join(', ')}]}`, [fr, ...lr], cdir);
-                try { const j = JSON.parse(out) as { seen?: string; old_still_there?: unknown }; if (Array.isArray(j.old_still_there) && j.old_still_there.length === here.length) { swapped = !j.old_still_there.some((v) => v === true); c.log(`${tag}: conferência — ${(j.seen ?? '').slice(0, 120)}${swapped ? '' : ' → a troca NÃO aconteceu'}`); } } catch { /* sem resposta: aceita */ }
-              }
-            }
+            /* SEMPRE confere (clones 31/12: com a semelhança baixa — corte ou câmera diferente no trecho — a conferência era pulada e
+               o trecho com o gato/husky ORIGINAL de volta contava como trocado) e em DOIS quadros: o original voltava só numa parte */
+            const swapped = await swapCheck(pick, k);
             c.log(`${tag}: semelhança com a cena original ${sim.toFixed(2)}${sim < 0.3 ? ' — a cena se perdeu' : ''}`);
-            const score = sim + (swapped ? 1 : 0);
+            /* trocou vale mais que qualquer semelhança: um trecho com o personagem ORIGINAL nunca ganha de um trocado */
+            const score = sim + (swapped ? 10 : 0);
             if (score > best) { best = score; fs.copyFileSync(pick, outF); }
             if (sim >= 0.3 && swapped) break;
           }
-          if (best < 1.3) c.log(`${tag}: nenhuma tentativa trocou e manteve a cena — fica a melhor`);
+          if (best < 10) c.log(`${tag}: ⚠ nenhuma tentativa trocou o personagem — fica a mais parecida com a cena`);
+          else if (best < 10.3) c.log(`${tag}: nenhuma tentativa trocou e manteve a cena — fica a melhor`);
           fs.writeFileSync(sigF, sig); gen = outF;
+          try { if (best >= 10) fs.writeFileSync(outF + '.ok', ''); else fs.rmSync(outF + '.ok', { force: true }); } catch { /* sem marca */ }
         }
       } else c.log(`${tag}: nenhum personagem a trocar — trecho copiado do original`);
       /* mesma medida, fps e duração exata do trecho (último quadro repetido se o H3 entregou um pouco menos) */
