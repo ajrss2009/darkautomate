@@ -6859,6 +6859,9 @@ async function h3SwapRefine(c: ExecContext, o: ExecutorOptions): Promise<ExecRes
         if (keptOk) { c.log(`${tag}: reaproveitado`); gen = outF; try { fs.writeFileSync(outF + '.ok', ''); } catch { /* sem marca */ } }
         else {
           const tries = clamp(Number(prm['chunkTries'] ?? 3) || 3, 1, 5);
+          /* modelo com a Turbo Fusion de 8 passos FUNDIDA (Eros v3 'tf8'): 8 passos, CFG 1, Euler, shift 12 — sem isso o Wan2GP usava o padrão
+             da arquitetura Ref2VA (20 passos): 2,5× mais lento (clones 31/12) */
+          const turbo: Record<string, unknown> = /_tf8(_|$)|turbofusion/i.test(cmodel) ? { num_inference_steps: 8, guidance_scale: 1, guidance_phases: 1, sample_solver: 'euler', flow_shift: 12 } : {};
           let best = -1;
           for (let k = 0; k < tries; k++) {
             /* nova tentativa: mesma semente, pedido mais curto e com a cena primeiro (sem as descrições, só as fotos) */
@@ -6868,7 +6871,7 @@ async function h3SwapRefine(c: ExecContext, o: ExecutorOptions): Promise<ExecRes
               'Never show the pictures themselves or a plain studio background. Everything else stays as in <Video 1>. Preserve the sound of <Video 1>. No text.'].join('\n');
             c.log(`${tag}: H3 ${cmodel} — ${here.map((x) => path.basename(x.r.f)).join(' + ')}${k ? ` (tentativa ${k + 1}, mesma semente, ${k === 1 ? 'pedido curto' : 'sem a descrição da ação'})` : ''}…`);
             const res = await client.generate(cmodel, { prompt: pk, video_guide: chunk, image_refs: here.map((x) => x.r.f), video_prompt_type: 'IVU', audio_prompt_type: 'KS',
-              video_length: `${Math.max(2, Math.round(sg.d))}s`, resolution: `${size.width}x${size.height}`, seed }, c.signal, c.log);
+              video_length: `${Math.max(2, Math.round(sg.d))}s`, resolution: `${size.width}x${size.height}`, seed, ...turbo }, c.signal, c.log);
             const pick = res.files.find((x) => /\.(mp4|mov|webm|mkv)$/i.test(x) && fs.existsSync(x));
             if (!pick) throw new Error(`o H3 não gerou o ${tag}: ${res.files.join(', ')}`);
             const sim = await sceneKept(pick, chunk);
