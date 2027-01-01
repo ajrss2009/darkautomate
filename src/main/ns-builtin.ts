@@ -2564,6 +2564,26 @@ if (!NS_ROUTES.some((r) => r.id === 'clonar-video-h3-ultraframe-trechos')) {
   } as unknown as (typeof NS_ROUTES)[number]);
 }
 
+/* CLONAR VÍDEO em trechos com o PIKA H3 Flex Ref2VA (6 passos, sampler Pika Re-noise) sobre o H3 Ref2VA base — alternativa
+   pedida pelo usuário (01/01): teste no reel 03 deu a mesma qualidade do Eros v3 e mais rápido */
+if (!NS_ROUTES.some((r) => r.id === 'clonar-video-h3-pika-trechos')) {
+  NS_ROUTES.push({
+    id: 'clonar-video-h3-pika-trechos',
+    name: 'Clonar vídeo: MiniMax H3 + Pika H3 Flex em trechos de 5 s (Wan2GP, 6 passos, vários personagens)',
+    description: 'Igual à rota de trechos do UltraFrame, mas cada trecho é refeito no MiniMax H3 Ref2VA base com o adaptador Pika H3 Flex Ref2VA (6 passos, sampler Pika Re-noise), com a foto de todos os personagens que aparecem nele. A troca é conferida em 2 quadros de cada trecho. Os trechos são emendados com o som original.',
+    videoTypes: ['custom'],
+    steps: [
+      { id: 'edit', kind: 'edit', label: 'Troca dos personagens em trechos de 5 s (MiniMax H3 + Pika H3 Flex no Wan2GP)', scope: 'project', dependsOn: [], enabled: true,
+        params: { source: 'original', swapMode: 'chunks', chunkSec: 5, chunkModel: 'pika' },
+        retry: { max: 2, backoffMs: 30000 }, timeoutSec: 21600, bindings: [{ type: 'builtin', tool: 'h3-character-swap' }] },
+      { id: 'metadata', kind: 'metadata', label: 'Título, descrição e tags', scope: 'project', dependsOn: ['edit'], enabled: true, params: {}, retry: { max: 1, backoffMs: 1000 }, timeoutSec: 900, optional: true, onFail: 'skip',
+        bindings: [{ type: 'harness', harness: 'antigravity', model: 'gemini-4-hydrogen-low' }, { type: 'harness', harness: 'auto' }] },
+      { id: 'thumbnail', kind: 'thumbnail', label: 'Thumbnail (quadro do clone)', scope: 'project', dependsOn: ['edit', 'metadata'], enabled: true, params: {}, retry: { max: 1, backoffMs: 1000 }, timeoutSec: 900, optional: true, onFail: 'skip',
+        bindings: [{ type: 'builtin', tool: 'frame-thumbnail' }] },
+    ],
+  } as unknown as (typeof NS_ROUTES)[number]);
+}
+
 if (!NS_ROUTES.some((r) => r.id === 'clonar-video-guru-h3')) {
   NS_ROUTES.push({
     id: 'clonar-video-guru-h3',

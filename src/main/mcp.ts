@@ -98,7 +98,7 @@ export const MCP_TOOLS: McpTool[] = [
       videoEngine: str('vídeo SÓ num motor local: "ultraframe" = Wan2GP MiniMax H3 UltraFrame com o 1º e o último quadro do storyboard'),
       videoGuru: str('vídeo no Guru Studio com o MiniMax H3 (hailuo-03) usando o 1º e o último quadro do storyboard (Qwen Image 2.1): conta do Guru, ex.: g1'),
       continueFrom: str('➕ Parte N: id do projeto anterior — a parte nova herda elenco (retratos e vozes), rota, estilo e configurações dele e continua a história'),
-      cloneEngine: str('clonar vídeo: h3swap (MiniMax H3 Character Swap, PADRÃO) | viggle (Viggle 2, quadro a quadro, lento) | h3 (MiniMax H3 vídeo-para-vídeo) | guru (Guru Motion Control) | h3wan (só a troca no H3 do Wan2GP direto no vídeo original, sem Guru) | guruh3 (Guru Motion e depois a troca no H3 do Wan2GP) | h3trechos (MiniMax H3 Ref2VA UltraFrame do Wan2GP em trechos de 5 s, vários personagens) — escolhe a skill e a rota do clone. Vídeo e anexos aceitam link (Instagram, TikTok, YouTube)'),
+      cloneEngine: str('clonar vídeo: h3swap (MiniMax H3 Character Swap, PADRÃO) | viggle (Viggle 2, quadro a quadro, lento) | h3 (MiniMax H3 vídeo-para-vídeo) | guru (Guru Motion Control) | h3wan (só a troca no H3 do Wan2GP direto no vídeo original, sem Guru) | guruh3 (Guru Motion e depois a troca no H3 do Wan2GP) | h3trechos (MiniMax H3 Ref2VA UltraFrame do Wan2GP em trechos de 5 s, vários personagens) | h3pika (MiniMax H3 + Pika H3 Flex do Wan2GP em trechos de 5 s, 6 passos, mais rápido) — escolhe a skill e a rota do clone. Vídeo e anexos aceitam link (Instagram, TikTok, YouTube)'),
       attachments: arr('arquivos anexados ao projeto: {path, use: scene|reference|character|music, character?, note?} — páginas de HQ e quadros de storyboard usam "scene"', { type: 'object' }),
       libraryItems: arr('itens da biblioteca a criar/atualizar antes de rodar: {name, entity: character|location|prop, look, kind?, sheet? (folha de personagem do usuário), voiceRef? (áudio de voz de referência, opcional), voice? (descrição da voz)}', { type: 'object' }),
     }, ['name', 'idea']),
@@ -127,7 +127,7 @@ export const MCP_TOOLS: McpTool[] = [
   {
     name: 'filmforge_clone_engine',
     description: 'Clonar vídeo: troca o motor do projeto entre Viggle 2 (viggle) e MiniMax H3 vídeo-para-vídeo (h3). Troca a skill e a rota; cenas e anexos ficam.',
-    inputSchema: obj({ projectId: str('id do projeto'), engine: str('viggle | h3 | h3swap | guru | guruh3 | h3wan | h3trechos') }, ['projectId', 'engine']),
+    inputSchema: obj({ projectId: str('id do projeto'), engine: str('viggle | h3 | h3swap | guru | guruh3 | h3wan | h3trechos | h3pika') }, ['projectId', 'engine']),
   },
   {
     name: 'filmforge_library_item',
@@ -420,7 +420,7 @@ export function createMcpServer(deps: McpDeps) {
       case 'filmforge_clone_engine': {
         const p = project();
         const e = cloneEng.parseCloneEngine(args.engine);
-        if (!e) throw new Error('engine: viggle | h3 | h3swap | guru | guruh3 | h3wan | h3trechos');
+        if (!e) throw new Error('engine: viggle | h3 | h3swap | guru | guruh3 | h3wan | h3trechos | h3pika');
         cloneEng.setCloneEngine(s, p, e);
         ops.saveProjectFile(s, p);
         return `motor do clone: ${cloneEng.CLONE_ENGINES[e].label} — skill ${p.skillId}, rota ${p.routeId}`;
