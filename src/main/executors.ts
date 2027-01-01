@@ -1401,6 +1401,7 @@ const apiExec = (o: ExecutorOptions): Executor => async (c) => {
         let np = ''; try { np = String(JSON.parse(ans.slice(ans.indexOf('{'), ans.lastIndexOf('}') + 1)).prompt ?? ''); } catch { /* sem reescrita */ }
         if (np.length < 80) throw e;
         prompt = np;
+        fs.mkdirSync(path.dirname(file), { recursive: true });
         fs.writeFileSync(file.replace(/\.mp4$/i, '') + `-pedido-neutro${moderated + 1}.txt`, prompt);
         c.log(`Snapgen ${model}: pedido barrado pela moderação — reescrito em termos neutros (${prompt.length} caracteres), tentando de novo`);
       }
