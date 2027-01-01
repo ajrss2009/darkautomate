@@ -314,6 +314,12 @@ export function createMcpServer(deps: McpDeps) {
             } catch (e) { notes.push(`biblioteca: ${String(raw.name)} falhou (${(e as Error).message})`); }
           }
         }
+        /* CLONE com o vídeo por link/caminho em referenceVideo: a troca de personagem lê o ANEXO de vídeo (sem ele: "anexe o vídeo que será clonado") */
+        if (ceSel && typeof args.referenceVideo === 'string' && fs.existsSync(args.referenceVideo)) {
+          const list = Array.isArray(args.attachments) ? (args.attachments as Array<Record<string, unknown>>) : [];
+          if (!list.some((x) => typeof x.path === 'string' && /\.(mp4|mov|webm|mkv|m4v)$/i.test(x.path))) list.unshift({ path: args.referenceVideo, use: 'reference', note: 'vídeo original do clone' });
+          args.attachments = list;
+        }
         if (Array.isArray(args.attachments) && args.attachments.length) {
           const dir = path.join(projectsDir(s), p.id);
           const items = (args.attachments as Array<Record<string, unknown>>).filter((a) => typeof a.path === 'string' && fs.existsSync(a.path as string));
