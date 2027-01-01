@@ -493,6 +493,8 @@ export function snapgenVideoSpec(model: string): {
   const fiveOrTen = (s: number) => (s > 7 ? 10 : 5);
   if (/^sora/.test(m)) return { path: '/video-gen/sora', aspectField: 'aspect_ratio', imageField: 'files', duration: (s) => (s >= 10 ? 12 : s <= 4 ? 4 : 8) };
   if (/^seedance/.test(m)) return { path: '/video-gen/seedance', aspectField: 'aspect_ratio', imageField: 'ref_images', duration: fiveOrTen };
+  /* Kling 4.5 Preview (docs.snapgen.ai, 01/01): 3–45 s em segundos inteiros; a resolução vai em mode (480p rascunho | 1080p) */
+  if (/^kling-video-4-5/.test(m)) return { path: '/video-gen/kling', aspectField: 'aspect_ratio', imageField: 'ref_images', noResolution: true, duration: (s) => Math.min(45, Math.max(3, Math.round(s))) };
   if (/^kling/.test(m)) return { path: '/video-gen/kling', aspectField: 'aspect_ratio', imageField: 'ref_images', duration: fiveOrTen };
   if (/^minimax/.test(m)) return { path: '/video-gen/minimax', aspectField: 'aspect_ratio', imageField: 'ref_images', duration: fiveOrTen };
   if (/^flux/.test(m)) return { path: '/video-gen/flux', aspectField: 'aspect_ratio', imageField: 'ref_images', duration: fiveOrTen };
@@ -529,13 +531,15 @@ export async function snapgenVideo(p: ProviderConfig, model: string, prompt: str
   form.append('duration', String(duration));
   form.append(spec.aspectField, aspect);
   if (!spec.noResolution) form.append('resolution', o.resolution ?? '720p');
+  if (/^kling-video-4-5/i.test(model)) form.append('mode', '1080p');
   if (spec.imageField) {
     /* Muse/Meta (e os demais) aceitam várias imagens de referência — até 10.
        A 1ª é o quadro-base gerado (start frame); as seguintes são folhas/retratos do elenco. */
     const imgs = [...(o.imagePath ? [o.imagePath] : []), ...(o.imagePaths ?? [])].filter((x) => !!x && fs.existsSync(x)).slice(0, 10);
     for (const img of imgs) snapAppendFile(form, spec.imageField, img);
     if (imgs.length > 1) o.log?.(`Snapgen ${model}: ${imgs.length} imagens de referência enviadas (máx. 10)`);
-    if (spec.imageField === 'ref_images') form.append('mode_image', 'frame');
+    /* Kling 4.5 Preview: até 2 imagens como quadros; mais que isso só como referência (ingredient, até 10) */
+    if (spec.imageField === 'ref_images') form.append('mode_image', /^kling-video-4-5/i.test(model) && imgs.length > 2 ? 'ingredient' : 'frame');
     /* Muse 2: imagens sempre como REFERÊNCIA (elenco/estilo/cenário), até uma só — sem isso a API prende 1 imagem como 1º quadro */
     if (spec.path === '/video-gen/muse-2' && imgs.length) form.append('image_mode', 'ingredient');
   }

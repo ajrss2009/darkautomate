@@ -1,5 +1,6 @@
 import { providerNeedsKey } from './providers';
 import { isEpisodesSkill, seriesTargetSec } from './episodes';
+import { inferFightKind } from '../shared/fight-loras';
 import { cinemaOf, capShotLengths } from './cinema';
 import { ensureCutTimes } from './references';
 import { remixPace, remixTargets } from './remix-long';
@@ -1052,6 +1053,15 @@ export async function runRoute(opts: RunOptions): Promise<{ ok: boolean; error?:
     }
     bindings = preferComfyMusic(step, bindings);
     bindings = withTaomateAfterGuru(step, bindings);
+    /* LUTA MISTA (usuário, 01/01): cenas sem ação (diálogo, encontro, desfecho) no motor local; cenas de ação no serviço de nuvem da rota.
+       O outro lado fica de reserva, atrás. */
+    if (step.kind === 'video' && scene && (step.params as { hybridAction?: boolean } | undefined)?.hybridAction) {
+      const local = bindings.filter((b) => isLocalGpuBinding(b, deps.settings.comfyServers as never));
+      const cloud = bindings.filter((b) => !isLocalGpuBinding(b, deps.settings.comfyServers as never));
+      const action = inferFightKind(scene) !== 'dialogo';
+      bindings = action ? [...cloud, ...local] : [...local, ...cloud];
+      emit({ t: 'log', stepId: step.id, sceneId, line: `luta mista: cena ${action ? 'de AÇÃO → nuvem primeiro' : 'sem ação → local primeiro'}` });
+    }
     /* projeto "sem GPU local" (pedido do usuário, 29/12): os motores locais saem da cadeia; sem nenhum de fora, a etapa falha */
     /* localGpuSteps: etapas liberadas na GPU local mesmo assim (quadros no Guru, animação no Wan2GP UltraFrame — pedido de 29/12) */
     if (project.localGpu === false && !(project.localGpuSteps ?? []).includes(step.id)) {

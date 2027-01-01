@@ -2048,6 +2048,15 @@ Duração: a do projeto (padrão de 60 a 90 s); falas curtas mas com subtexto.`;
         cloud('drama-lutas-epicas-guru', 'Lutas épicas — Z-Image + MiniMax H3 no Guru Studio (nuvem; snapgen.ai e Wan2GP de reserva)',
           'Mesma skill de lutas: lutadores/arenas/armas na Biblioteca (Z-Image) e cada clipe no Guru Studio (MiniMax H3) com as folhas como referência; snapgen.ai Muse Video 2 e o Wan2GP local ficam de reserva.',
           [{ type: 'flow', site: 'guru', account: 'g1', model: 'hailuo-03' }, { type: 'api', provider: 'snapgen', model: 'muse-2' }], 'Clipe da luta — Guru Studio H3 → snapgen.ai Muse 2 → Wan2GP local');
+        /* LUTA MISTA (usuário, 01/01): partes sem ação no UltraFrame local, partes de ação no snapgen.ai (Muse 2 ou Kling 4.5) */
+        const mixed = (id: string, name: string, model: string, label: string) => {
+          cloud(id, name, 'Mesma skill de lutas: cenas sem ação (encontro, diálogo, desfecho) no MiniMax H3 UltraFrame local (Wan2GP); cenas de ação (mão livre, armas, gun-fu, poderes) no ' + label + ' do snapgen.ai com as folhas como referência. Cada lado é reserva do outro.',
+            [{ type: 'api', provider: 'snapgen', model }], 'Clipe da luta — ação: snapgen.ai ' + label + ' · sem ação: Wan2GP UltraFrame local');
+          const r = NS_ROUTES.find((x) => x.id === id) as { steps: Array<{ kind: string; params?: Record<string, unknown> }> };
+          for (const st of r.steps) if (st.kind === 'video') st.params = { ...(st.params ?? {}), hybridAction: true };
+        };
+        mixed('drama-lutas-epicas-misto-muse', 'Lutas épicas MISTO — UltraFrame local (sem ação) + Muse Video 2 no snapgen.ai (ação)', 'muse-2', 'Muse Video 2');
+        mixed('drama-lutas-epicas-misto-kling', 'Lutas épicas MISTO — UltraFrame local (sem ação) + Kling 4.5 no snapgen.ai (ação)', 'kling-video-4-5-preview', 'Kling 4.5 Preview');
       }
     }
     /* HQ OU STORYBOARD: as páginas/quadros anexados definem composição, posições, olhares e falas (leitura de HQ do app);
