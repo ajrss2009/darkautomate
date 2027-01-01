@@ -6791,9 +6791,13 @@ async function h3SwapRefine(c: ExecContext, o: ExecutorOptions): Promise<ExecRes
   };
   const runChunks = async (): Promise<string> => {
     const cdir = path.join(dir, 'trechos'); fs.mkdirSync(cdir, { recursive: true });
-    const cmodel = String(prm['chunkModel'] ?? 'minimax_h3_ref2va_pruned_ultraframe');
+    /* chunkModel 'pika': H3 Ref2VA base com o adaptador Pika H3 Flex Ref2VA (6 passos, sampler Pika Re-noise) — pedido do usuário, 01/01 */
+    const pikaLora = prm['chunkModel'] === 'pika' ? (wan2gpLoraFile(c.settings.wan2gp?.root ?? '', 'pika_h3_flex_ref2va_v1_bf16.safetensors') ? 'pika_h3_flex_ref2va_v1_bf16.safetensors' : undefined) : undefined;
+    if (prm['chunkModel'] === 'pika' && !pikaLora) throw new Error('Pika H3 Flex Ref2VA não está em loras/minimax_h3 do Wan2GP (pika_h3_flex_ref2va_v1_bf16.safetensors)');
+    const cmodel = pikaLora ? 'minimax_h3_ref2va_pruned' : String(prm['chunkModel'] ?? 'minimax_h3_ref2va_pruned_ultraframe');
+    const cmodelLabel = pikaLora ? 'minimax_h3_ref2va_pruned + Pika H3 Flex 6 passos' : cmodel;
     const chunks = h3Segments(total, clamp(Number(prm['chunkSec'] ?? 5) || 5, 3, 8), cuts);
-    c.log(`troca em trechos: ${chunks.length} trecho(s) de ~${(total / chunks.length).toFixed(1)} s no ${cmodel}, todos os personagens de cada trecho no mesmo pedido`);
+    c.log(`troca em trechos: ${chunks.length} trecho(s) de ~${(total / chunks.length).toFixed(1)} s no ${cmodelLabel}, todos os personagens de cada trecho no mesmo pedido`);
     const presFile = path.join(cdir, 'presenca.json');
     let pres: Record<string, boolean[]> = {}; try { pres = JSON.parse(fs.readFileSync(presFile, 'utf8')) as Record<string, boolean[]>; } catch { /* novo */ }
     /* a MESMA semente em todos os trechos e tentativas (pedido do usuário, 27/12): o visual dos personagens não muda de um trecho
@@ -6836,7 +6840,7 @@ async function h3SwapRefine(c: ExecContext, o: ExecutorOptions): Promise<ExecRes
           ...(act ? [`What happens, with the same objects as in <Video 1>: ${act}`] : []),
           'Every other person, animal and object in <Video 1> stays as it is (no object becomes another one); add no person, hand or animal that is not in <Video 1>.',
           'Same place, camera, framing, lighting, cuts and timing as <Video 1>, from its first frame to its last. Preserve the sound of <Video 1>. No caption or text anywhere.'].join('\n');
-        const sig = crypto.createHash('sha1').update(`${cmodel}|${prompt}|${here.map((x) => x.r.f + ':' + fs.statSync(x.r.f).size).join('|')}|${fs.statSync(chunk).size}|${size.width}x${size.height}|${seed}`).digest('hex');
+        const sig = crypto.createHash('sha1').update(`${cmodelLabel}|${prompt}|${here.map((x) => x.r.f + ':' + fs.statSync(x.r.f).size).join('|')}|${fs.statSync(chunk).size}|${size.width}x${size.height}|${seed}`).digest('hex');
         const outF = path.join(cdir, `gerado-${String(i + 1).padStart(2, '0')}.mp4`), sigF = outF + '.sig';
         /* a troca ACONTECEU neste arquivo? o revisor olha 2 quadros (30% e 75%) e as fotos */
         const swapCheck = async (pick: string, k: number | string): Promise<boolean> => {
@@ -6861,7 +6865,8 @@ async function h3SwapRefine(c: ExecContext, o: ExecutorOptions): Promise<ExecRes
           const tries = clamp(Number(prm['chunkTries'] ?? 3) || 3, 1, 5);
           /* modelo com a Turbo Fusion de 8 passos FUNDIDA (Eros v3 'tf8'): 8 passos, CFG 1, Euler, shift 12 — sem isso o Wan2GP usava o padrão
              da arquitetura Ref2VA (20 passos): 2,5× mais lento (clones 31/12) */
-          const turbo: Record<string, unknown> = /_tf8(_|$)|turbofusion/i.test(cmodel) ? { num_inference_steps: 8, guidance_scale: 1, guidance_phases: 1, sample_solver: 'euler', flow_shift: 12 } : {};
+          const turbo: Record<string, unknown> = pikaLora ? { activated_loras: [pikaLora], loras_multipliers: '1', sample_solver: 'pika_renoise', num_inference_steps: 6, guidance_scale: 1, guidance_phases: 1, flow_shift: 12, custom_sigmas: '', skip_steps_cache_type: '' }
+            : /_tf8(_|$)|turbofusion/i.test(cmodel) ? { num_inference_steps: 8, guidance_scale: 1, guidance_phases: 1, sample_solver: 'euler', flow_shift: 12 } : {};
           let best = -1;
           for (let k = 0; k < tries; k++) {
             /* nova tentativa: mesma semente, pedido mais curto e com a cena primeiro (sem as descrições, só as fotos) */
