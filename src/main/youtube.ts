@@ -170,6 +170,13 @@ export function sectionFromIdea(idea: string): { url: string; start: number; end
 }
 
 /** Trecho de um vídeo COM áudio (podcast em PiP: a voz original entra na montagem), em mp4 até 1080p. */
+/** Item de um carrossel do Instagram pedido no link (img_index=N, a partir de 1); undefined fora disso. Função pura. */
+export function carouselItem(url: string): number | undefined {
+  if (!/instagram\.com\/p\//i.test(url)) return undefined;
+  const m = /[?&]img_index=(\d+)/.exec(url); const n = m ? Number(m[1]) : NaN;
+  return Number.isInteger(n) && n >= 1 ? n : undefined;
+}
+
 /** Baixa o vídeo INTEIRO de um link (até 1080p, com áudio, mp4) — vídeo de referência do remix/clone. */
 export async function downloadVideo(s: Settings, url: string, dir: string, signal?: AbortSignal, log?: (l: string) => void): Promise<string> {
   const exe = await ensureYtDlp(s, log);
@@ -178,7 +185,9 @@ export async function downloadVideo(s: Settings, url: string, dir: string, signa
   const stamp = Date.now();
   const tmpl = path.join(dir, `ref-${stamp}-%(title).60B.%(ext)s`);
   log?.(`baixando o vídeo de referência: ${url}`);
-  const r = await run(exe, ['-f', 'bv*[height<=1080]+ba/b[height<=1080]/b', '--merge-output-format', 'mp4', '--no-playlist', '--no-warnings',
+  /* CARROSSEL do Instagram (…/p/ID/?img_index=3): o item pedido, não o 1º (o 1º era outro vídeo — clones 31/12) */
+  const pick = carouselItem(url);
+  const r = await run(exe, ['-f', 'bv*[height<=1080]+ba/b[height<=1080]/b', '--merge-output-format', 'mp4', ...(pick ? ['--playlist-items', String(pick)] : ['--no-playlist']), '--no-warnings',
     '--restrict-filenames', '--ffmpeg-location', path.dirname(ffmpeg), '-o', tmpl, '--', url], signal);
   const got = fs.readdirSync(dir).filter((f) => f.startsWith(`ref-${stamp}-`) && /\.(mp4|mkv|webm|mov)$/i.test(f)).map((f) => path.join(dir, f))
     .sort((a, b) => fs.statSync(b).size - fs.statSync(a).size)[0];
@@ -195,7 +204,7 @@ export async function downloadVideo(s: Settings, url: string, dir: string, signa
       try { cookies = await auto.socialCookiesFile(s, a.id, site, path.join(dir, '.cookies'), log); } catch (e) { log?.(`${site}: navegador da conta "${a.label}" indisponível (${(e as Error).message.slice(0, 120)})`); continue; }
       if (!cookies) continue;
       log?.(`${site} pediu login — tentando com o login da conta "${a.label}"`);
-      const r2 = await run(exe, ['-f', 'bv*[height<=1080]+ba/b[height<=1080]/b', '--merge-output-format', 'mp4', '--no-playlist', '--no-warnings', '--cookies', cookies,
+      const r2 = await run(exe, ['-f', 'bv*[height<=1080]+ba/b[height<=1080]/b', '--merge-output-format', 'mp4', ...(pick ? ['--playlist-items', String(pick)] : ['--no-playlist']), '--no-warnings', '--cookies', cookies,
         '--restrict-filenames', '--ffmpeg-location', path.dirname(ffmpeg), '-o', tmpl, '--', url], signal);
       try { fs.rmSync(cookies, { force: true }); } catch { /* ignora */ }
       const got2 = fs.readdirSync(dir).filter((f) => f.startsWith(`ref-${stamp}-`) && /\.(mp4|mkv|webm|mov)$/i.test(f)).map((f) => path.join(dir, f)).sort((x, y) => fs.statSync(y).size - fs.statSync(x).size)[0];
