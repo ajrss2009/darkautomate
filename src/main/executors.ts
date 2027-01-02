@@ -7017,7 +7017,8 @@ async function h3SwapRefine(c: ExecContext, o: ExecutorOptions): Promise<ExecRes
       video_length: `${Math.round(tot * 24)}`, sliding_window_size: winF, sliding_window_overlap: ovF, sliding_window_discard_last_frames: 0,
       resolution: `${size.width}x${size.height}`, seed }, c.signal, c.log);
     if (res.unknownKeys.length) c.log(`Wan2GP: chaves desconhecidas para ${kmodel}: ${res.unknownKeys.join(', ')}`);
-    const pick = res.files.find((f) => /\.(mp4|mov|webm|mkv)$/i.test(f) && fs.existsSync(f));
+    /* com janelas deslizantes o Wan2GP também devolve os arquivos de cada janela: o vídeo inteiro é o ÚLTIMO (reel 03, 02/01: o 1º era a janela 1, 8 s) */
+    const pick = res.files.filter((f) => /\.(mp4|mov|webm|mkv)$/i.test(f) && fs.existsSync(f)).pop();
     if (!pick) throw new Error(`o H3 (troca contínua) não gerou o vídeo: ${res.files.join(', ')}`);
     await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-i', pick, '-vf', `fps=24,scale=${W}:${H}:flags=lanczos,setsar=1,tpad=stop_mode=clone:stop_duration=1`, '-t', tot.toFixed(3), '-an', '-c:v', 'libx264', '-crf', '17', '-pix_fmt', 'yuv420p', outF], c.signal);
     fs.writeFileSync(sigF, sig);
