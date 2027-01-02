@@ -681,7 +681,7 @@ export function hqMissingLines(text: string, reading: string): string[] {
 }
 /** PLANO DA LUTA conferido (Tifa × Lara, 31/12: a skill pedia 3 combinações de ~3,3 s com os dois lutadores e o plano saiu com
     cenas de 8 s, 1 ou 2 planos e muito "One person in frame" — clipes parados ou com a adversária inventada). Função pura. */
-export function fightPlanIssues(plan: string, names: string[]): string[] {
+export function fightPlanIssues(plan: string, names: string[], targetSec = 0): string[] {
   let arr: Array<{ id?: string; fight?: string; finisher?: boolean; durationSec?: number; shots?: Array<{ action?: string; camera?: string; line?: string }> }> = [];
   try { const j = JSON.parse(plan) as unknown; arr = (Array.isArray(j) ? j : ((j as { scenes?: unknown[] }).scenes ?? [])) as typeof arr; } catch { return []; }
   const N = names.map((n) => n.trim().toUpperCase()).filter(Boolean);
@@ -691,10 +691,16 @@ export function fightPlanIssues(plan: string, names: string[]): string[] {
   const fights = arr.filter((sc) => sc.fight && sc.fight !== 'dialogo');
   const total = arr.reduce((t, sc) => t + Number(sc.durationSec ?? 0), 0);
   if (total > 0 && fights.reduce((t, sc) => t + Number(sc.durationSec ?? 0), 0) < total * 0.5) out.push('menos da metade da duração é luta — pelo menos 60% do filme é luta');
+  /* DURAÇÃO PEDIDA (luta de anime 15 s, 02/01): o roteiro fez 5 cenas de 3 s, a correção esticou cada uma para 10 s e o filme
+     saiu com 50 s. Com duração pedida, o número de cenas cabe nela: floor(alvo/10) cenas de luta (a última é o golpe final, até 15 s). */
+  if (targetSec > 0 && total > targetSec * 1.2 + 2) {
+    const n = Math.max(1, Math.floor(targetSec / 10));
+    out.push(`o filme tem ${Math.round(total)} s mas o pedido é ${targetSec} s — faça só ${n} cena(s) no total (${n === 1 ? `uma cena de luta de ${Math.min(15, targetSec)} s, que é o golpe final` : `${n} cenas de luta de ~${Math.round(targetSec / n)} s, a última é o golpe final`}); junte as ações das cenas que sobram nos shots`);
+  }
   for (const sc of arr) {
     if (!sc.fight || sc.fight === 'dialogo') continue;
     const id = sc.id ?? '?'; const shots = sc.shots ?? [];
-    if (Number(sc.durationSec ?? 0) < 9.5) out.push(`${id}: cena de luta com ${sc.durationSec ?? '?'} s — faça 10 s (o golpe final até 15 s)`);
+    if (Number(sc.durationSec ?? 0) < Math.min(9.5, targetSec > 0 ? targetSec - 0.5 : 9.5)) out.push(`${id}: cena de luta com ${sc.durationSec ?? '?'} s — faça 10 s (o golpe final até 15 s)`);
     if (shots.length < 3) out.push(`${id}: cena de luta com ${shots.length} plano(s) — faça EXATAMENTE 3 shots de ~3,3 s, cada um uma combinação de 3 a 5 movimentos`);
     shots.forEach((x, i) => {
       const act = String(x.action ?? '');
@@ -1130,10 +1136,10 @@ const harnessExec = (o: ExecutorOptions): Executor => async (c) => {
     const names = (c.project.characters ?? []).map((x) => x.name).filter(Boolean);
     for (let fix = 1; fix <= 2 && !c.signal.aborted; fix++) {
       const cur = fs.readFileSync(file, 'utf8');
-      const issues = fightPlanIssues(cur, names);
+      const issues = fightPlanIssues(cur, names, c.project.targetDurationSec || 0);
       if (!issues.length) { if (fix > 1) c.log('plano da luta: formato conferido ✓'); break; }
       c.log(`⚠ plano da luta fora do formato (${issues.length}): ${issues.slice(0, 8).join(' · ')} — pedindo a correção (${fix}/2)`);
-      const ask = `O arquivo ${path.basename(file)} abaixo é o plano de cenas de um curta de LUTA, mas as cenas de luta não seguem o formato pedido. Problemas que o app encontrou:\n- ${issues.join('\n- ')}\n\nReescreva o arquivo INTEIRO (mesmo JSON, mesmas cenas e falas de diálogo) corrigindo TODOS esses pontos: cada cena de luta com 10 s (golpe final até 15 s) e EXATAMENTE 3 shots de ~3,3 s; em cada shot os DOIS lutadores em quadro, pelo nome em MAIÚSCULAS, numa combinação de 3 a 5 movimentos encadeados (quem ataca primeiro, onde o golpe pega, como o outro responde com aparo, desvio ou abaixar assimétricos, e o contra-ataque); a iniciativa troca a cada shot; "camera" dinâmica (low fast push-in, circular tracking, whip pan, crash zoom, handheld rush), "anchor" e "cut" em cada shot; falas na luta com no máximo 6 palavras. Responda SÓ com o JSON.\n\n${cur}`;
+      const ask = `O arquivo ${path.basename(file)} abaixo é o plano de cenas de um curta de LUTA, mas as cenas de luta não seguem o formato pedido. Problemas que o app encontrou:\n- ${issues.join('\n- ')}\n\nReescreva o arquivo INTEIRO (mesmo JSON, mesmas cenas e falas de diálogo) corrigindo TODOS esses pontos${c.project.targetDurationSec ? ` (duração total pedida: ${c.project.targetDurationSec} s — a soma de durationSec não passa disso)` : ''}: cada cena de luta com 10 s (golpe final até 15 s) e EXATAMENTE 3 shots de ~3,3 s; em cada shot os DOIS lutadores em quadro, pelo nome em MAIÚSCULAS, numa combinação de 3 a 5 movimentos encadeados (quem ataca primeiro, onde o golpe pega, como o outro responde com aparo, desvio ou abaixar assimétricos, e o contra-ataque); a iniciativa troca a cada shot; "camera" dinâmica (low fast push-in, circular tracking, whip pan, crash zoom, handheld rush), "anchor" e "cut" em cada shot; falas na luta com no máximo 6 palavras. Responda SÓ com o JSON.\n\n${cur}`;
       const t2 = Date.now();
       const r2 = await runHarness(cfg, { cwd, prompt: ask, model, effort, signal: c.signal, onLine: c.log, timeoutSec: stepTimeoutSec(c.step, c.project.targetDurationSec) + 30, env, schema,
         tools: schema ? undefined : { roots: [c.projectDir], allowShell: false } });
