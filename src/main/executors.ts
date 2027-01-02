@@ -6983,10 +6983,10 @@ async function h3SwapRefine(c: ExecContext, o: ExecutorOptions): Promise<ExecRes
     const kdir = path.join(dir, 'continuo'); fs.mkdirSync(kdir, { recursive: true });
     const root = cfg.root;
     const swapLora = wan2gpLoraFile(root, 'h3_character_swap_v1.5.safetensors') ? 'h3_character_swap_v1.5.safetensors' : lora;
-    const pika = prm['contModel'] === 'pika';
+    const pika = (prm['contModel'] ?? 'pika') === 'pika';
     if (pika && !wan2gpLoraFile(root, 'pika_h3_flex_ref2va_v1_bf16.safetensors')) throw new Error('Pika H3 Flex Ref2VA não está em loras/minimax_h3 do Wan2GP');
     let turbo4 = ''; try { turbo4 = fs.readdirSync(path.join(root, 'loras', 'minimax_h3')).filter((x) => /ref2v_turbo_4step/i.test(x)).sort().reverse()[0] ?? ''; } catch { /* sem pasta */ }
-    const cm = String(prm['contModel'] ?? 'singularity-v2');
+    const cm = String(prm['contModel'] ?? 'pika');
     const kmodel = pika ? 'minimax_h3_ref2va_pruned' : cm === 'singularity-v2' ? 'minimax_h3_singularity_v2_pruned' : cm;
     const steps = Math.max(2, Math.min(12, Number(prm['steps'] ?? 4) || 4));
     const loras = pika ? [swapLora, 'pika_h3_flex_ref2va_v1_bf16.safetensors'] : [swapLora, ...(turbo4 ? [turbo4] : [])];
