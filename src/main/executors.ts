@@ -6988,7 +6988,8 @@ async function h3SwapRefine(c: ExecContext, o: ExecutorOptions): Promise<ExecRes
     let turbo4 = ''; try { turbo4 = fs.readdirSync(path.join(root, 'loras', 'minimax_h3')).filter((x) => /ref2v_turbo_4step/i.test(x)).sort().reverse()[0] ?? ''; } catch { /* sem pasta */ }
     const cm = String(prm['contModel'] ?? 'pika');
     const kmodel = pika ? 'minimax_h3_ref2va_pruned' : cm === 'singularity-v2' ? 'minimax_h3_singularity_v2_pruned' : cm;
-    const steps = Math.max(2, Math.min(12, Number(prm['steps'] ?? 4) || 4));
+    /* o Pika H3 Flex só aceita 6 passos (o Wan2GP recusa outro valor) */
+    const steps = pika ? 6 : Math.max(2, Math.min(12, Number(prm['steps'] ?? 4) || 4));
     const loras = pika ? [swapLora, 'pika_h3_flex_ref2va_v1_bf16.safetensors'] : [swapLora, ...(turbo4 ? [turbo4] : [])];
     const extra: Record<string, unknown> = pika ? { sample_solver: 'pika_renoise', custom_sigmas: '', skip_steps_cache_type: '' } : { sample_solver: 'euler' };
     /* o Ref2VA aceita até 737 quadros de controle (~30 s) num pedido */

@@ -2579,12 +2579,12 @@ if (!NS_ROUTES.some((r) => r.id === 'clonar-video-h3-ultraframe-trechos')) {
 if (!NS_ROUTES.some((r) => r.id === 'clonar-video-h3-troca-continua')) {
   NS_ROUTES.push({
     id: 'clonar-video-h3-troca-continua',
-    name: 'Clonar vídeo: MiniMax H3 troca contínua (Pika H3 Flex + Character Swap v1.5, 4 passos, vários personagens)',
-    description: 'O vídeo inteiro (até ~30 s) num pedido só ao MiniMax H3 no Wan2GP, em janelas deslizantes que continuam uma da outra — o personagem novo não se perde entre as janelas. Troca até 4 personagens de uma vez (cada foto anexada é um personagem; o revisor do projeto diz quem sai), com a LoRA H3 Character Swap v1.5 e o Pika H3 Flex Ref2VA em 4 passos sobre o H3 Ref2VA Pruned. Som do original.',
+    name: 'Clonar vídeo: MiniMax H3 troca contínua (Pika H3 Flex + Character Swap v1.5, 6 passos, vários personagens)',
+    description: 'O vídeo inteiro (até ~30 s) num pedido só ao MiniMax H3 no Wan2GP, em janelas deslizantes que continuam uma da outra — o personagem novo não se perde entre as janelas. Troca até 4 personagens de uma vez (cada foto anexada é um personagem; o revisor do projeto diz quem sai), com a LoRA H3 Character Swap v1.5 e o Pika H3 Flex Ref2VA em 6 passos sobre o H3 Ref2VA Pruned. Som do original.',
     videoTypes: ['custom'],
     steps: [
       { id: 'edit', kind: 'edit', label: 'Troca contínua dos personagens (MiniMax H3 + Pika H3 Flex + Character Swap v1.5 no Wan2GP)', scope: 'project', dependsOn: [], enabled: true,
-        params: { source: 'original', swapMode: 'continuous', contModel: 'pika', steps: 4, windowSec: 8, overlapFrames: 18 },
+        params: { source: 'original', swapMode: 'continuous', contModel: 'pika', steps: 6, windowSec: 8, overlapFrames: 18 },
         retry: { max: 1, backoffMs: 30000 }, timeoutSec: 21600, bindings: [{ type: 'builtin', tool: 'h3-character-swap' }] },
       { id: 'metadata', kind: 'metadata', label: 'Título, descrição e tags', scope: 'project', dependsOn: ['edit'], enabled: true, params: {}, retry: { max: 1, backoffMs: 1000 }, timeoutSec: 900, optional: true, onFail: 'skip',
         bindings: [{ type: 'harness', harness: 'antigravity', model: 'gemini-4-hydrogen-low' }, { type: 'harness', harness: 'auto' }] },

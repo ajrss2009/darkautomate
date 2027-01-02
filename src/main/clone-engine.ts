@@ -13,7 +13,7 @@ export const CLONE_ENGINES: Record<CloneEngine, { label: string; skillId: string
   h3wan: { label: 'Só MiniMax H3 (LoRA character swap no Wan2GP direto no vídeo original, sem Guru)', skillId: 'clonar-video-troca', routeId: 'clonar-video-h3-wan2gp' },
   guruh3: { label: 'Guru Motion + troca no MiniMax H3 (movimento pelo Kling, depois a LoRA character swap do H3 no Wan2GP)', skillId: 'clonar-video-troca', routeId: 'clonar-video-guru-h3' },
   h3trechos: { label: 'MiniMax H3 Ref2VA UltraFrame em trechos de 5 s no Wan2GP (todos os personagens de cada trecho no mesmo pedido)', skillId: 'clonar-video-troca', routeId: 'clonar-video-h3-ultraframe-trechos' },
-  h3cont: { label: 'MiniMax H3 troca contínua no Wan2GP (Pika H3 Flex + Character Swap v1.5, 4 passos; janelas que continuam uma da outra, vários personagens de uma vez)', skillId: 'clonar-video-troca', routeId: 'clonar-video-h3-troca-continua' },
+  h3cont: { label: 'MiniMax H3 troca contínua no Wan2GP (Pika H3 Flex + Character Swap v1.5, 6 passos; janelas que continuam uma da outra, vários personagens de uma vez)', skillId: 'clonar-video-troca', routeId: 'clonar-video-h3-troca-continua' },
   h3pika: { label: 'MiniMax H3 + Pika H3 Flex em trechos de 5 s no Wan2GP (6 passos, mais rápido; todos os personagens de cada trecho no mesmo pedido)', skillId: 'clonar-video-troca', routeId: 'clonar-video-h3-pika-trechos' },
 };
 
