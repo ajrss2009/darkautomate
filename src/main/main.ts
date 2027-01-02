@@ -1761,6 +1761,13 @@ async function createProjectFull(input0: CreateInput): Promise<Project> {
     ops.saveProjectFile(settings, p);
   }
   if (input.attachFiles?.length) { attachments.addAttachments(p, projectDirOf(settings, p.id), input.attachFiles); ops.saveProjectFile(settings, p); }
+  /* CLONE pelo app (usuário, 02/01: "permita que eu use o link e ele baixe automaticamente"): o vídeo do link (ou o arquivo
+     escolhido em Vídeo de referência) vira o anexo de vídeo do clone — antes só o MCP fazia isso e a troca não achava o vídeo */
+  if (/^clonar-video/.test(p.skillId ?? '') && input.refVideoFile && !(p.attachments ?? []).some((a) => a.kind === 'video')) {
+    const [a] = attachments.addAttachments(p, projectDirOf(settings, p.id), [input.refVideoFile]);
+    if (a) attachments.updateAttachment(p, a.file, { use: 'reference', note: 'vídeo original do clone' });
+    ops.saveProjectFile(settings, p);
+  }
   /* remix: modo escolhido + o vídeo de referência também vira anexo (as falas são transcritas com tempos) */
   if (/remix/i.test(p.skillId ?? '')) {
     if (input.remixMode) p.remixMode = input.remixMode; else if (p.skill?.remixMode) p.remixMode = p.skill.remixMode;
