@@ -6908,19 +6908,20 @@ async function h3SwapRefine(c: ExecContext, o: ExecutorOptions): Promise<ExecRes
               const pick = res.files.find((x) => /\.(mp4|mov|webm|mkv)$/i.test(x) && fs.existsSync(x));
               if (pick && await swapCheck(pick, 'resgate')) { const sim = await sceneKept(pick, chunk); best = sim + 10; fs.copyFileSync(pick, outF); c.log(`${tag}: resgate no ${alt.label} trocou (semelhança ${sim.toFixed(2)})`); }
             }
-            if (best < 10 && sg.d >= 3) {
+            if (best < 10 && sg.d >= 2.5) try {
               c.log(`${tag}: resgate — dividindo o trecho em duas metades…`);
-              const half = sg.d / 2; const halves: string[] = []; let okHalves = 0;
+              /* o Wan2GP pede ao menos 2 s de vídeo guia: metade curta (trecho de 3,5 s) gera 2 s com sobreposição e depois corta */
+              const half = sg.d / 2; const L = Math.max(2.05, half); const halves: string[] = []; let okHalves = 0;
               const ph = prompt.split('\n').filter((l) => !l.startsWith('What happens')).join('\n');
               for (let h = 0; h < 2; h++) {
                 const src = path.join(cdir, `metade-${String(i + 1).padStart(2, '0')}-${h + 1}.mp4`);
-                await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-ss', (h * half).toFixed(3), '-i', chunk, '-t', half.toFixed(3), '-c:v', 'libx264', '-crf', '16', '-preset', 'veryfast', '-c:a', 'aac', src], c.signal);
+                await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-ss', (h ? sg.d - L : 0).toFixed(3), '-i', chunk, '-t', L.toFixed(3), '-c:v', 'libx264', '-crf', '16', '-preset', 'veryfast', '-c:a', 'aac', src], c.signal);
                 const res = await client.generate(cmodel, { prompt: ph, video_guide: src, image_refs: here.map((x) => x.r.f), video_prompt_type: 'IVU', audio_prompt_type: 'KS',
-                  video_length: `${Math.max(2, Math.round(half))}s`, resolution: `${size.width}x${size.height}`, seed, ...turbo }, c.signal, c.log);
+                  video_length: `${Math.max(2, Math.round(L))}s`, resolution: `${size.width}x${size.height}`, seed, ...turbo }, c.signal, c.log);
                 const pick = res.files.find((x) => /\.(mp4|mov|webm|mkv)$/i.test(x) && fs.existsSync(x));
                 if (!pick) break;
                 const fixed = path.join(cdir, `metade-${String(i + 1).padStart(2, '0')}-${h + 1}-gerada.mp4`);
-                await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-i', pick, '-vf', `fps=24,scale=${size.width}:${size.height}:flags=lanczos,setsar=1,tpad=stop_mode=clone:stop_duration=1`, '-t', half.toFixed(3), '-an', '-c:v', 'libx264', '-crf', '16', '-preset', 'veryfast', fixed], c.signal);
+                await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', ...(h && L > half ? ['-ss', (L - half).toFixed(3)] : []), '-i', pick, '-vf', `fps=24,scale=${size.width}:${size.height}:flags=lanczos,setsar=1,tpad=stop_mode=clone:stop_duration=1`, '-t', half.toFixed(3), '-an', '-c:v', 'libx264', '-crf', '16', '-preset', 'veryfast', fixed], c.signal);
                 halves.push(fixed); if (await swapCheck(fixed, `metade${h + 1}`, half)) okHalves++;
               }
               c.log(`${tag}: metades trocadas: ${okHalves} de 2`);
@@ -6930,7 +6931,7 @@ async function h3SwapRefine(c: ExecContext, o: ExecutorOptions): Promise<ExecRes
                 await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-f', 'concat', '-safe', '0', '-i', lst, '-c', 'copy', outF], c.signal);
                 best = 10 + await sceneKept(outF, chunk);
               }
-            }
+            } catch (e) { if (c.signal?.aborted) throw e; c.log(`${tag}: resgate em metades falhou (${(e as Error).message}) — fica a melhor tentativa`); }
           }
           if (best < 10) c.log(`${tag}: ⚠ nenhuma tentativa trocou o personagem — fica a mais parecida com a cena`);
           else if (best < 10.3) c.log(`${tag}: nenhuma tentativa trocou e manteve a cena — fica a melhor`);
