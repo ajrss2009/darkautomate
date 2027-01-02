@@ -6844,12 +6844,12 @@ async function h3SwapRefine(c: ExecContext, o: ExecutorOptions): Promise<ExecRes
         const sig = crypto.createHash('sha1').update(`${cmodelLabel}|${prompt}|${here.map((x) => x.r.f + ':' + fs.statSync(x.r.f).size).join('|')}|${fs.statSync(chunk).size}|${size.width}x${size.height}|${seed}`).digest('hex');
         const outF = path.join(cdir, `gerado-${String(i + 1).padStart(2, '0')}.mp4`), sigF = outF + '.sig';
         /* a troca ACONTECEU neste arquivo? o revisor olha 2 quadros (30% e 75%) e as fotos */
-        const swapCheck = async (pick: string, k: number | string): Promise<boolean> => {
+        const swapCheck = async (pick: string, k: number | string, dur = sg.d): Promise<boolean> => {
           let swapped = true;
           for (const at of [0.3, 0.75]) {
             if (!swapped) break;
             const fr = path.join(cdir, `confere-${String(i + 1).padStart(2, '0')}-${k}-${Math.round(at * 100)}.jpg`);
-            await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-ss', (sg.d * at).toFixed(3), '-i', pick, '-frames:v', '1', '-vf', 'scale=-2:480', fr], c.signal).catch(() => undefined);
+            await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-ss', (dur * at).toFixed(3), '-i', pick, '-frames:v', '1', '-vf', 'scale=-2:480', fr], c.signal).catch(() => undefined);
             if (fs.existsSync(fr)) {
               const lr = here.map((x, j) => { const d = path.join(cdir, `foto-${j + 1}${path.extname(x.r.f)}`); try { fs.copyFileSync(x.r.f, d); } catch { /* sem cópia */ } return d; });
               const out = await askProjectHarnessJson(c, `Image 1 is a frame of a generated video. Images 2 to ${here.length + 1} are the NEW characters that must appear in it, in place of these old ones:\n${here.map((x, j) => `image ${j + 2} replaces ${x.target}`).join('\n')}\nFor each pair: is the OLD character still visible in image 1 (not replaced)?\nAlso: is image 1 just a copy of one of the reference pictures (a character alone on a plain studio or grey background) instead of a real scene?\nAnswer ONLY with JSON: {"seen":"one short sentence on the characters and the place in image 1","old_still_there":[${here.map(() => 'true|false').join(', ')}],"picture_copy":true|false}`, [fr, ...lr], cdir);
@@ -6891,6 +6891,46 @@ async function h3SwapRefine(c: ExecContext, o: ExecutorOptions): Promise<ExecRes
             const score = sim + (swapped ? 10 : 0);
             if (score > best) { best = score; fs.copyFileSync(pick, outF); }
             if (sim >= 0.3 && swapped) break;
+          }
+          /* RESGATE (usuário, 02/01: "às vezes os personagens não se mantêm... voltando ao original"): as 3 tentativas devolveram o
+             personagem ORIGINAL → 1) o outro modelo (Pika ↔ Eros v3), mesma semente; 2) o trecho em duas metades, cada uma com o seu
+             pedido — o original costuma voltar no fim do trecho, e um trecho curto fica preso às fotos */
+          if (best < 10 && prm['chunkRescue'] !== false) {
+            const root = c.settings.wan2gp?.root ?? '';
+            const eros = 'minimax_h3_singularity_v3_10eros_tf8_pruned';
+            const pikaFile = 'pika_h3_flex_ref2va_v1_bf16.safetensors';
+            const alt = pikaLora ? (fs.existsSync(path.join(root, 'finetunes', eros + '.json')) ? { model: eros, label: 'Eros v3', extra: { num_inference_steps: 8, guidance_scale: 1, guidance_phases: 1, sample_solver: 'euler', flow_shift: 12 } as Record<string, unknown> } : undefined)
+              : wan2gpLoraFile(root, pikaFile) ? { model: 'minimax_h3_ref2va_pruned', label: 'Pika H3 Flex', extra: { activated_loras: [pikaFile], loras_multipliers: '1', sample_solver: 'pika_renoise', num_inference_steps: 6, guidance_scale: 1, guidance_phases: 1, flow_shift: 12, custom_sigmas: '', skip_steps_cache_type: '' } as Record<string, unknown> } : undefined;
+            if (alt) {
+              c.log(`${tag}: resgate — o personagem original voltou nas ${tries} tentativas; tentando no ${alt.label} (mesma semente)…`);
+              const res = await client.generate(alt.model, { prompt, video_guide: chunk, image_refs: here.map((x) => x.r.f), video_prompt_type: 'IVU', audio_prompt_type: 'KS',
+                video_length: `${Math.max(2, Math.round(sg.d))}s`, resolution: `${size.width}x${size.height}`, seed, ...alt.extra }, c.signal, c.log);
+              const pick = res.files.find((x) => /\.(mp4|mov|webm|mkv)$/i.test(x) && fs.existsSync(x));
+              if (pick && await swapCheck(pick, 'resgate')) { const sim = await sceneKept(pick, chunk); best = sim + 10; fs.copyFileSync(pick, outF); c.log(`${tag}: resgate no ${alt.label} trocou (semelhança ${sim.toFixed(2)})`); }
+            }
+            if (best < 10 && sg.d >= 3) {
+              c.log(`${tag}: resgate — dividindo o trecho em duas metades…`);
+              const half = sg.d / 2; const halves: string[] = []; let okHalves = 0;
+              const ph = prompt.split('\n').filter((l) => !l.startsWith('What happens')).join('\n');
+              for (let h = 0; h < 2; h++) {
+                const src = path.join(cdir, `metade-${String(i + 1).padStart(2, '0')}-${h + 1}.mp4`);
+                await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-ss', (h * half).toFixed(3), '-i', chunk, '-t', half.toFixed(3), '-c:v', 'libx264', '-crf', '16', '-preset', 'veryfast', '-c:a', 'aac', src], c.signal);
+                const res = await client.generate(cmodel, { prompt: ph, video_guide: src, image_refs: here.map((x) => x.r.f), video_prompt_type: 'IVU', audio_prompt_type: 'KS',
+                  video_length: `${Math.max(2, Math.round(half))}s`, resolution: `${size.width}x${size.height}`, seed, ...turbo }, c.signal, c.log);
+                const pick = res.files.find((x) => /\.(mp4|mov|webm|mkv)$/i.test(x) && fs.existsSync(x));
+                if (!pick) break;
+                const fixed = path.join(cdir, `metade-${String(i + 1).padStart(2, '0')}-${h + 1}-gerada.mp4`);
+                await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-i', pick, '-vf', `fps=24,scale=${size.width}:${size.height}:flags=lanczos,setsar=1,tpad=stop_mode=clone:stop_duration=1`, '-t', half.toFixed(3), '-an', '-c:v', 'libx264', '-crf', '16', '-preset', 'veryfast', fixed], c.signal);
+                halves.push(fixed); if (await swapCheck(fixed, `metade${h + 1}`, half)) okHalves++;
+              }
+              c.log(`${tag}: metades trocadas: ${okHalves} de 2`);
+              if (halves.length === 2 && okHalves === 2) {
+                const lst = path.join(cdir, `metades-${String(i + 1).padStart(2, '0')}.txt`);
+                fs.writeFileSync(lst, halves.map((p) => `file '${p.replace(/\\/g, '/').replace(/'/g, "'\\''")}'`).join('\n'));
+                await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-f', 'concat', '-safe', '0', '-i', lst, '-c', 'copy', outF], c.signal);
+                best = 10 + await sceneKept(outF, chunk);
+              }
+            }
           }
           if (best < 10) c.log(`${tag}: ⚠ nenhuma tentativa trocou o personagem — fica a mais parecida com a cena`);
           else if (best < 10.3) c.log(`${tag}: nenhuma tentativa trocou e manteve a cena — fica a melhor`);
