@@ -3556,7 +3556,7 @@ function registerIpc() {
   h('project:set-clone-engine', (id: string, engine: Project['cloneEngine']) => {
     idle(id);
     const p = ops.readProject(settings, id);
-    if (!engine || !cloneEng.CLONE_ENGINES[engine]) throw new Error('motor inválido (viggle | h3 | h3swap | guru | guruh3 | h3wan | h3trechos | h3pika)');
+    if (!engine || !cloneEng.CLONE_ENGINES[engine]) throw new Error('motor inválido (viggle | h3 | h3swap | guru | guruh3 | h3wan | h3trechos | h3pika | h3cont)');
     cloneEng.setCloneEngine(settings, p, engine);
     ops.saveProjectFile(settings, p);
     return p;

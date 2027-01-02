@@ -6974,8 +6974,58 @@ async function h3SwapRefine(c: ExecContext, o: ExecutorOptions): Promise<ExecRes
     await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-f', 'concat', '-safe', '0', '-i', list, '-c', 'copy', out], c.signal);
     return out;
   };
+  /* CONTÍNUO (pedido do usuário, 02/01, a partir do workflow "MiniMax Multi Character Swap Official"): o vídeo INTEIRO num
+     pedido só, com as janelas deslizantes do Wan2GP — cada janela continua dos últimos quadros da anterior (sobreposição),
+     então o personagem novo passa de uma janela para a outra (coerência temporal). Todos os personagens de uma vez, cada um
+     com a sua <Picture N>; LoRA de troca h3_character_swap_v1.5 + acelerador de 4 passos. contModel: 'singularity-v2'
+     (padrão: MiniMax H3 Singularity V2 Ref2VA Pruned) ou 'pika' (Ref2VA base + Pika H3 Flex) */
+  const runContinuous = async (): Promise<string> => {
+    const kdir = path.join(dir, 'continuo'); fs.mkdirSync(kdir, { recursive: true });
+    const root = cfg.root;
+    const swapLora = wan2gpLoraFile(root, 'h3_character_swap_v1.5.safetensors') ? 'h3_character_swap_v1.5.safetensors' : lora;
+    const pika = prm['contModel'] === 'pika';
+    if (pika && !wan2gpLoraFile(root, 'pika_h3_flex_ref2va_v1_bf16.safetensors')) throw new Error('Pika H3 Flex Ref2VA não está em loras/minimax_h3 do Wan2GP');
+    let turbo4 = ''; try { turbo4 = fs.readdirSync(path.join(root, 'loras', 'minimax_h3')).filter((x) => /ref2v_turbo_4step/i.test(x)).sort().reverse()[0] ?? ''; } catch { /* sem pasta */ }
+    const cm = String(prm['contModel'] ?? 'singularity-v2');
+    const kmodel = pika ? 'minimax_h3_ref2va_pruned' : cm === 'singularity-v2' ? 'minimax_h3_singularity_v2_pruned' : cm;
+    const steps = Math.max(2, Math.min(12, Number(prm['steps'] ?? 4) || 4));
+    const loras = pika ? [swapLora, 'pika_h3_flex_ref2va_v1_bf16.safetensors'] : [swapLora, ...(turbo4 ? [turbo4] : [])];
+    const extra: Record<string, unknown> = pika ? { sample_solver: 'pika_renoise', custom_sigmas: '', skip_steps_cache_type: '' } : { sample_solver: 'euler' };
+    /* o Ref2VA aceita até 737 quadros de controle (~30 s) num pedido */
+    const tot = Math.min(total, 30.5);
+    if (tot < total) c.log(`contínuo: o H3 aceita até ~30 s num pedido — troca nos primeiros ${tot.toFixed(1)} s`);
+    const winF = 124 + 17 * Math.max(0, Math.round((clamp(Number(prm['windowSec'] ?? 8) || 8, 5.2, 15) * 24 - 124) / 17));
+    const ovF = Number(prm['overlapFrames'] ?? 18) || 18;
+    const guide = path.join(kdir, 'origem.mp4');
+    if (!fs.existsSync(guide)) await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-t', tot.toFixed(3), '-i', base, '-vf', 'fps=24,format=yuv420p', '-c:v', 'libx264', '-crf', '16', '-c:a', 'aac', guide], c.signal);
+    const prompt = [
+      ...swaps.map((x, k) => `Swap completely the one in <Video 1> who is ${x.target} with the character in <Picture ${k + 1}>: ${shortSubject(subjectOf(x.r))}. Keep the replacement character's identity, face, fur or hair colour and markings from <Picture ${k + 1}>.`),
+      'Each new character wears and holds exactly what the one it replaces wears and holds in <Video 1>; add no clothing or accessory that is not in <Video 1>.',
+      "Match each replaced character's position, scale, pose, gaze, facial expression and movement at every moment, with the same entrances and exits.",
+      "Preserve the source <Video 1> video's camera, cuts, background, lighting and objects. Every other person or animal in <Video 1> keeps their own look and actions.",
+      'Do not show the reference pictures or their background. Preserve the sound of <Video 1>. No caption or text anywhere.'].join('\n');
+    const seed = Number.isFinite(Number(prm['seed'])) && prm['seed'] !== undefined ? Number(prm['seed']) : parseInt(crypto.createHash('md5').update(c.project.id).digest('hex').slice(0, 8), 16) % 2147483647;
+    const sig = crypto.createHash('sha1').update(`${kmodel}|${loras.join(',')}|${steps}|${prompt}|${swaps.map((x) => x.r.f + ':' + fs.statSync(x.r.f).size).join('|')}|${fs.statSync(guide).size}|${size.width}x${size.height}|${winF}/${ovF}|${seed}`).digest('hex');
+    const outF = path.join(kdir, 'gerado.mp4'), sigF = outF + '.sig';
+    if (fs.existsSync(outF) && fs.existsSync(sigF) && fs.readFileSync(sigF, 'utf8') === sig) { c.log('contínuo: reaproveitando a geração anterior (mesmo pedido)'); return outF; }
+    fs.writeFileSync(path.join(kdir, 'pedido.txt'), prompt);
+    c.log(`troca contínua: ${tot.toFixed(1)} s num pedido só no ${kmodel} (${loras.join(' + ')}, ${steps} passos), janelas de ${winF} quadros com ${ovF} de sobreposição, ${swaps.length} personagem(ns): ${swaps.map((x, k) => `<Picture ${k + 1}> no lugar de ${x.target}`).join(' · ')}`);
+    const t0 = Date.now();
+    const res = await client.generate(kmodel, { prompt, video_guide: guide, image_refs: swaps.map((x) => x.r.f), video_prompt_type: 'IVU',
+      activated_loras: loras, loras_multipliers: loras.map(() => '1').join(' '), num_inference_steps: steps, guidance_scale: 1, guidance_phases: 1, flow_shift: 12, ...extra,
+      video_length: `${Math.round(tot * 24)}`, sliding_window_size: winF, sliding_window_overlap: ovF, sliding_window_discard_last_frames: 0,
+      resolution: `${size.width}x${size.height}`, seed }, c.signal, c.log);
+    if (res.unknownKeys.length) c.log(`Wan2GP: chaves desconhecidas para ${kmodel}: ${res.unknownKeys.join(', ')}`);
+    const pick = res.files.find((f) => /\.(mp4|mov|webm|mkv)$/i.test(f) && fs.existsSync(f));
+    if (!pick) throw new Error(`o H3 (troca contínua) não gerou o vídeo: ${res.files.join(', ')}`);
+    await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-i', pick, '-vf', `fps=24,scale=${W}:${H}:flags=lanczos,setsar=1,tpad=stop_mode=clone:stop_duration=1`, '-t', tot.toFixed(3), '-an', '-c:v', 'libx264', '-crf', '17', '-pix_fmt', 'yuv420p', outF], c.signal);
+    fs.writeFileSync(sigF, sig);
+    c.log(`troca contínua pronta em ${((Date.now() - t0) / 60000).toFixed(1)} min`);
+    return outF;
+  };
   let joined = base;
-  if (prm['swapMode'] === 'chunks' || (P > 1 && !aligned && prm['swapMode'] !== 'passes')) joined = await runChunks();
+  if (prm['swapMode'] === 'continuous') joined = await runContinuous();
+  else if (prm['swapMode'] === 'chunks' ||(P > 1 && !aligned && prm['swapMode'] !== 'passes')) joined = await runChunks();
   else for (let p = 0; p < P; p++) {
     if (P > 1) c.log(`passada ${p + 1}/${P}: ${path.basename(swaps[p]!.r.f)} no lugar de ${swaps[p]!.target}`);
     joined = await runPass(joined, swaps[p]!, p === 0 ? dir : path.join(dir, `passada-${p + 1}`), P > 1 ? `passada ${p + 1}/${P} · ` : '', p > 0 && !aligned && prm['cropSwap'] !== false);

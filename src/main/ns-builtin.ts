@@ -2573,6 +2573,26 @@ if (!NS_ROUTES.some((r) => r.id === 'clonar-video-h3-ultraframe-trechos')) {
   } as unknown as (typeof NS_ROUTES)[number]);
 }
 
+/* CLONAR VÍDEO com TROCA CONTÍNUA (pedido do usuário, 02/01, a partir do workflow "MiniMax Multi Character Swap Official"):
+   o vídeo inteiro num pedido só, com as janelas deslizantes do Wan2GP (cada janela continua da anterior = coerência temporal),
+   todos os personagens de uma vez, LoRA h3_character_swap_v1.5 + acelerador de 4 passos no Singularity V2 (contModel 'pika' = Pika H3 Flex) */
+if (!NS_ROUTES.some((r) => r.id === 'clonar-video-h3-troca-continua')) {
+  NS_ROUTES.push({
+    id: 'clonar-video-h3-troca-continua',
+    name: 'Clonar vídeo: MiniMax H3 troca contínua (Singularity V2 + Character Swap v1.5, 4 passos, vários personagens)',
+    description: 'O vídeo inteiro (até ~30 s) num pedido só ao MiniMax H3 no Wan2GP, em janelas deslizantes que continuam uma da outra — o personagem novo não se perde entre as janelas. Troca até 4 personagens de uma vez (cada foto anexada é um personagem; o revisor do projeto diz quem sai), com a LoRA H3 Character Swap v1.5 e o acelerador de 4 passos no Singularity V2 Ref2VA Pruned. Som do original.',
+    videoTypes: ['custom'],
+    steps: [
+      { id: 'edit', kind: 'edit', label: 'Troca contínua dos personagens (MiniMax H3 Singularity V2 + Character Swap v1.5 no Wan2GP)', scope: 'project', dependsOn: [], enabled: true,
+        params: { source: 'original', swapMode: 'continuous', contModel: 'singularity-v2', steps: 4, windowSec: 8, overlapFrames: 18 },
+        retry: { max: 1, backoffMs: 30000 }, timeoutSec: 21600, bindings: [{ type: 'builtin', tool: 'h3-character-swap' }] },
+      { id: 'metadata', kind: 'metadata', label: 'Título, descrição e tags', scope: 'project', dependsOn: ['edit'], enabled: true, params: {}, retry: { max: 1, backoffMs: 1000 }, timeoutSec: 900, optional: true, onFail: 'skip',
+        bindings: [{ type: 'harness', harness: 'antigravity', model: 'gemini-4-hydrogen-low' }, { type: 'harness', harness: 'auto' }] },
+      { id: 'thumbnail', kind: 'thumbnail', label: 'Thumbnail (quadro do clone)', scope: 'project', dependsOn: ['edit', 'metadata'], enabled: true, params: {}, retry: { max: 1, backoffMs: 1000 }, timeoutSec: 900, optional: true, onFail: 'skip',
+        bindings: [{ type: 'builtin', tool: 'frame-thumbnail' }] },
+    ],
+  } as unknown as (typeof NS_ROUTES)[number]);
+}
 /* CLONAR VÍDEO em trechos com o PIKA H3 Flex Ref2VA (6 passos, sampler Pika Re-noise) sobre o H3 Ref2VA base — alternativa
    pedida pelo usuário (01/01): teste no reel 03 deu a mesma qualidade do Eros v3 e mais rápido */
 if (!NS_ROUTES.some((r) => r.id === 'clonar-video-h3-pika-trechos')) {
