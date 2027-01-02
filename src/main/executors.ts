@@ -7008,10 +7008,15 @@ async function h3SwapRefine(c: ExecContext, o: ExecutorOptions): Promise<ExecRes
     const seed = Number.isFinite(Number(prm['seed'])) && prm['seed'] !== undefined ? Number(prm['seed']) : parseInt(crypto.createHash('md5').update(c.project.id).digest('hex').slice(0, 8), 16) % 2147483647;
     const sig = crypto.createHash('sha1').update(`${kmodel}|${loras.join(',')}|${steps}|${prompt}|${swaps.map((x) => x.r.f + ':' + fs.statSync(x.r.f).size).join('|')}|${fs.statSync(guide).size}|${size.width}x${size.height}|${winF}/${ovF}|${seed}`).digest('hex');
     const outF = path.join(kdir, 'gerado.mp4'), sigF = outF + '.sig';
-    if (fs.existsSync(outF) && fs.existsSync(sigF) && fs.readFileSync(sigF, 'utf8') === sig) { c.log('contínuo: reaproveitando a geração anterior (mesmo pedido)'); return outF; }
-    fs.writeFileSync(path.join(kdir, 'pedido.txt'), prompt);
-    c.log(`troca contínua: ${tot.toFixed(1)} s num pedido só no ${kmodel} (${loras.join(' + ')}, ${steps} passos), janelas de ${winF} quadros com ${ovF} de sobreposição, ${swaps.length} personagem(ns): ${swaps.map((x, k) => `<Picture ${k + 1}> no lugar de ${x.target}`).join(' · ')}`);
+    const cached = fs.existsSync(outF) && fs.existsSync(sigF) && fs.readFileSync(sigF, 'utf8') === sig;
+    const revF = outF + '.revisado';
+    if (cached && (fs.existsSync(revF) || prm['contReview'] === false)) { c.log('contínuo: reaproveitando a geração anterior (mesmo pedido, já revisada)'); return outF; }
     const t0 = Date.now();
+    if (cached) c.log('contínuo: reaproveitando a geração anterior (mesmo pedido) — falta a revisão');
+    else {
+    fs.writeFileSync(path.join(kdir, 'pedido.txt'), prompt);
+    fs.rmSync(revF, { force: true });
+    c.log(`troca contínua: ${tot.toFixed(1)} s num pedido só no ${kmodel} (${loras.join(' + ')}, ${steps} passos), janelas de ${winF} quadros com ${ovF} de sobreposição, ${swaps.length} personagem(ns): ${swaps.map((x, k) => `<Picture ${k + 1}> no lugar de ${x.target}`).join(' · ')}`);
     const res = await client.generate(kmodel, { prompt, video_guide: guide, image_refs: swaps.map((x) => x.r.f), video_prompt_type: 'IVU',
       activated_loras: loras, loras_multipliers: loras.map(() => '1').join(' '), num_inference_steps: steps, guidance_scale: 1, guidance_phases: 1, flow_shift: 12, ...extra,
       video_length: `${Math.round(tot * 24)}`, sliding_window_size: winF, sliding_window_overlap: ovF, sliding_window_discard_last_frames: 0,
@@ -7021,6 +7026,76 @@ async function h3SwapRefine(c: ExecContext, o: ExecutorOptions): Promise<ExecRes
     const pick = res.files.filter((f) => /\.(mp4|mov|webm|mkv)$/i.test(f) && fs.existsSync(f)).pop();
     if (!pick) throw new Error(`o H3 (troca contínua) não gerou o vídeo: ${res.files.join(', ')}`);
     await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-i', pick, '-vf', `fps=24,scale=${W}:${H}:flags=lanczos,setsar=1,tpad=stop_mode=clone:stop_duration=1`, '-t', tot.toFixed(3), '-an', '-c:v', 'libx264', '-crf', '17', '-pix_fmt', 'yuv420p', outF], c.signal);
+    c.log(`troca contínua gerada em ${((Date.now() - t0) / 60000).toFixed(1)} min`);
+    fs.writeFileSync(sigF, sig);
+    }
+    /* REVISOR (pedido do usuário, 02/01): reel 03 — o husky voltou por ~2 s no cinema e o frajola virou uma 2ª gata branca
+       entre 4 e 8 s. O revisor (harness do projeto) olha 1 quadro por segundo com as fotos; cada trecho errado é refeito SÓ
+       ali, preso ao quadro bom de antes (início) e ao de depois (fim), e colado no lugar. Ação só quando ele detecta. */
+    if (prm['contReview'] !== false) {
+      const t1 = Date.now();
+      const rdir = path.join(kdir, 'revisor'); fs.mkdirSync(rdir, { recursive: true });
+      const photos = swaps.map((x, j) => { const d = path.join(rdir, `foto-${j + 1}${path.extname(x.r.f)}`); try { fs.copyFileSync(x.r.f, d); } catch { /* sem cópia */ } return d; });
+      const reviewTimes = async (file: string, times: number[], tag: string): Promise<number[]> => {
+        const bad: number[] = [];
+        for (let b = 0; b < times.length; b += 8) {
+          const ts = times.slice(b, b + 8), frs: string[] = [];
+          for (const t of ts) { const fr = path.join(rdir, `${tag}-${t.toFixed(1)}.jpg`); await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-ss', t.toFixed(3), '-i', file, '-frames:v', '1', '-vf', 'scale=-2:420', fr], c.signal).catch(() => undefined); if (fs.existsSync(fr)) frs.push(fr); }
+          if (!frs.length) continue;
+          const out = await askProjectHarnessJson(c, `Images 1 to ${frs.length} are frames (in time order) of a video where characters were REPLACED. The last ${photos.length} images are the NEW characters:\n${swaps.map((x, j) => `- image ${frs.length + j + 1}: ${shortSubject(subjectOf(x.r))} — it replaces ${x.target}`).join('\n')}\nA frame is WRONG if, in it, a replaced character still appears as the ORIGINAL one (e.g. the old animal is back), or one new character turned into a copy of another new character (e.g. two identical white cats where one should be the black-and-white cat), or a new character lost its colours/markings. A character simply not visible in a frame is fine.\nAnswer ONLY with JSON: {"wrong":[numbers of the wrong frames, 1 to ${frs.length}],"why":"short"}`, [...frs, ...photos], rdir).catch(() => '');
+          try { const j = JSON.parse(out) as { wrong?: unknown; why?: string }; if (Array.isArray(j.wrong)) { for (const w of j.wrong) { const k = Number(w); if (k >= 1 && k <= frs.length) bad.push(ts[k - 1]!); } if (j.wrong.length) c.log(`revisor (${tag}): ${j.wrong.length} quadro(s) errado(s) — ${String(j.why ?? '').slice(0, 160)}`); } } catch { /* sem resposta */ }
+        }
+        return bad;
+      };
+      const bad = await reviewTimes(outF, Array.from({ length: Math.floor(tot) }, (_, i) => i + 0.5), 'geral');
+      /* trechos: ±0,7 s em volta de cada quadro errado, juntando os vizinhos; no mínimo 2,5 s (o H3 pede ≥ 2 s) */
+      const ranges: Array<{ s: number; e: number }> = [];
+      for (const t of bad.sort((a, b) => a - b)) { const s = Math.max(0, t - 0.7), e = Math.min(tot, t + 0.7); const last = ranges[ranges.length - 1]; if (last && s <= last.e + 0.6) last.e = Math.max(last.e, e); else ranges.push({ s, e }); }
+      for (const r of ranges) { const need = 2.5 - (r.e - r.s); if (need > 0) { r.s = Math.max(0, r.s - need / 2); r.e = Math.min(tot, r.s + 2.5); r.s = Math.max(0, r.e - 2.5); } }
+      if (!ranges.length) c.log('revisor: nenhum quadro com o personagem original ou trocado errado');
+      let cur = outF;
+      for (const [ri, r] of ranges.slice(0, 5).entries()) {
+        const tag = `conserto ${ri + 1}/${Math.min(5, ranges.length)} (${r.s.toFixed(1)}–${r.e.toFixed(1)} s)`;
+        const d = r.e - r.s;
+        const seg = path.join(rdir, `origem-${ri + 1}.mp4`);
+        await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-ss', r.s.toFixed(3), '-t', d.toFixed(3), '-i', guide, '-c:v', 'libx264', '-crf', '16', '-pix_fmt', 'yuv420p', '-c:a', 'aac', seg], c.signal);
+        /* quadro bom de antes e de depois (do próprio vídeo gerado): o conserto começa e termina neles e emenda sem salto */
+        const fs0 = path.join(rdir, `inicio-${ri + 1}.png`), fe = path.join(rdir, `fim-${ri + 1}.png`);
+        const hasStart = r.s > 0.05, hasEnd = r.e < tot - 0.05;
+        if (hasStart) await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-ss', Math.max(0, r.s - 0.04).toFixed(3), '-i', cur, '-frames:v', '1', fs0], c.signal);
+        if (hasEnd) await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-ss', Math.min(tot - 0.05, r.e + 0.04).toFixed(3), '-i', cur, '-frames:v', '1', fe], c.signal);
+        const anchors = [...(hasStart ? [fs0] : []), ...(hasEnd ? [fe] : [])];
+        const shift = anchors.length;
+        const fixPrompt = (shift ? `${hasStart ? '<Picture 1> is the first frame of this clip' : ''}${hasStart && hasEnd ? ' and ' : ''}${hasEnd ? `<Picture ${shift}> is its last frame` : ''}: the new characters already look exactly right there — keep them identical in every frame.\n` : '')
+          + prompt.replace(/<Picture (\d+)>/g, (_m, n: string) => `<Picture ${Number(n) + shift}>`);
+        let gen = '';
+        for (const withAnchors of shift ? [true, false] : [false]) {
+          try {
+            const rr = await client.generate(kmodel, { prompt: withAnchors ? fixPrompt : prompt, video_guide: seg, image_refs: swaps.map((x) => x.r.f), video_prompt_type: 'IVU',
+              ...(withAnchors ? { image_prompt_type: `${hasStart ? 'S' : ''}${hasEnd ? 'E' : ''}`, ...(hasStart ? { image_start: [fs0] } : {}), ...(hasEnd ? { image_end: [fe] } : {}) } : {}),
+              activated_loras: loras, loras_multipliers: loras.map(() => '1').join(' '), num_inference_steps: steps, guidance_scale: 1, guidance_phases: 1, flow_shift: 12, ...extra,
+              video_length: `${Math.max(2, Math.round(d))}s`, resolution: `${size.width}x${size.height}`, seed: seed + 7919 * (ri + 1) }, c.signal, c.log);
+            gen = rr.files.filter((f) => /\.(mp4|mov|webm|mkv)$/i.test(f) && fs.existsSync(f)).pop() ?? '';
+            if (gen) break;
+          } catch (e) { if (c.signal.aborted) throw e; c.log(`${tag}: ${withAnchors ? 'com quadros de início/fim' : 'sem quadros'} falhou (${(e as Error).message.slice(0, 140)})${withAnchors ? ' — tentando sem' : ''}`); }
+        }
+        if (!gen) { c.log(`${tag}: não refeito — fica o trecho original da geração`); continue; }
+        const fixed = path.join(rdir, `conserto-${ri + 1}.mp4`);
+        await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-i', gen, '-vf', `fps=24,scale=${W}:${H}:flags=lanczos,setsar=1,tpad=stop_mode=clone:stop_duration=1`, '-t', d.toFixed(3), '-an', '-c:v', 'libx264', '-crf', '17', '-pix_fmt', 'yuv420p', fixed], c.signal);
+        /* o conserto ficou certo? o revisor olha 2 quadros dele; errado = fica o que era */
+        const still = await reviewTimes(fixed, [d * 0.3, d * 0.75], `conserto-${ri + 1}`);
+        if (still.length) { c.log(`${tag}: o conserto ainda está errado — fica o trecho original da geração`); continue; }
+        const next = path.join(rdir, `emendado-${ri + 1}.mp4`);
+        await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-i', cur, '-i', fixed, '-filter_complex',
+          `[0:v]trim=0:${r.s.toFixed(3)},setpts=PTS-STARTPTS[a];[1:v]setpts=PTS-STARTPTS[b];[0:v]trim=${r.e.toFixed(3)},setpts=PTS-STARTPTS[c];[a][b][c]concat=n=3:v=1:a=0,fps=24,format=yuv420p[v]`,
+          '-map', '[v]', '-t', tot.toFixed(3), '-c:v', 'libx264', '-crf', '17', next], c.signal);
+        cur = next;
+        c.log(`${tag}: refeito e colado no lugar`);
+      }
+      if (cur !== outF) fs.copyFileSync(cur, outF);
+      c.log(`revisor da troca contínua: ${ranges.length} trecho(s) errado(s), ${((Date.now() - t1) / 60000).toFixed(1)} min`);
+      fs.writeFileSync(revF, String(ranges.length));
+    }
     fs.writeFileSync(sigF, sig);
     c.log(`troca contínua pronta em ${((Date.now() - t0) / 60000).toFixed(1)} min`);
     return outF;
