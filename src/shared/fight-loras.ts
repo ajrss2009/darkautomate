@@ -63,6 +63,10 @@ export function inferFightKind(sc: { fight?: string; finisher?: boolean; title?:
 
 /** LoRA de anime 2D puro do autor BUNNY (sem gatilho; 0,6–0,7) */
 export const BUNNY_2D = 'BUNNY_Pure_2D_Anime.safetensors';
+/** KinetiX Anime Sakuga Series — Anime Fast Motion (slider, sem gatilho; pedido do usuário, 02/01): explosão de velocidade de
+ *  sakuga nas cenas de AÇÃO de anime — borrões alongados nos membros rápidos, rastros em camadas, aceleração instantânea */
+export const ANIME_FAST = 'KinetiX_dyn_anime_fast_motion_sld_h3_v1.safetensors';
+export const ANIME_FAST_WORDS = 'explosive anime sakuga burst-speed movement, elongated smear frames across fast limbs, multi-layered afterimage motion trails, snappy instant acceleration, fierce follow-through';
 
 /** Primeiro arquivo existente da lista de candidatos (ordem de preferência). */
 function pick(have: (f: string) => boolean, ...files: string[]): string | undefined { return files.find(have); }
@@ -84,6 +88,7 @@ export function fightLoraStack(kind: FightKind, o: { anime?: boolean; finisher?:
     if (kind === 'poderes') add(pick(o.have, 'CROWN_H3_VFX_Combat_Boost_V2_r64.safetensors'), 0.45, 'sd25_vfx_combat');
     /* Motion Repair V2 (31/12): 0,5 com a BUNNY 2D (teste do trem: traço mais limpo); a V1 fica nos 0,3 */
     { const mr = pick(o.have, 'Motion_Repair_V2.safetensors', 'Motion_Repair.safetensors'); if (kind !== 'dialogo') add(mr, mr === 'Motion_Repair_V2.safetensors' ? 0.5 : 0.3); }
+    if (kind !== 'dialogo') add(pick(o.have, ANIME_FAST), 1.0, ANIME_FAST_WORDS);
     return { loras, prefix: words.join(', '), notes };
   }
   const combat = pick(o.have, 'H3_COMBAT_V3.safetensors', 'H3_Combat_V2.safetensors');
@@ -140,6 +145,7 @@ export function fightLoraStack(kind: FightKind, o: { anime?: boolean; finisher?:
   /* KinetiX Kinetic Chain (slider leve, 1,6 MB): força do corpo inteiro em toda cena de luta */
   if (kind !== 'dialogo') add(pick(o.have, 'KinetiX_act_kinetic_chain_h3_v1.safetensors'), o.finisher ? 2.2 : 1.3, 'grounded foot drive, rotational hip torque, fluid spinal whip, kinetic follow-through');
   if (o.anime) add(pick(o.have, 'sakuga_staging_r16.safetensors'), kind === 'dialogo' ? 0.6 : 0.65, undefined, 'Sakuga Style (sakuga_staging_r16) ausente');
+  if (o.anime && kind !== 'dialogo') add(pick(o.have, ANIME_FAST), o.finisher ? 1.5 : 1.0, ANIME_FAST_WORDS);
   const head = o.anime && loras.some((l) => /sakuga/i.test(l.file)) ? ['2d anime style', 'sakuga_style'] : [];
   return { loras, prefix: [...head, ...words].join(', '), notes };
 }
@@ -252,6 +258,7 @@ export const FIGHT_LORA_CATALOG: Array<{ id: string; files: string[]; strength: 
   { id: 'friction', files: ['KinetiX_dyn_surface_friction_h3_v1.safetensors'], strength: 1.5, words: 'boots bite the ground, hard braking with zero foot sliding', use: 'pés no chão: pisadas que agarram, freadas secas, sem pés deslizando (KinetiX Surface Friction, + agarra / − desliza; use negativo só para gelo)' },
   { id: 'vfx', files: ['CROWN_H3_VFX_Combat_Boost_V2_r64.safetensors'], strength: 0.55, trigger: 'sd25_vfx_combat', use: 'poderes e energia: raios, cortes de energia, ondas de choque (CROWN VFX, ~0,55, gatilho sd25_vfx_combat)' },
   { id: 'anime2d', files: [BUNNY_2D], strength: 0.65, use: 'só em ANIME: traço 2D puro de anime, sem cara de 3D, em ação e em atuação (BUNNY Pure 2D Anime, 0,6–0,7, sem gatilho; o app usa ela em toda cena de anime e tira as LoRAs de movimento realistas)' },
+  { id: 'animefast', files: [ANIME_FAST], strength: 1.0, words: ANIME_FAST_WORDS, use: 'só em ANIME, cenas de ação: velocidade de sakuga — borrões alongados nos membros, rastros em camadas, arrancada instantânea (KinetiX Anime Fast Motion, slider ~1,0, sem gatilho)' },
   { id: 'sakuga', files: ['sakuga_staging_r16.safetensors'], strength: 0.65, use: 'só em ANIME: cortes, timing e encenação de anime de ação (Sakuga, gatilho sakuga_style)' },
   { id: 'repair', files: ['Motion_Repair_V2.safetensors', 'Motion_Repair.safetensors'], strength: 0.4, use: 'giros rápidos e combos longos sem membros quebrados (Motion Repair, 0,3–0,5)' },
 ];
@@ -261,13 +268,13 @@ export function chosenFightStack(ids: string[], kind: FightKind, o: { have: (fil
   const loras: FightStack['loras'] = []; const words: string[] = []; const notes: string[] = []; const extra: string[] = [];
   /* anime com a BUNNY 2D instalada (fora do golpe final): ela entra sempre e as LoRAs de movimento realistas saem (pedido do autor) */
   const b2d = o.anime && !o.finisher && o.have(BUNNY_2D);
-  if (b2d) ids = ['anime2d', ...ids.filter((x) => ['weapon', 'gunfu', 'vfx', 'repair'].includes(String(x).toLowerCase().trim()))];
+  if (b2d) ids = ['anime2d', ...(kind !== 'dialogo' ? ['animefast'] : []), ...ids.filter((x) => ['weapon', 'gunfu', 'vfx', 'repair', 'animefast'].includes(String(x).toLowerCase().trim()))];
   for (const id of [...new Set(ids.map((x) => String(x).toLowerCase().trim()))].slice(0, 4)) {
     const it = FIGHT_LORA_CATALOG.find((c) => c.id === id);
-    if (!it || ((id === 'sakuga' || id === 'anime2d') && !o.anime)) continue;
+    if (!it || ((id === 'sakuga' || id === 'anime2d' || id === 'animefast') && !o.anime)) continue;
     const file = it.files.find(o.have);
     if (!file) { notes.push(`${id} ausente`); continue; }
-    const s = b2d && id !== 'anime2d' ? (id === 'repair' ? (file === 'Motion_Repair_V2.safetensors' ? 0.5 : 0.3) : id === 'vfx' ? 0.45 : 0.6) : o.finisher && id === 'kinetic' ? 2.2 : o.finisher && id === 'hitstop' ? 2.5 : o.finisher && id === 'windup' ? 2.0 : it.strength;
+    const s = id === 'animefast' ? (o.finisher ? 1.5 : 1.0) : b2d && id !== 'anime2d' ? (id === 'repair' ? (file === 'Motion_Repair_V2.safetensors' ? 0.5 : 0.3) : id === 'vfx' ? 0.45 : 0.6) : o.finisher && id === 'kinetic' ? 2.2 : o.finisher && id === 'hitstop' ? 2.5 : o.finisher && id === 'windup' ? 2.0 : it.strength;
     loras.push({ file, strength: s });
     if (it.trigger) words.push(it.trigger);
     if (id === 'flow') words.push(kind === 'armas' || kind === 'poderes' ? 'Melee weapon interaction.' : kind === 'gun-fu' ? 'Gun-fu interaction.' : 'Unarmed combat interaction.');
