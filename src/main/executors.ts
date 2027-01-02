@@ -7053,11 +7053,28 @@ async function h3SwapRefine(c: ExecContext, o: ExecutorOptions): Promise<ExecRes
         }
         return bad;
       };
-      const bad = await reviewTimes(outF, Array.from({ length: Math.floor(tot) }, (_, i) => i + 0.5), 'geral');
-      /* trechos: ±0,7 s em volta de cada quadro errado, juntando os vizinhos; no mínimo 2,5 s (o H3 pede ≥ 2 s) */
-      const ranges: Array<{ s: number; e: number }> = [];
-      for (const t of bad.sort((a, b) => a - b)) { const s = Math.max(0, t - 0.7), e = Math.min(tot, t + 0.7); const last = ranges[ranges.length - 1]; if (last && s <= last.e + 0.6) last.e = Math.max(last.e, e); else ranges.push({ s, e }); }
-      for (const r of ranges) { const need = 2.5 - (r.e - r.s); if (need > 0) { r.s = Math.max(0, r.s - need / 2); r.e = Math.min(tot, r.s + 2.5); r.s = Math.max(0, r.e - 2.5); } }
+      const samp = Array.from({ length: Math.floor(tot) }, (_, i) => i + 0.5);
+      const bad = await reviewTimes(outF, samp, 'geral');
+      /* trechos (reel 03, 02/01: o conserto do husky no cinema atravessou a troca de plano e o quadro de fim ainda tinha o husky):
+         cada sequência de quadros errados vai do último quadro BOM revisado antes até o primeiro BOM depois (os quadros de
+         início/fim são quadros que o revisor aprovou); uma troca de plano no meio corta o trecho ali, sem quadro de início/fim
+         daquele lado; no mínimo 2,5 s (o H3 pede ≥ 2 s) */
+      const rcuts = await ff.run(c.settings.ffmpeg, ['-hide_banner', '-v', 'info', '-i', guide, '-an', '-vf', "select='gt(scene,0.25)',showinfo", '-f', 'null', '-'], c.signal)
+        .then((x) => [...`${x.stdout}\n${x.stderr}`.matchAll(/pts_time:([\d.]+)/g)].map((m) => Number(m[1]))).catch(() => [] as number[]);
+      const badSet = new Set(bad);
+      const ranges: Array<{ s: number; e: number; aS: boolean; aE: boolean }> = [];
+      for (let i = 0; i < samp.length; i++) {
+        if (!badSet.has(samp[i]!)) continue;
+        let j = i; while (j + 1 < samp.length && badSet.has(samp[j + 1]!)) j++;
+        let s0 = i > 0 ? samp[i - 1]! + 0.04 : 0, e0 = j + 1 < samp.length ? samp[j + 1]! - 0.04 : tot, aS = i > 0, aE = j + 1 < samp.length;
+        const cs = rcuts.filter((t) => t > s0 && t < samp[i]!).pop(); if (cs !== undefined) { s0 = cs + 0.02; aS = false; }
+        const ce = rcuts.find((t) => t > samp[j]! && t < e0); if (ce !== undefined) { e0 = ce - 0.02; aE = false; }
+        const need = 2.5 - (e0 - s0);
+        if (need > 0) { if (ce === undefined && e0 < tot) e0 = Math.min(tot, e0 + need); else s0 = Math.max(0, s0 - need); if (e0 - s0 < 2.5) s0 = Math.max(0, e0 - 2.5); }
+        const last = ranges[ranges.length - 1];
+        if (last && s0 <= last.e + 0.3) { last.e = Math.max(last.e, e0); last.aE = aE; } else ranges.push({ s: s0, e: e0, aS: aS && s0 > 0.05, aE: aE && e0 < tot - 0.05 });
+        i = j;
+      }
       if (!ranges.length) c.log('revisor: nenhum quadro com o personagem original ou trocado errado');
       let cur = outF;
       for (const [ri, r] of ranges.slice(0, 5).entries()) {
@@ -7067,30 +7084,32 @@ async function h3SwapRefine(c: ExecContext, o: ExecutorOptions): Promise<ExecRes
         await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-ss', r.s.toFixed(3), '-t', d.toFixed(3), '-i', guide, '-c:v', 'libx264', '-crf', '16', '-pix_fmt', 'yuv420p', '-c:a', 'aac', seg], c.signal);
         /* quadro bom de antes e de depois (do próprio vídeo gerado): o conserto começa e termina neles e emenda sem salto */
         const fs0 = path.join(rdir, `inicio-${ri + 1}.png`), fe = path.join(rdir, `fim-${ri + 1}.png`);
-        const hasStart = r.s > 0.05, hasEnd = r.e < tot - 0.05;
+        const hasStart = r.aS, hasEnd = r.aE;
         if (hasStart) await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-ss', Math.max(0, r.s - 0.04).toFixed(3), '-i', cur, '-frames:v', '1', fs0], c.signal);
         if (hasEnd) await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-ss', Math.min(tot - 0.05, r.e + 0.04).toFixed(3), '-i', cur, '-frames:v', '1', fe], c.signal);
         const anchors = [...(hasStart ? [fs0] : []), ...(hasEnd ? [fe] : [])];
         const shift = anchors.length;
         const fixPrompt = (shift ? `${hasStart ? '<Picture 1> is the first frame of this clip' : ''}${hasStart && hasEnd ? ' and ' : ''}${hasEnd ? `<Picture ${shift}> is its last frame` : ''}: the new characters already look exactly right there — keep them identical in every frame.\n` : '')
           + prompt.replace(/<Picture (\d+)>/g, (_m, n: string) => `<Picture ${Number(n) + shift}>`);
-        let gen = '';
+        let fixed = '';
         for (const withAnchors of shift ? [true, false] : [false]) {
+          let gen = '';
           try {
             const rr = await client.generate(kmodel, { prompt: withAnchors ? fixPrompt : prompt, video_guide: seg, image_refs: swaps.map((x) => x.r.f), video_prompt_type: 'IVU',
               ...(withAnchors ? { image_prompt_type: `${hasStart ? 'S' : ''}${hasEnd ? 'E' : ''}`, ...(hasStart ? { image_start: [fs0] } : {}), ...(hasEnd ? { image_end: [fe] } : {}) } : {}),
               activated_loras: loras, loras_multipliers: loras.map(() => '1').join(' '), num_inference_steps: steps, guidance_scale: 1, guidance_phases: 1, flow_shift: 12, ...extra,
-              video_length: `${Math.max(2, Math.round(d))}s`, resolution: `${size.width}x${size.height}`, seed: seed + 7919 * (ri + 1) }, c.signal, c.log);
+              video_length: `${Math.max(2, Math.round(d))}s`, resolution: `${size.width}x${size.height}`, seed: seed + 7919 * (ri + 1) + (withAnchors ? 0 : 101) }, c.signal, c.log);
             gen = rr.files.filter((f) => /\.(mp4|mov|webm|mkv)$/i.test(f) && fs.existsSync(f)).pop() ?? '';
-            if (gen) break;
           } catch (e) { if (c.signal.aborted) throw e; c.log(`${tag}: ${withAnchors ? 'com quadros de início/fim' : 'sem quadros'} falhou (${(e as Error).message.slice(0, 140)})${withAnchors ? ' — tentando sem' : ''}`); }
+          if (!gen) continue;
+          const fx = path.join(rdir, `conserto-${ri + 1}${withAnchors ? '' : '-livre'}.mp4`);
+          await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-i', gen, '-vf', `fps=24,scale=${W}:${H}:flags=lanczos,setsar=1,tpad=stop_mode=clone:stop_duration=1`, '-t', d.toFixed(3), '-an', '-c:v', 'libx264', '-crf', '17', '-pix_fmt', 'yuv420p', fx], c.signal);
+          /* o conserto ficou certo? o revisor olha 3 quadros dele; errado com quadros de início/fim = tenta sem eles (outra semente) */
+          const still = await reviewTimes(fx, [d * 0.2, d * 0.5, d * 0.8], `conserto-${ri + 1}${withAnchors ? '' : '-livre'}`);
+          if (!still.length) { fixed = fx; break; }
+          c.log(`${tag}: o conserto ${withAnchors ? 'com quadros de início/fim' : 'sem quadros'} ainda está errado${withAnchors ? ' — tentando sem eles' : ''}`);
         }
-        if (!gen) { c.log(`${tag}: não refeito — fica o trecho original da geração`); continue; }
-        const fixed = path.join(rdir, `conserto-${ri + 1}.mp4`);
-        await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-i', gen, '-vf', `fps=24,scale=${W}:${H}:flags=lanczos,setsar=1,tpad=stop_mode=clone:stop_duration=1`, '-t', d.toFixed(3), '-an', '-c:v', 'libx264', '-crf', '17', '-pix_fmt', 'yuv420p', fixed], c.signal);
-        /* o conserto ficou certo? o revisor olha 2 quadros dele; errado = fica o que era */
-        const still = await reviewTimes(fixed, [d * 0.3, d * 0.75], `conserto-${ri + 1}`);
-        if (still.length) { c.log(`${tag}: o conserto ainda está errado — fica o trecho original da geração`); continue; }
+        if (!fixed) { c.log(`${tag}: nenhum conserto certo — fica o trecho original da geração`); continue; }
         const next = path.join(rdir, `emendado-${ri + 1}.mp4`);
         await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-i', cur, '-i', fixed, '-filter_complex',
           `[0:v]trim=0:${r.s.toFixed(3)},setpts=PTS-STARTPTS[a];[1:v]setpts=PTS-STARTPTS[b];[0:v]trim=${r.e.toFixed(3)},setpts=PTS-STARTPTS[c];[a][b][c]concat=n=3:v=1:a=0,fps=24,format=yuv420p[v]`,
