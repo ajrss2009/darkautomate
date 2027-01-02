@@ -1626,7 +1626,7 @@ async function renderNew() {
   /* clonar vídeo: motor escolhido no projeto */
   const cloneEngineSel = h('select', { id: 'np-clone-engine', title: 'Só para a skill Clonar vídeo' },
     h('option', { value: 'h3swap' }, 'Clonar: MiniMax H3 Character Swap (padrão)'),
-    h('option', { value: 'viggle' }, 'Clonar: Viggle 2 (quadro a quadro, lento)'),
+    h('option', { value: 'viggle' }, 'Clonar: Viggle 2 no Wan2GP (troca um ou mais personagens de uma vez; até ~12 s)'),
     h('option', { value: 'h3' }, 'Clonar: MiniMax H3 vídeo-para-vídeo'),
     h('option', { value: 'guru' }, 'Clonar: Guru Motion Control (Kling, ilimitado, sem GPU)'),
     h('option', { value: 'guruh3' }, 'Clonar: Guru Motion + troca no MiniMax H3 (Wan2GP)'), h('option', { value: 'h3wan' }, 'Clonar: só MiniMax H3 (troca no Wan2GP, sem Guru)'), h('option', { value: 'h3trechos' }, 'Clonar: MiniMax H3 Ref2VA UltraFrame em trechos de 5 s (Wan2GP, vários personagens)'), h('option', { value: 'h3pika' }, 'Clonar: MiniMax H3 + Pika H3 Flex em trechos de 5 s (Wan2GP, 6 passos, mais rápido)')) as HTMLSelectElement;
