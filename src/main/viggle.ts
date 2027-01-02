@@ -22,7 +22,9 @@ export function viggleInputs(p: Pick<Project, 'attachments'>): { video?: Attachm
   const video = att.find((a) => a.kind === 'video');
   const isEdited = (a: Attachment) => /quadro editado|frame editado|edited frame|keyframe/i.test(`${a.note ?? ''} ${a.file}`);
   const editedFrame = att.find((a) => a.kind === 'image' && isEdited(a));
-  const refs = att.filter((a) => a.kind === 'image' && !isEdited(a));
+  /* a referência de ESTILO (quadro extraído do vídeo, style-reference.jpg) não é personagem — entrava como 3ª foto da troca (reel 03, 02/01) */
+  const isStyle = (a: Attachment) => a.use !== 'character' && /style-reference|refer[eê]ncia do estilo|\bestilo\b|style ref/i.test(`${a.note ?? ''} ${a.file}`);
+  const refs = att.filter((a) => a.kind === 'image' && !isEdited(a) && !isStyle(a));
   return { video, editedFrame, refs };
 }
 
