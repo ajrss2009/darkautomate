@@ -6451,44 +6451,70 @@ async function viggleRemake(c: ExecContext, o: ExecutorOptions): Promise<ExecRes
   const inp = viggleInputs(c.project);
   if (!inp.video) throw new Error('anexe o vídeo curto que será refeito (anexo de vídeo no projeto)');
   const mode = viggleMode(c.project.idea, String(prm['mode'] ?? ''));
-  const src = await prepareViggleSource(c.settings.ffmpeg, c.settings.ffprobe, attachmentPath(c.projectDir, inp.video), c.outDir,
-    clamp(Math.min(Number(prm['maxSec'] ?? 15) || 15, Number(c.project.targetDurationSec) || 15), 3, 30), Number(prm['frameAt'] ?? 0.5), c.signal);
-  /* uma janela do Viggle vai até 294 quadros (12,25 s a 24 fps): acima disso o modelo corta */
-  if (src.seconds > 12.25) c.log(`⚠ Viggle: ${src.seconds.toFixed(1)} s passa da janela de 12,25 s do modelo — o resultado sai com ~12 s (use até 12 s ou divida o vídeo)`);
+  /* VÍDEO INTEIRO EM JANELAS (usuário, 02/01: "o viggle 2 você pode gerar de 12 em 12 segundos e depois juntar"): uma janela do
+     Viggle vai até 294 quadros (12,25 s a 24 fps); o vídeo é cortado em janelas iguais de até 12 s, cada uma com o seu quadro
+     pintado (Qwen Image Swap) e o seu pedido, e as janelas são emendadas com o som do original */
+  const maxSec = clamp(Math.max(Number(prm['maxSec'] ?? 0) || 0, Number(c.project.targetDurationSec) || 15), 3, 180);
+  const src = await prepareViggleSource(c.settings.ffmpeg, c.settings.ffprobe, attachmentPath(c.projectDir, inp.video), c.outDir, maxSec, Number(prm['frameAt'] ?? 0.5), c.signal);
+  const WIN = clamp(Number(prm['windowSec'] ?? 12) || 12, 4, 12.2);
+  const n = Math.max(1, Math.ceil(src.seconds / WIN - 0.02));
+  const winLen = src.seconds / n;
   const noCaptions = prm['removeCaptions'] !== false;
-  c.log(`Viggle ${mode === 'swap' ? 'troca de personagem' : 'troca de objeto/cenário'}: vídeo de ${src.seconds.toFixed(1)} s`);
+  c.log(`Viggle ${mode === 'swap' ? 'troca de personagem' : 'troca de objeto/cenário'}: vídeo de ${src.seconds.toFixed(1)} s${n > 1 ? ` em ${n} janelas de ${winLen.toFixed(1)} s` : ''}`);
   const editors = Array.isArray(prm['frameEditors']) ? (prm['frameEditors'] as string[]) : ['wan2gp-qwen-swap', 'flow'];
-  const edited = await cloneEditedFrame(c, o, src.frame, inp, mode, noCaptions, editors, 'viggle-frame-edit.png');
-  /* prompt nas 6 seções do Viggle: o que a etapa de roteiro escreveu (script.md) ou um básico a partir do pedido */
   let script: string | undefined;
   try { script = fs.readFileSync(path.join(c.projectDir, 'script.md'), 'utf8'); } catch { /* sem roteiro */ }
-  const frameAt = Math.min(Number(prm['frameAt'] ?? 0.5), Math.max(0, src.seconds - 0.2));
-  const prompt = viggleprompt(script, c.project.idea, mode, src.seconds, { frameAtSec: frameAt, noCaptions });
-  /* resolução na proporção do vídeo de origem (~0,6 MP, múltiplo de 32) */
   const dims = await ff.run(c.settings.ffprobe, ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', src.video], c.signal).then((r) => r.stdout.trim().split(',').map(Number)).catch(() => [1280, 720]);
   const size = fitArea(dims[0] || 1280, dims[1] || 720, 0.6, 32);
   const chosen = mode === 'swap' ? cfg.special?.swap : cfg.special?.swapEdit;
   const base = chosen && /^viggle_(remake|animate)/.test(chosen) ? chosen : VIGGLE_MODEL[mode];
   if (chosen && chosen !== base) c.log(`modelo de troca escolhido (${chosen}) usa outro formato de entrada — usando ${base}`);
-  /* troca de personagem: o quadro pintado é FIXADO no instante de onde saiu (FIVU) — sem isso o personagem original pode voltar */
   const pin = mode === 'swap' && prm['pinFrame'] !== false;
-  const settings: Record<string, unknown> = { prompt, video_guide: src.video, image_refs: [edited], video_prompt_type: pin ? 'FIVU' : 'IVU', ...(pin ? { frames_positions: String(Math.round(frameAt * 24) + 1) } : {}), multi_prompts_gen_type: 'FG', video_length: `${Math.max(1, Math.round(src.seconds))}s`,
-    resolution: `${size.width}x${size.height}`, seed: parseInt(crypto.createHash('md5').update(c.project.id).digest('hex').slice(0, 8), 16) % 2147483647 };
+  const seed = parseInt(crypto.createHash('md5').update(c.project.id).digest('hex').slice(0, 8), 16) % 2147483647;
   const fam = h3Family(base);
-  const ch = applyH3Choice(base, settings, fam ? cfg.h3?.[fam] : undefined);
-  if (ch.note) c.log(ch.note);
   const client = Wan2gpClient.get(cfg, path.join(o.toolsDir ?? path.resolve(__dirname, '../../tools'), 'wan2gp_bridge.py'));
-  const res = await client.generate(ch.modelType, ch.settings, c.signal, c.log);
-  if (res.unknownKeys.length) c.log(`Wan2GP: chaves desconhecidas para ${ch.modelType}: ${res.unknownKeys.join(', ')}`);
-  const pick = res.files.find((f) => /\.(mp4|mov|webm|mkv)$/i.test(f) && fs.existsSync(f));
-  if (!pick) throw new Error(`o Viggle não gerou o vídeo: ${res.files.join(', ')}`);
+  const wdir = path.join(c.outDir, 'viggle-janelas'); fs.mkdirSync(wdir, { recursive: true });
+  const parts: string[] = []; let modelUsed = base;
+  for (let w = 0; w < n; w++) {
+    const t0 = w * winLen, len = w === n - 1 ? src.seconds - t0 : winLen;
+    const tag = n > 1 ? `janela ${w + 1}/${n} (${t0.toFixed(1)}–${(t0 + len).toFixed(1)} s)` : 'vídeo';
+    const wv = n > 1 ? path.join(wdir, `origem-${w + 1}.mp4`) : src.video;
+    if (n > 1) await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-ss', t0.toFixed(3), '-i', src.video, '-t', len.toFixed(3), '-r', '24', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '16', '-pix_fmt', 'yuv420p', '-c:a', 'aac', wv], c.signal);
+    /* quadro pintado: no meio da janela (na 1ª, o instante pedido) — o personagem novo fica preso a ele */
+    const frameAt = n > 1 ? Math.min(len / 2, Math.max(0, len - 0.2)) : Math.min(Number(prm['frameAt'] ?? 0.5), Math.max(0, len - 0.2));
+    const wf = n > 1 ? path.join(wdir, `quadro-${w + 1}.png`) : src.frame;
+    if (n > 1) await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-ss', frameAt.toFixed(3), '-i', wv, '-frames:v', '1', wf], c.signal);
+    const part = path.join(wdir, `gerado-${w + 1}.mp4`), sigF = part + '.sig';
+    const sig = crypto.createHash('sha1').update(`${base}|${seed}|${c.project.idea}|${fs.statSync(wv).size}|${len.toFixed(2)}|${size.width}x${size.height}`).digest('hex');
+    if (fs.existsSync(part) && (() => { try { return fs.readFileSync(sigF, 'utf8') === sig; } catch { return false; } })()) { c.log(`${tag}: reaproveitada`); parts.push(part); continue; }
+    const edited = await cloneEditedFrame(c, o, wf, inp, mode, noCaptions, editors, n > 1 ? `viggle-frame-edit-${w + 1}.png` : 'viggle-frame-edit.png');
+    /* o roteiro (6 seções) descreve o vídeo INTEIRO com tempos: numa janela ele mandaria a ação errada — usa o pedido */
+    const winScript = n > 1 && script && /detailed_description:/.test(script) ? script.replace(/(detailed_description:)[\s\S]*?(\n\s*overall_soundscape:)/, `$1\n[Shot 1] The target video shows exactly the same action as <Video 1>, at the same moments, with the new characters in place of the old ones in every frame; it passes through <Picture 1> at ${frameAt.toFixed(1)} s.$2`) : undefined;
+    const prompt = viggleprompt(n > 1 ? winScript : script, c.project.idea, mode, len, { frameAtSec: frameAt, noCaptions });
+    const settings: Record<string, unknown> = { prompt, video_guide: wv, image_refs: [edited], video_prompt_type: pin ? 'FIVU' : 'IVU', ...(pin ? { frames_positions: String(Math.round(frameAt * 24) + 1) } : {}), multi_prompts_gen_type: 'FG', video_length: `${Math.max(1, Math.round(len))}s`,
+      resolution: `${size.width}x${size.height}`, seed };
+    const ch = applyH3Choice(base, settings, fam ? cfg.h3?.[fam] : undefined);
+    if (ch.note && w === 0) c.log(ch.note);
+    modelUsed = ch.modelType;
+    c.log(`${tag}: Viggle ${ch.modelType}…`);
+    const res = await client.generate(ch.modelType, ch.settings, c.signal, c.log);
+    if (res.unknownKeys.length) c.log(`Wan2GP: chaves desconhecidas para ${ch.modelType}: ${res.unknownKeys.join(', ')}`);
+    const pick = res.files.find((f) => /\.(mp4|mov|webm|mkv)$/i.test(f) && fs.existsSync(f));
+    if (!pick) throw new Error(`o Viggle não gerou a ${tag}: ${res.files.join(', ')}`);
+    /* mesma medida, 24 fps e a duração exata da janela (último quadro repetido se vier um pouco menor) */
+    await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-i', pick, '-vf', `fps=24,scale=${size.width}:${size.height}:flags=lanczos,setsar=1,tpad=stop_mode=clone:stop_duration=1`, '-t', len.toFixed(3), '-an', '-c:v', 'libx264', '-crf', '16', '-preset', 'veryfast', '-pix_fmt', 'yuv420p', part], c.signal);
+    fs.writeFileSync(sigF, sig);
+    parts.push(part);
+  }
   const final = primaryFile('edit', c);
   ensureDir(final);
-  /* o Viggle mantém o som; se o arquivo vier mudo, entra o som do vídeo de origem */
-  const hasAudio = await ff.run(c.settings.ffprobe, ['-v', 'error', '-select_streams', 'a', '-show_entries', 'stream=index', '-of', 'csv=p=0', pick], c.signal).then((r) => !!r.stdout.trim()).catch(() => false);
-  if (hasAudio) fs.copyFileSync(pick, final);
-  else await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-i', pick, '-i', src.video, '-map', '0:v:0', '-map', '1:a:0?', '-c:v', 'copy', '-c:a', 'aac', '-shortest', final], c.signal);
-  c.log(`remake pronto: ${path.basename(final)} (${mode}, ${ch.modelType})`);
+  const list = path.join(wdir, 'lista.txt');
+  fs.writeFileSync(list, parts.map((p) => `file '${p.replace(/\\/g, '/').replace(/'/g, "'\\''")}'`).join('\n'));
+  const joined = path.join(wdir, 'emendado.mp4');
+  await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-f', 'concat', '-safe', '0', '-i', list, '-c', 'copy', joined], c.signal);
+  /* som: o do vídeo original, inteiro (as janelas saem mudas para emendar sem estalo) */
+  await ff.run(c.settings.ffmpeg, ['-y', '-v', 'error', '-i', joined, '-i', src.video, '-map', '0:v:0', '-map', '1:a:0?', '-c:v', 'copy', '-c:a', 'aac', '-shortest', final], c.signal);
+  c.log(`remake pronto: ${path.basename(final)} (${mode}, ${modelUsed}, ${n} janela(s), ${src.seconds.toFixed(1)} s)`);
   return { files: [final] };
 }
 
